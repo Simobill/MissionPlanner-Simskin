@@ -19,6 +19,9 @@
 
   // ---------------------------------------------------------------- map
   var map = L.map('map', { zoomControl: false, attributionControl: true, worldCopyJump: true, maxZoom: 20 }).setView([37.95, 23.72], 11);
+  // The page can load while the host keeps the view hidden (GCS started as Engineer); Leaflet then sizes the
+  // map at 0x0 and clicks/centre stay wrong until something calls invalidateSize. Re-measure on every resize/show.
+  if (window.ResizeObserver) new ResizeObserver(function () { map.invalidateSize(); }).observe(document.getElementById('map'));
   map.attributionControl.setPrefix('');
 
   // Basemaps: Mission Planner serves every tile (and caches it), so the page only names the source.

@@ -79,9 +79,11 @@ namespace MissionPlanner.OpsGCS
 
         private void PlanGet(string key, bool fromVehicle)
         {
+            log.Info("OpsGCS planGet key=" + key + " fromVehicle=" + fromVehicle + " busy=" + _planBusy);
             var row = FindRow(key);
             if (row == null)
             {
+                log.Warn("OpsGCS planGet: vehicle " + key + " not found");
                 PlanResult("read", false, "Vehicle " + key + " not found");
                 return;
             }
@@ -96,12 +98,14 @@ namespace MissionPlanner.OpsGCS
 
             if (_planBusy)
             {
+                log.Warn("OpsGCS planGet: transfer already running");
                 PlanResult("read", false, "A mission transfer is already running");
                 return;
             }
 
             if (row.Snapshot == null || !row.Snapshot.Connected)
             {
+                log.Warn("OpsGCS planGet: " + row.Name + " not connected");
                 PlanResult("read", false, row.Name + " is not connected");
                 return;
             }

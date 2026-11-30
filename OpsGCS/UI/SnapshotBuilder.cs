@@ -30,7 +30,7 @@ namespace MissionPlanner.OpsGCS.UI
             s.Connected = open || port.logreadmode;
             s.SecondsSinceLastPacket = mav.lastvalidpacket == DateTime.MinValue
                 ? double.MaxValue
-                : Math.Max(0, (DateTime.Now - mav.lastvalidpacket).TotalSeconds);
+                : Math.Max(0, (DateTime.UtcNow - mav.lastvalidpacket).TotalSeconds); // lastvalidpacket is UTC (MAVLinkInterface)
             if (port.logreadmode)
                 s.SecondsSinceLastPacket = 0;
 

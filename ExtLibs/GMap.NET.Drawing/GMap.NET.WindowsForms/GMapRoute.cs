@@ -174,7 +174,19 @@
                     Console.WriteLine("route OnRender Large Graphics Path " + graphicsPath.PointCount);
                 }
 
-               g.DrawPath(Stroke, graphicsPath);
+               try
+               {
+                   g.DrawPath(Stroke, graphicsPath);
+               }
+               catch (OutOfMemoryException ex)
+               {
+                   // GDI+ reports paths it cannot rasterise (off-screen points far outside the
+                   // int16/float range it handles, degenerate dashes) as OutOfMemoryException.
+                   // Skip this frame's route instead of taking down the paint loop.
+                   Console.WriteLine("route OnRender skipped: GDI+ " + ex.Message + " points " + graphicsPath.PointCount);
+                   Stroke.Dispose();
+                   return;
+               }
 
                if (customarrows)
                {
