@@ -162,7 +162,13 @@ window.OpsDemo = (function () {
   // ---- zones: the host keeps them in zones.json and computes reach from SRTM; the demo uses synthetic terrain
   var dzones = [
     { id: 'dz1', kind: 'nfz', shape: 'circle', name: 'Airfield CTR', lat: route[2][0] + 0.02, lon: route[2][1] - 0.03, radius: 2500, enforce: false },
-    { id: 'dz2', kind: 'threat', shape: 'circle', name: 'MANPADS 1', preset: 'manpads', lat: route[3][0] - 0.03, lon: route[3][1] + 0.01, radius: 5000, siteH: 250, effCeil: 3500, effFloor: 0, los: true }
+    { id: 'dz2', kind: 'threat', shape: 'circle', name: 'MANPADS 1', preset: 'manpads', lat: route[3][0] - 0.03, lon: route[3][1] + 0.01, radius: 5000, siteH: 250, effCeil: 3500, effFloor: 0, los: true },
+    { id: 'dz3', kind: 'unit', shape: 'circle', name: 'Infantry 1', utype: 'inf', ech: '15', ident: 'hostile', hq: false, lat: route[1][0] + 0.03, lon: route[1][1] + 0.015,
+      radius: 2000, airR: 1000, effCeil: 700, effFloor: 0, siteH: 2, los: true },
+    { id: 'dz4', kind: 'unit', shape: 'circle', name: 'Armour 1', utype: 'armour', ech: '14', ident: 'friend', hq: false, lat: route[0][0] + 0.01, lon: route[0][1] + 0.04,
+      radius: 3000, airR: 1500, effCeil: 1000, effFloor: 0, siteH: 2, los: true },
+    { id: 'dz5', kind: 'unit', shape: 'circle', name: 'Field artillery 1', utype: 'arty', ech: '16', ident: 'hostile', hq: true, lat: route[4][0] - 0.06, lon: route[4][1] - 0.02,
+      radius: 24000, airR: 600, effCeil: 500, effFloor: 0, siteH: 2, los: true }
   ];
   function dest(lat, lon, az, d) { var r = Math.PI / 180, dr = d / 6371000; return [lat + dr * Math.cos(az * r) / r, lon + dr * Math.sin(az * r) / r / Math.cos(lat * r)]; }
   function seen(z, g0, la, lo, amsl) {

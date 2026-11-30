@@ -143,6 +143,22 @@ before anything changes.
     jammer → EW unit 10/150500; laser → 15/201000; sensor → radar 15/220300; custom → weapon system 15/110000.
 - **Greyscale map:** grey filter on the basemap tiles only, so symbols, routes and zones keep their colours. Kept per workstation.
 
+## Units with WEZ (PLAN → ZONES → + Unit)
+
+- Ground units placed as shared zones (`kind: "unit"`, saved in zones.json with the other shared zones), always drawn as
+  APP-6(D) Land unit symbols (set 10), whatever the SYMBOLS setting.
+- Fields: identity (hostile, suspect, unknown, neutral, friend), size squad / section / platoon / company / battalion
+  (echelon digits 12–16), headquarters, type, ground WEZ, air WEZ, air max height, site height, terrain LOS, notes.
+- Types and APP-6(D) entities: infantry 121100, motorised infantry 121104, mechanised infantry 121102, armour 120500,
+  reconnaissance 121300, anti-armour 120400, field artillery 130300, mortar 130800, air defence 130100, engineer 140700,
+  UAS unit 121900, signal 111000, supply 163400, transport 163600, maintenance 161100, medical 161300.
+- **WEZ defaults are notional** (typical organic weapons per type and echelon, table in `Web/app6.js`). Changing type or
+  size resets them. Set real figures from the intelligence picture.
+  - Ground WEZ: the ring around the unit (identity colour, dashed).
+  - Air WEZ: range and max height against a small UAV. A **hostile or suspect** unit with an air WEZ counts as a threat
+    (`ZoneKind.AsAirThreat`): PLAN route exposure, FLY "Exposed to …" alerts and the threat-reach layer use it
+    (magenta dotted ring). Friend, neutral and unknown units are drawn only.
+
 ## Build
 
 Building needs Windows. Push to any `opsgcs/**` branch: the **OpsGCS Windows Build** workflow builds `MissionPlanner.sln`,

@@ -58,7 +58,55 @@
     return '10' + '0' + ID[identity || 'hostile'] + t.set + '0' + '0' + '00' + t.entity + '00' + '00';
   }
 
-  var api = { platform: platform, vehicleSidc: vehicleSidc, threatSidc: threatSidc, threatLabel: function (id) { return (THREAT[id] || THREAT.custom).label; }, ID: ID };
+  // ---------------------------------------------------------------- placed ground units (Land unit set 10)
+  // Echelon amplifier (SIDC digits 9-10), squad to battalion
+  var ECHELONS = [['12', 'Squad', 'Sqd'], ['13', 'Section', 'Sec'], ['14', 'Platoon', 'Pl'], ['15', 'Company', 'Coy'], ['16', 'Battalion', 'Bn']];
+  var EI = { '12': 0, '13': 1, '14': 2, '15': 3, '16': 4 };
+
+  /*
+   * Notional WEZ defaults per type and echelon (squad … battalion). Planning placeholders from typical organic
+   * weapons; set real figures from the intelligence picture. g: ground WEZ m (max effective range of the
+   * unit's own weapons). a: air WEZ [range m, max height m above the site] against a small UAV; null = none.
+   */
+  var UNITS = [
+    { id: 'inf', n: 'Infantry', e: '121100', g: [500, 600, 800, 2000, 4000], a: [[600, 500], [600, 500], [800, 600], [1000, 700], [1500, 1000]], w: 'rifles, LMG/GPMG; ATGM and mortars at company/battalion' },
+    { id: 'motinf', n: 'Motorised infantry', e: '121104', g: [600, 700, 1000, 2000, 4000], a: [[800, 600], [800, 600], [1000, 700], [1500, 1000], [1500, 1000]], w: 'as infantry, vehicle HMG' },
+    { id: 'mechinf', n: 'Mechanised infantry', e: '121102', g: [2000, 2000, 2500, 4000, 4000], a: [[1500, 1000], [1500, 1000], [2000, 1500], [2000, 1500], [2000, 1500]], w: 'IFV autocannon, ATGM' },
+    { id: 'armour', n: 'Armour', e: '120500', g: [3000, 3000, 3000, 3000, 3000], a: [[1500, 1000], [1500, 1000], [1500, 1000], [1500, 1000], [1500, 1000]], w: 'tank gun; HMG against air' },
+    { id: 'recon', n: 'Reconnaissance', e: '121300', g: [1500, 1500, 2000, 2500, 3000], a: [[1500, 1000], [1500, 1000], [1500, 1000], [1500, 1000], [1500, 1000]], w: 'vehicle weapons' },
+    { id: 'at', n: 'Anti-armour', e: '120400', g: [2500, 3000, 4000, 4000, 4000], a: [[600, 500], [600, 500], [600, 500], [800, 600], [800, 600]], w: 'ATGM; small arms against air' },
+    { id: 'arty', n: 'Field artillery', e: '130300', g: [24000, 24000, 24000, 24000, 24000], a: [[400, 300], [400, 300], [400, 300], [600, 500], [600, 500]], w: '155 mm (about 24 km; 30+ km with base-bleed or assisted rounds)' },
+    { id: 'mortar', n: 'Mortar', e: '130800', g: [3500, 3500, 5600, 5600, 7000], a: [[400, 300], [400, 300], [400, 300], [600, 500], [600, 500]], w: '60 / 81 / 120 mm' },
+    { id: 'ad', n: 'Air defence', e: '130100', g: [1000, 1000, 1000, 1500, 1500], a: [[5000, 3500], [5000, 3500], [6000, 3500], [8000, 5000], [8000, 5000]], w: 'MANPADS teams; SHORAD at company/battalion' },
+    { id: 'eng', n: 'Engineer', e: '140700', g: [400, 400, 600, 800, 1000], a: [[400, 300], [400, 300], [600, 500], [600, 500], [800, 600]], w: 'small arms' },
+    { id: 'uas', n: 'UAS unit', e: '121900', g: [300, 300, 300, 400, 400], a: null, w: 'launch/control site; its aircraft reach far beyond the ring' },
+    { id: 'signal', n: 'Signal', e: '111000', g: [300, 300, 300, 400, 400], a: [[400, 300], [400, 300], [400, 300], [400, 300], [400, 300]], w: 'self-defence' },
+    { id: 'supply', n: 'Supply', e: '163400', g: [300, 300, 300, 400, 400], a: [[400, 300], [400, 300], [400, 300], [400, 300], [400, 300]], w: 'self-defence' },
+    { id: 'transport', n: 'Transport', e: '163600', g: [300, 300, 300, 400, 400], a: [[400, 300], [400, 300], [400, 300], [400, 300], [400, 300]], w: 'self-defence' },
+    { id: 'maint', n: 'Maintenance', e: '161100', g: [300, 300, 300, 400, 400], a: [[400, 300], [400, 300], [400, 300], [400, 300], [400, 300]], w: 'self-defence' },
+    { id: 'medical', n: 'Medical', e: '161300', g: [100, 100, 100, 100, 100], a: null, w: 'protected: no WEZ (ring shows the site only)' }
+  ];
+  function unitType(id) { for (var i = 0; i < UNITS.length; i++) if (UNITS[i].id === id) return UNITS[i]; return UNITS[0]; }
+  function echName(e, short) { for (var i = 0; i < ECHELONS.length; i++) if (ECHELONS[i][0] === e) return ECHELONS[i][short ? 2 : 1]; return ''; }
+
+  /** Notional WEZ for a type and echelon: {radius (ground), airR, effCeil}. */
+  function unitDefaults(utype, ech) {
+    var t = unitType(utype), i = EI[ech] != null ? EI[ech] : 2, a = t.a ? t.a[i] : null;
+    return { radius: t.g[i], airR: a ? a[0] : 0, effCeil: a ? a[1] : 0 };
+  }
+  function unitSidc(z) {
+    var e = EI[z.ech] != null ? z.ech : '14';
+    return '10' + '0' + (ID[z.ident] || ID.hostile) + '10' + '0' + (z.hq ? '2' : '0') + e + unitType(z.utype).e + '00' + '00';
+  }
+  /** A unit's air WEZ as a threat zone (hostile or suspect with an air WEZ), else null. Mirrors ZoneKind.AsAirThreat. */
+  function unitAirThreat(z) {
+    if (z.kind !== 'unit' || !(z.airR > 0) || (z.ident !== 'hostile' && z.ident !== 'suspect')) return null;
+    return { id: z.id, kind: 'threat', shape: 'circle', name: z.name, lat: z.lat, lon: z.lon, radius: z.airR, siteH: z.siteH != null ? z.siteH : 2,
+      effCeil: z.effCeil || 0, effFloor: z.effFloor || 0, los: z.los !== false, unit: true };
+  }
+
+  var api = { UNITS: UNITS, ECHELONS: ECHELONS, unitType: unitType, echName: echName, unitDefaults: unitDefaults, unitSidc: unitSidc, unitAirThreat: unitAirThreat,
+    platform: platform, vehicleSidc: vehicleSidc, threatSidc: threatSidc, threatLabel: function (id) { return (THREAT[id] || THREAT.custom).label; }, ID: ID };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   root.OpsApp6 = api;
 
@@ -115,6 +163,13 @@
 
   api.threatIcon = function (z) {
     var sym = icon(threatSidc(z.preset), { uniqueDesignation: z.name, size: 22 });
+    if (!sym) return null;
+    return L.divIcon({ className: 'app6', iconSize: [sym.w, sym.h], iconAnchor: [sym.ax, sym.ay], html: sym.html });
+  };
+
+  /** Placed units are always drawn as APP-6 symbols: they have no other icon. */
+  api.unitIcon = function (z, sel) {
+    var sym = icon(unitSidc(z), { uniqueDesignation: z.name, size: 24, outlineColor: sel ? '#E0A832' : BASE.outlineColor, outlineWidth: sel ? 6 : BASE.outlineWidth });
     if (!sym) return null;
     return L.divIcon({ className: 'app6', iconSize: [sym.w, sym.h], iconAnchor: [sym.ax, sym.ay], html: sym.html });
   };

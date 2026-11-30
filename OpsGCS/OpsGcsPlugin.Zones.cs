@@ -249,17 +249,18 @@ namespace MissionPlanner.OpsGCS
                             {
                                 hits.Add("Inside no-fly zone " + z.Name);
                             }
-                            else if (z.Kind == ZoneKind.Threat && z.IsCircle)
+                            else if (ZoneKind.AsAirThreat(z) != null)
                             {
-                                if (Viewshed.DistanceM(z.Lat, z.Lon, t.Lat, t.Lon) > z.Radius)
+                                var tz = ZoneKind.AsAirThreat(z); // threat zones, and hostile units' air WEZ
+                                if (Viewshed.DistanceM(tz.Lat, tz.Lon, t.Lat, t.Lon) > tz.Radius)
                                     continue;
-                                var g = SiteGround(z);
+                                var g = SiteGround(tz);
                                 if (!g.HasValue)
                                     continue;
-                                var e = ZoneGeo.Exposure(z, g.Value, t.Lat, t.Lon, t.AltAmsl, Terrain);
+                                var e = ZoneGeo.Exposure(tz, g.Value, t.Lat, t.Lon, t.AltAmsl, Terrain);
                                 if (e.Exposed)
-                                    hits.Add("Exposed to " + z.Name + " · " + (e.DistM / 1000).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " km" +
-                                             (z.NeedsLos ? ", line of sight" : ""));
+                                    hits.Add("Exposed to " + tz.Name + " · " + (e.DistM / 1000).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " km" +
+                                             (tz.NeedsLos ? ", line of sight" : ""));
                             }
                         }
 

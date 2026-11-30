@@ -120,7 +120,9 @@ namespace MissionPlanner.OpsGCS.Core
                 EffCeiling = Num(o, "effCeil") ?? 0,
                 EffFloor = Num(o, "effFloor") ?? 0,
                 NeedsLos = o.Value<bool?>("los") ?? true,
-                Notes = (string)o["notes"]
+                Notes = (string)o["notes"],
+                Identity = (string)o["ident"],
+                AirRange = Num(o, "airR") ?? 0
             };
             var pts = o["points"] as JArray;
             if (pts != null)

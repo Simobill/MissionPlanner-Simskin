@@ -13,9 +13,31 @@ namespace MissionPlanner.OpsGCS.Core
         public const string NoFly = "nfz";
         public const string Threat = "threat";
 
+        /// <summary>A placed ground unit (APP-6 symbol) with a ground weapon engagement zone and an optional air WEZ.</summary>
+        public const string Unit = "unit";
+
         public static bool IsShared(string kind)
         {
-            return kind == NoFly || kind == Threat;
+            return kind == NoFly || kind == Threat || kind == Unit;
+        }
+
+        /// <summary>
+        /// The zone as an anti-UAV threat, or null when it is none. Threat zones are themselves; a unit counts only
+        /// when its identity is hostile or suspect and it has an air WEZ, which becomes the threat range.
+        /// </summary>
+        public static Zone AsAirThreat(Zone z)
+        {
+            if (z == null || !z.IsCircle)
+                return null;
+            if (z.Kind == Threat)
+                return z;
+            if (z.Kind != Unit || z.AirRange <= 0 || (z.Identity != "hostile" && z.Identity != "suspect"))
+                return null;
+            return new Zone
+            {
+                Id = z.Id, Kind = Threat, Shape = "circle", Name = z.Name, Lat = z.Lat, Lon = z.Lon, Radius = z.AirRange,
+                SiteHeight = z.SiteHeight, EffCeiling = z.EffCeiling, EffFloor = z.EffFloor, NeedsLos = z.NeedsLos, Notes = z.Notes
+            };
         }
     }
 
@@ -58,6 +80,13 @@ namespace MissionPlanner.OpsGCS.Core
         public bool NeedsLos { get; set; } = true;
 
         public string Notes { get; set; }
+
+        // unit parameters (Radius is the ground WEZ)
+        /// <summary>APP-6 standard identity: friend, hostile, suspect, neutral, unknown.</summary>
+        public string Identity { get; set; }
+
+        /// <summary>Air WEZ: range against aircraft, m. 0 means no air threat.</summary>
+        public double AirRange { get; set; }
 
         public bool IsCircle
         {
