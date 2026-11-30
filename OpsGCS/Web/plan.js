@@ -5,7 +5,7 @@
   'use strict';
   var Ops = window.Ops;
   if (!Ops) return;
-  var $ = Ops.$, esc = Ops.esc, map = Ops.map, send = Ops.send;
+  var $ = Ops.$, esc = Ops.esc, map = Ops.map, send = Ops.send, setHtml = Ops.setHtml;
 
   // ---------------------------------------------------------------- command catalogue (ArduPilot)
   // pos: 'req' needs a position, 'opt' may have one, 'none' never; alt: carries an altitude
@@ -220,7 +220,9 @@
   // ---------------------------------------------------------------- editing
   function defAlt() { var a = parseFloat($('p-alt').value); return isFinite(a) ? a : P.defaults.defaultAlt; }
   function defFrame() { return FRAMES[$('p-frame').value] != null ? FRAMES[$('p-frame').value] : 3; }
-  function newType() { var t = +($('p-type').value || 16); return CMDS[t] && CMDS[t].pos !== 'none' ? t : 16; }
+  function pickedType() { var t = +($('p-type').value || 16); return CMDS[t] ? t : 16; }
+  /** Type for a map click: a click is a position, so position-less commands (RTL, DELAY, DO_*) fall back to WAYPOINT. */
+  function newType() { var t = pickedType(); return CMDS[t].pos !== 'none' ? t : 16; }
   function newItem(cmd, lat, lon) {
     return { cmd: cmd, frame: defFrame(), lat: lat || 0, lon: lon || 0, alt: cmdOf(cmd).alt ? defAlt() : 0, p1: cmd === 22 ? 15 : 0, p2: 0, p3: 0, p4: 0 };
   }
@@ -245,6 +247,8 @@
   function addItem() {
     var c = map.getCenter();
     if (!P.home) { addAt(c); return; }
+    var t = pickedType();
+    if (CMDS[t].pos === 'none') { insertAfterSel(newItem(t, 0, 0)); return; }
     var prev = null;
     for (var i = (P.sel >= 0 ? P.sel : P.items.length - 1); i >= 0; i--) if (hasPos(P.items[i])) { prev = P.items[i]; break; }
     // place it beside the previous position so it is visible and easy to drag
@@ -502,7 +506,7 @@
       return '<option value="' + esc(v.key) + '"' + (v.active ? ' selected' : '') + '>' + esc(v.name) + ' · ' + esc(v.firmware) + (v.connected ? '' : ' (lost)') + '</option>';
     }).join('') : '<option value="">No vehicle</option>';
     var sel = $('p-veh');
-    if (sel.innerHTML !== html && document.activeElement !== sel) sel.innerHTML = html;
+    if (document.activeElement !== sel) setHtml(sel, html);
     sel.disabled = !vs.length;
     $('p-read').textContent = a ? 'Read from ' + a.name : 'Read';
     $('p-write').textContent = a ? 'Write to ' + a.name + '…' : 'Write…';
@@ -561,9 +565,8 @@
     });
     var html = rows.join('') || '<div class="p-empty">No mission yet.<br>Turn on <b>+WP</b> on the map and click to set home, then click again to add waypoints. Or read the mission from the vehicle, or open a .waypoints file.</div>';
     var list = $('p-list');
-    if (list.innerHTML !== html) {
-      var top = list.scrollTop;
-      list.innerHTML = html;
+    var top = list.scrollTop;
+    if (setHtml(list, html)) {
       list.scrollTop = top;
       var s = list.querySelector('.sel');
       if (s && (s.offsetTop < list.scrollTop || s.offsetTop > list.scrollTop + list.clientHeight - 30)) s.scrollIntoView({ block: 'nearest' });
@@ -591,7 +594,9 @@
         (x.fix ? '<button class="fix" data-k="' + k + '">' + esc(x.fix.label) + '</button>' : '') + '</span></div>';
     }).join('');
     // only touch the DOM when something changed: a button rebuilt under the pointer never gets its click
-    if ($('p-checks').innerHTML !== html) $('p-checks').innerHTML = html;
+    // Compare with what we last wrote, not innerHTML: the browser re-serialises text ('&quot;' comes back as '"'),
+    // so innerHTML never matched and the list was rebuilt on every state tick, eating clicks on its buttons.
+    setHtml($('p-checks'), html);
     $('p-override-row').hidden = !(c.eng && c.overridable > 0);
     var note;
     if (P.busy) note = 'Transfer in progress.';
@@ -629,10 +634,15 @@
     };
     $(f[0]).onkeydown = function (e) { if (e.key === 'Enter') this.blur(); };
   });
-  $('p-checks').addEventListener('click', function (e) {
+  // pointerdown, not click: a rebuild between press and release must not lose the fix
+  var fixPressed = 0;
+  function runFix(e) {
     var b = e.target.closest('button.fix');
     if (b && P.fixes && P.fixes[+b.dataset.k]) P.fixes[+b.dataset.k]();
-  });
+  }
+  $('p-checks').addEventListener('pointerdown', function (e) { if (e.button === 0) { fixPressed = Date.now(); runFix(e); } });
+  // keyboard (Enter/Space) still arrives as click; skip the click that follows a pointer press
+  $('p-checks').addEventListener('click', function (e) { if (Date.now() - fixPressed > 1000) runFix(e); });
 
   // editor --------------------------------------------------------
   var edSig = '';
@@ -993,7 +1003,7 @@
         ' · ' + e.items + ' items' + (e.routeM ? ' · ' + Ops.fmtDist(e.routeM) : '') + '</div></div>';
     }).join('') || '<div class="lp-note" style="padding:6px 0">' + (MP.list.length ? 'No mission matches.' :
       'The library is empty. Save the draft here; missions read from or written to a vehicle are kept automatically.') + '</div>';
-    if ($('mp-list').innerHTML !== html) $('mp-list').innerHTML = html;
+    setHtml($('mp-list'), html);
     $('mp-root').textContent = MP.root;
     $('mp-root').title = MP.root;
   }
@@ -1049,7 +1059,7 @@
   $('p-name').onkeydown = function (e) { if (e.key === 'Enter') this.blur(); };
   $('p-veh').onchange = function () { if (this.value) send({ type: 'select', key: this.value }); };
   $('p-alt').onchange = function () { Ops.store('opsgcs.plan.alt', this.value); };
-  $('p-type').innerHTML = ORDER.filter(function (k) { return CMDS[k].pos !== 'none'; }).map(function (k) { return '<option value="' + k + '">' + CMDS[k].n + '</option>'; }).join('');
+  $('p-type').innerHTML = ORDER.map(function (k) { return '<option value="' + k + '">' + CMDS[k].n + '</option>'; }).join('');
   $('p-type').value = Ops.store('opsgcs.plan.type') || '16';
   if (!$('p-type').value) $('p-type').value = '16';
   $('p-type').onchange = function () { Ops.store('opsgcs.plan.type', this.value); };

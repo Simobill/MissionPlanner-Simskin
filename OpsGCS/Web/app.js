@@ -269,7 +269,7 @@
         '<div class="st">' + status + '</div>' +
         (l.connecting ? '' : '<div class="vs">' + ((l.vehicles || []).length ? (l.vehicles || []).map(esc).join(' \u00b7 ') : 'no vehicles') + '</div>') + '</div>';
     }).join('') || '<div class="lp-note" style="padding:0">No link open. Use CONNECT in the top bar or add one below.</div>';
-    if ($('lp-list').innerHTML !== html) $('lp-list').innerHTML = html;
+    setHtml($('lp-list'), html);
     var l = st.link || {};
     var sig = (l.ports || []).join('|') + '#' + (l.bauds || []).join('|');
     if (sig !== LP.formSig && !$('linkpanel').contains(document.activeElement)) {
@@ -283,7 +283,7 @@
 
   function fillSelect(sel, items, current) {
     var html = items.map(function (p) { return '<option' + (p === current ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
-    if (sel.innerHTML !== html) sel.innerHTML = html;
+    setHtml(sel, html);
   }
 
   function renderTop(st) {
@@ -539,7 +539,7 @@
       '<div class="wx-btns"><button class="pbtn sm" data-wx="here">Update for ' + esc(here.label) + '</button>' +
         (w.pinned ? '<button class="pbtn sm" data-wx="follow">Follow vehicle</button>' : '') + '</div>' +
       '<div class="src">Model: Open-Meteo.com (CC BY 4.0) · METAR: aviationweather.gov</div>';
-    if ($('wx-body').innerHTML !== html) $('wx-body').innerHTML = html;
+    setHtml($('wx-body'), html);
   }
   /** Where "Update" puts the weather: the PLAN home if set, else the middle of the map. */
   function wxHere() {
@@ -804,10 +804,21 @@
     (listeners[m.type] || []).forEach(function (f) { f(m); });
   }
   var stateHooks = [];
+  /**
+   * Replaces el's markup only when it differs from what we last wrote. Comparing with el.innerHTML does not work:
+   * the browser re-serialises ('&quot;' in text comes back as '"', attribute order, entities), so the test never
+   * matched and lists were rebuilt on every state tick, swallowing clicks on their rows and buttons.
+   */
+  function setHtml(el, html) {
+    if (!el || el._opsHtml === html) return false;
+    el._opsHtml = html;
+    el.innerHTML = html;
+    return true;
+  }
 
   // shared with plan.js
   var Ops = window.Ops = {
-    map: map, send: send, $: $, esc: esc, toast: toast, store: store, fmtDist: fmtDist, fmtDur: fmtDur,
+    map: map, send: send, $: $, esc: esc, setHtml: setHtml, toast: toast, store: store, fmtDist: fmtDist, fmtDur: fmtDur,
     state: function () { return S.st; }, active: function () { return S.st ? active(S.st) : null; },
     screen: function () { return S.screen; }, setScreen: function (n) { setScreen(n); },
     on: function (type, f) { (listeners[type] = listeners[type] || []).push(f); },
