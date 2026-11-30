@@ -127,6 +127,22 @@ before anything changes.
 - **Review warnings:** duplicates of existing zones (unticked), crossing edges, fence corner total over ~100, bands the 2-D fence cannot hold.
 - One undo step (Ctrl+Z). Messages: `zonesImport` (native file dialog), `zonesImportData {name, b64}` (drop) → `zonesImportResult {ok, file, title, items[], skipped[], warnings[]}`.
 
+## Symbols: APP-6(D) and greyscale map (MAP LAYERS)
+
+- **SYMBOLS:** "GCS icons" (default) or "APP-6(D)". Kept per workstation. Zones keep their own styling either way.
+- Codes are 20-digit APP-6(D) / MIL-STD-2525D SIDCs built in `Web/app6.js` from the heartbeat `mavType`
+  (the host sends it with each vehicle), drawn by milsymbol 3.0.6 (`Web/vendor/milsymbol`, MIT).
+  - Own vehicles (friend): fixed wing → Air UA 110300; QuadPlane/VTOL → 110300 + VTOL modifier; multirotor and heli → VT-UAV 110400;
+    boat → Sea surface USV 120700; sub → Sea subsurface UUV 110400.
+  - Rover: APP-6(D) has no unmanned ground vehicle entity, so a utility vehicle (Land equipment 140100) with "UGV" in the type field.
+  - Status digit = operational condition from the GCS health roll-up: fully capable (all OK) or damaged (any caution or warning, or link lost).
+    "Destroyed" is never inferred from telemetry.
+  - Text fields: callsign, altitude (m above home), flight mode. Land and sea use the standard direction stem;
+    air symbols get a longer white heading arrow from the centre, because milsymbol's air arrow is too short to read on the map.
+  - Threat sites (hostile): gun → AD gun 15/110500; MANPADS → AD missile launcher light 111101; short-range SAM → medium 111104;
+    jammer → EW unit 10/150500; laser → 15/201000; sensor → radar 15/220300; custom → weapon system 15/110000.
+- **Greyscale map:** grey filter on the basemap tiles only, so symbols, routes and zones keep their colours. Kept per workstation.
+
 ## Build
 
 Building needs Windows. Push to any `opsgcs/**` branch: the **OpsGCS Windows Build** workflow builds `MissionPlanner.sln`,
@@ -148,3 +164,6 @@ git merge upstream/master     # conflicts are limited to MainV2.cs, MissionPlann
 Mission Planner is GPL-3.0, so this fork is GPL-3.0 too. If binaries go to anyone outside your organisation
 (for example an industry partner or another nation), the matching source must go with them or be offered to them.
 Internal MoD use creates no distribution obligation.
+
+Vendored web components (offline, no CDN): Leaflet (BSD-2), milsymbol (MIT, `Web/vendor/milsymbol/LICENSE`),
+Inter and JetBrains Mono (OFL).

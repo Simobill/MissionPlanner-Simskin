@@ -385,6 +385,7 @@
   // ---------------------------------------------------------------- map content
   var vehMarkers = {};
   function vehIcon(v) {
+    if (Ops.app6 && Ops.app6.on()) { var sym = Ops.app6.vehicleIcon(v); if (sym) return sym; }
     var col = v.active ? '#E0A832' : (v.worst >= 3 ? '#E5484D' : v.worst === 2 ? '#E8B32E' : '#D8DEE6');
     return L.divIcon({
       className: '', iconSize: [28, 28], iconAnchor: [14, 14],
@@ -392,6 +393,8 @@
     });
   }
   function calloutIcon(v) {
+    // APP-6 symbols carry callsign, altitude, speed and mode in their own text fields
+    if (Ops.app6 && Ops.app6.on()) return L.divIcon({ className: '', iconSize: [0, 0], html: '' });
     var w = v.worst >= 3 ? ' warning' : v.worst === 2 ? ' caution' : '';
     var txt = '<b>' + esc(v.name) + '</b> ' + Math.round(v.alt) + ' m · ' + (v.gs || 0).toFixed(0) + ' m/s' + (v.active ? '' : ' · ' + esc((v.mode || '').toUpperCase()));
     return L.divIcon({ className: '', iconSize: null, iconAnchor: [-16, 12], html: '<div class="callout' + w + '">' + txt + '</div>' });

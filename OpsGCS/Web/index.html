@@ -122,6 +122,10 @@
       </button>
       <div class="panel-body" id="layers-body">
         <label class="basemap"><span class="lbl">BASEMAP</span><select id="basemap"></select></label>
+        <button class="toggle" id="t-grey" aria-pressed="false"><span class="track"><span class="knob"></span></span>
+          <span><b>Greyscale map</b><br><small>Symbols, routes and zones stand out</small></span></button>
+        <label class="basemap"><span class="lbl">SYMBOLS</span><select id="symstyle">
+          <option value="gcs">GCS icons</option><option value="app6">APP-6(D)</option></select></label>
         <button class="toggle" id="t-vs"><span class="track"><span class="knob"></span></span>
           <span><b>Live viewshed</b><br><small id="vs-status">Off</small></span></button>
         <div class="chips" id="vs-src">
@@ -168,6 +172,8 @@
       <span class="z-leg"><i class="sw zin"></i>Fence keep-in</span>
       <span class="z-leg"><i class="sw zout"></i>Keep-out / no-fly</span>
       <span class="z-leg"><i class="sw zthr"></i>Threat reach</span>
+      <span class="a6-leg"><i class="sw a6f"></i>Own (APP-6)</span>
+      <span class="a6-leg"><i class="sw a6h"></i>Hostile (APP-6)</span>
     </div>
   </main>
 
@@ -303,6 +309,8 @@
 <script src="select.js"></script>
 <script src="coords.js"></script>
 <script src="app.js"></script>
+<script src="vendor/milsymbol/milsymbol.js"></script>
+<script src="app6.js"></script>
 <script src="plan.js"></script>
 <script src="zones.js"></script>
 </body>

@@ -246,7 +246,8 @@
   var mapSig = '', shapes = {};
   function renderMap() {
     var on = visible(), ed = editable();
-    var s = JSON.stringify([on, ed, Z.sel, Z.fence, Z.shared, Z.cov.on, Z.status, Ops.screen()]);
+    var sym = !!(Ops.app6 && Ops.app6.on());
+    var s = JSON.stringify([on, ed, Z.sel, Z.fence, Z.shared, Z.cov.on, Z.status, Ops.screen(), sym]);
     if (s === mapSig) return;
     mapSig = s;
     lyr.clearLayers(); lyrEdit.clearLayers(); shapes = {};
@@ -262,8 +263,17 @@
       }
       shape.addTo(lyr);
       shapes[z.id] = shape;
-      if (z.kind === 'threat') L.circleMarker([z.lat, z.lon], { pane: 'zonePane', renderer: cv, radius: 4, color: COL.threat, weight: 2, fillColor: '#0B1017', fillOpacity: 1, interactive: false }).addTo(lyr);
       var st = Ops.screen() === 'PLAN' ? Z.status[z.id] : null; // route status belongs to the PLAN draft
+      var symI = sym && z.kind === 'threat' ? Ops.app6.threatIcon(z) : null;
+      if (symI) {
+        // hostile APP-6(D) symbol at the site; it carries the name, so only route status stays as a label
+        var mk = L.marker([z.lat, z.lon], { icon: symI, interactive: ed, keyboard: false, zIndexOffset: 500, title: z.name + ' · ' + Ops.app6.threatLabel(z.preset) }).addTo(lyr);
+        if (ed) mk.on('click', function (e) { L.DomEvent.stopPropagation(e); select(z.id); });
+        if (st) shape.bindTooltip(esc(st.text), { permanent: true, direction: 'bottom', offset: [0, 14], className: 'ztip k-threat ' + st.lvl + (sel ? ' sel' : ''), interactive: false });
+        if (ed) shape.on('click', function (e) { L.DomEvent.stopPropagation(e); select(z.id); });
+        return;
+      }
+      if (z.kind === 'threat') L.circleMarker([z.lat, z.lon], { pane: 'zonePane', renderer: cv, radius: 4, color: COL.threat, weight: 2, fillColor: '#0B1017', fillOpacity: 1, interactive: false }).addTo(lyr);
       shape.bindTooltip(esc(z.name) + (st ? ' · ' + esc(st.text) : ''), { permanent: true, direction: z.kind === 'threat' || z.kind === 'fence-return' ? 'top' : 'center', offset: z.kind === 'threat' ? [0, -10] : z.kind === 'fence-return' ? [0, -12] : [0, 0], className: 'ztip k-' + z.kind + (st ? ' ' + st.lvl : '') + (sel ? ' sel' : ''), interactive: false });
       if (ed) shape.on('click', function (e) { L.DomEvent.stopPropagation(e); select(z.id); });
     });
@@ -697,6 +707,8 @@
     render();
   };
   $('zcov-alt').onkeydown = function (e) { if (e.key === 'Enter') this.blur(); };
+
+  if (Ops.app6) Ops.app6.onChange(function () { mapSig = ''; render(); });
 
   // ---------------------------------------------------------------- KML / KMZ import
   // The host parses the file (KMZ is a zip) and returns shapes; the page decides what each becomes.

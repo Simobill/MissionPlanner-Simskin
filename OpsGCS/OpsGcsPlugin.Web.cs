@@ -206,6 +206,7 @@ namespace MissionPlanner.OpsGCS
                 ["link"] = LinkName(r.Port),
                 ["sysid"] = r.Mav.sysid,
                 ["firmware"] = r.Mav.cs.firmware.ToString(),
+                ["mavType"] = (int)r.Mav.aptype, // MAV_TYPE from the heartbeat; the page builds APP-6 codes from it
                 ["connected"] = s.Connected,
                 ["active"] = r.Active,
                 ["mode"] = s.Mode ?? "",

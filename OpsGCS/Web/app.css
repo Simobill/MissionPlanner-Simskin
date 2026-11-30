@@ -519,3 +519,14 @@ button,select{font:inherit;color:inherit}
 .zi-sum .w{color:var(--warning)}
 .mapwrap.z-dropping:after{content:'Drop a KML or KMZ file to import zones';position:absolute;inset:12px;z-index:900;display:flex;align-items:center;justify-content:center;
   border:2px dashed var(--accent);border-radius:8px;background:#0B1017B3;color:var(--text);font:600 15px Inter,sans-serif;pointer-events:none}
+
+/* greyscale basemap: only the tile pane, so symbols, routes and zones keep their colours */
+body.greymap .leaflet-tile-pane{filter:grayscale(1) brightness(.78) contrast(1.12)}
+/* APP-6 symbols */
+.leaflet-marker-icon.app6{background:none;border:0}
+.leaflet-marker-icon.app6 svg{display:block;overflow:visible}
+.leaflet-marker-icon.app6 svg.a6dir{position:absolute;pointer-events:none}
+.legend .a6-leg{display:none}
+body.sym-app6 .legend .a6-leg{display:inline}
+.legend .sw.a6f{background:#80E0FF;border:1px solid #05080C;border-radius:2px}
+.legend .sw.a6h{background:#FF8080;border:1px solid #05080C;transform:rotate(45deg) scale(.8)}

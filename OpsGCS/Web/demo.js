@@ -24,7 +24,7 @@ window.OpsDemo = (function () {
   var M = mission();
   function veh(key, name, fw, mode, armed, lat, lon, alt, gs, hdg, batt, link, health, wp) {
     var worst = 0; health.forEach(function (h) { worst = Math.max(worst, h.level); });
-    return { key: key, name: name, link: key[0] === '3' ? 'UDP :14551' : 'COM6 · 57600', sysid: +key[0], firmware: fw, connected: true, active: key === active, mode: mode, armed: armed, failsafe: false,
+    return { key: key, name: name, mavType: ({ ArduPlane: 1, ArduCopter2: 2, ArduRover: 10 })[fw] || 0, link: key[0] === '3' ? 'UDP :14551' : 'COM6 · 57600', sysid: +key[0], firmware: fw, connected: true, active: key === active, mode: mode, armed: armed, failsafe: false,
       hasPos: true, lat: lat, lon: lon, alt: alt, altAmsl: alt + 150, gs: gs, as: gs + 1.5, vs: 0.4, hdg: hdg, roll: 8, pitch: 3,
       battPct: batt, battV: 23.9, linkPct: link, wp: wp, wpCount: wp ? 7 : 0, wpDist: 640, distHome: 7420, timeInAir: 1384,
       windFrom: 284, windMs: 10.8, home: { lat: 37.990, lon: 23.640 }, health: health, worst: worst };
