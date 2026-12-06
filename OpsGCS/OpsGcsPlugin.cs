@@ -89,6 +89,8 @@ namespace MissionPlanner.OpsGCS
         public override bool Init()
         {
             _cfg = OpsConfig.Load(Settings.GetRunningDirectory());
+            if (_cfg.ApplyUserPin(Settings.GetUserDataDirectory()))
+                log.Info("OpsGCS engineer PIN from " + OpsConfig.PinFileName + " in the user folder");
             _role = _cfg.StartAsEngineer ? OpsRole.Engineer : OpsRole.Operator;
             loopratehz = 4;
             return true;
@@ -378,7 +380,7 @@ namespace MissionPlanner.OpsGCS
 
             // setting DisplayConfiguration persists it and fires LayoutChanged -> OnLayoutChanged
             MainV2.DisplayConfiguration = OpsDisplayViews.For(role);
-            _opsPanel.SetRole(_cfg.ProductName, role, _cfg.EngineerModeAvailable);
+            _opsPanel.SetRole(_cfg.ProductName, role, true);
             ApplyWebMode();
         }
 
@@ -391,7 +393,30 @@ namespace MissionPlanner.OpsGCS
             }
 
             if (!_cfg.EngineerModeAvailable)
+            {
+                // no PIN yet (a fresh build ships an empty one): set it here instead of failing silently
+                string p1 = "", p2 = "";
+                if (InputBox.Show("Engineer mode", "No engineer PIN is set on this GCS.\nChoose one (4+ characters):", ref p1, true) != DialogResult.OK)
+                    return;
+                if (InputBox.Show("Engineer mode", "Enter the new PIN again:", ref p2, true) != DialogResult.OK)
+                    return;
+                if (p1 != p2)
+                {
+                    MissionPlanner.MsgBox.CustomMessageBox.Show("The two PINs differ. Nothing was saved.", "Engineer mode");
+                    return;
+                }
+
+                var err = _cfg.SetUserPin(Settings.GetUserDataDirectory(), p1);
+                if (err != null)
+                {
+                    MissionPlanner.MsgBox.CustomMessageBox.Show("PIN not saved: " + err, "Engineer mode");
+                    return;
+                }
+
+                log.Info("OpsGCS engineer PIN set (user folder)");
+                ApplyRole(OpsRole.Engineer);
                 return;
+            }
 
             string pin = "";
             if (InputBox.Show("Engineer mode", "Engineer PIN:", ref pin, true) != DialogResult.OK)

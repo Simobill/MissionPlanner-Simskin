@@ -189,6 +189,53 @@ namespace MissionPlanner.OpsGCS.Core
             return new OpsConfig();
         }
 
+        /// <summary>
+        /// The engineer PIN kept in the user's data folder (Documents\Mission Planner\opsgcs-pin.json), so it
+        /// survives unpacking a new build over or beside the old one. Wins over the PIN in opsgcs.json.
+        /// </summary>
+        public const string PinFileName = "opsgcs-pin.json";
+
+        /// <summary>Applies the user-folder PIN, if any. Returns true when one was found.</summary>
+        public bool ApplyUserPin(string userDir)
+        {
+            try
+            {
+                var path = Path.Combine(userDir ?? "", PinFileName);
+                if (!File.Exists(path))
+                    return false;
+                var o = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path));
+                var sha = (string)o["EngineerPinSha256"];
+                if (string.IsNullOrWhiteSpace(sha) || sha.Trim().Length != 64)
+                    return false;
+                EngineerPinSha256 = sha.Trim().ToLowerInvariant();
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Sets a new engineer PIN and writes its SHA-256 to the user folder. Null on success, else why not.</summary>
+        public string SetUserPin(string userDir, string pin)
+        {
+            if (pin == null || pin.Trim().Length < 4)
+                return "the PIN must have at least 4 characters";
+            try
+            {
+                Directory.CreateDirectory(userDir);
+                var sha = Sha256Hex(pin.Trim());
+                File.WriteAllText(Path.Combine(userDir, PinFileName),
+                    new Newtonsoft.Json.Linq.JObject { ["EngineerPinSha256"] = sha }.ToString());
+                EngineerPinSha256 = sha;
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
+        }
+
         public bool EngineerModeAvailable
         {
             get { return !string.IsNullOrWhiteSpace(EngineerPinSha256); }
@@ -199,7 +246,7 @@ namespace MissionPlanner.OpsGCS.Core
             if (!EngineerModeAvailable || pin == null)
                 return false;
 
-            return string.Equals(Sha256Hex(pin), EngineerPinSha256.Trim(), StringComparison.OrdinalIgnoreCase);
+            return string.Equals(Sha256Hex(pin.Trim()), EngineerPinSha256.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
         public static string Sha256Hex(string text)
