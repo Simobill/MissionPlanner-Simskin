@@ -31,6 +31,7 @@
     opt: { enable: true, altMax: '' }, sharedSig: '[]', status: {}
   };
   try { var o = JSON.parse(Ops.store('opsgcs.fence.opt') || 'null'); if (o) { Z.opt.enable = o.enable !== false; Z.opt.altMax = o.altMax != null ? o.altMax : ''; } } catch (e) { /* defaults */ }
+  Z.show = Ops.store('opsgcs.zones.show') !== '0';   // on unless the operator turned it off
   try { var ca = parseFloat(Ops.store('opsgcs.zcov.alt')); if (isFinite(ca)) Z.cov.alt = ca; } catch (e) { /* default */ }
 
   function uid() { return 'z' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
@@ -253,8 +254,14 @@
   map.createPane('zoneHandles').style.zIndex = 660; // above the zone labels (tooltip pane 650)
   var cv = L.canvas({ pane: 'zonePane', padding: 0.3 });
   var lyr = L.layerGroup(), lyrCov = L.layerGroup(), lyrEdit = L.layerGroup(), lyrDraft = L.layerGroup().addTo(map);
-  function visible() { return Z.show || !!Z.draw || (Ops.screen() === 'PLAN' && Z.tab === 'zones'); }
-  function editable() { return Ops.screen() === 'PLAN' && Z.tab === 'zones' && !Z.draw; }
+  // Shown on FLY and both PLAN tabs while the MAP LAYERS "Zones" toggle is on (drawing always shows them).
+  function visible() { return Z.show || !!Z.draw; }
+  function setShow(on) { Z.show = on; Ops.store('opsgcs.zones.show', on ? '1' : '0'); }
+  // Clickable only on the ZONES tab, and not while +WP or XY take map clicks
+  function editable() {
+    return Ops.screen() === 'PLAN' && Z.tab === 'zones' && !Z.draw &&
+      !(Ops.planAddMode && Ops.planAddMode()) && !(Ops.xyOn && Ops.xyOn());
+  }
 
   function style(z, sel) {
     var c = COL[z.kind];
@@ -533,6 +540,7 @@
     document.querySelectorAll('.i-pane').forEach(function (el) { el.hidden = t !== 'items'; });
     document.querySelectorAll('.z-only').forEach(function (el) { el.hidden = t !== 'zones'; });
     $('z-pane').hidden = t !== 'zones';
+    if (t === 'zones' && !Z.show) setShow(true);   // editing needs the zones on the map
     if (t !== 'zones') Ops.flyZone.close();
     if (t !== 'items') Ops.flyItem.close();
     if (t !== 'zones') { cancelDraw(true); menu(null); if (Z.imp) { Z.imp = null; lyrImp.clearLayers(); impSig = ''; } }
@@ -791,7 +799,7 @@
     $('t-zones').setAttribute('aria-pressed', Z.show);
     $('t-zcov').classList.toggle('on', Z.cov.on);
     $('t-zcov').setAttribute('aria-pressed', Z.cov.on);
-    $('zcov').classList.toggle('off', !Z.show && !(Ops.screen() === 'PLAN' && Z.tab === 'zones'));
+    $('zcov').classList.toggle('off', !Z.show);
     if (document.activeElement !== $('zcov-alt')) $('zcov-alt').value = Z.cov.alt;
     var n = all().length;
     $('zones-status').textContent = n ? Z.fence.length + ' fence · ' + Z.shared.filter(function (z) { return z.kind === 'nfz'; }).length + ' no-fly · ' +
@@ -799,8 +807,8 @@
       Z.shared.filter(function (z) { return z.kind === 'unit'; }).length + ' units' : 'Fence · no-fly · threats · units';
     $('legend').classList.toggle('zn', visible());
   }
-  $('t-zones').onclick = function () { Z.show = !Z.show; render(); };
-  $('t-zcov').onclick = function () { Z.cov.on = !Z.cov.on; if (Z.cov.on && !Z.show && !(Ops.screen() === 'PLAN' && Z.tab === 'zones')) Z.show = true; render(); };
+  $('t-zones').onclick = function () { setShow(!Z.show); if (!Z.show) { Ops.flyZone.close(); } render(); };
+  $('t-zcov').onclick = function () { Z.cov.on = !Z.cov.on; if (Z.cov.on && !Z.show) setShow(true); render(); };
   $('zcov-alt').onchange = function () {
     Z.cov.alt = Math.max(0, Math.round(num(this.value, Z.cov.alt)));
     Ops.store('opsgcs.zcov.alt', String(Z.cov.alt));

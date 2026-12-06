@@ -276,10 +276,12 @@
     P.items.forEach(function (it) { if (it.cmd === 177 && it.p1 > fromSeq) it.p1 += delta; });
   }
   function setMode(on) {
+    if (on && Ops.xyOn && Ops.xyOn()) Ops.setXY(false);   // +WP and XY both take map clicks: one at a time
     P.addMode = on;
     $('p-addmode').classList.toggle('on', on);
     $('p-addmode').setAttribute('aria-pressed', on ? 'true' : 'false');
     $('app').classList.toggle('plan-adding', on);
+    if (Ops.zones) Ops.zones.render();                      // zones stop taking clicks while adding
     if (on) Ops.toast(P.home ? 'Click the map to add waypoints after the selected item. Esc stops.' : 'Click the map to set home, then add waypoints. Esc stops.');
   }
 
@@ -1114,6 +1116,7 @@
   }
   Ops.planFit = fit;
   Ops.planAddMode = function () { return !!P.addMode; };
+  Ops.planSetAddMode = function (on) { if (!!P.addMode !== !!on) setMode(!!on); };
   Ops.planPushUndo = pushUndo;
   Ops.planChanged = function (keepProfile) { changed(keepProfile); };
   Ops.planMeta = function () { return { home: P.home, items: P.items, defaults: P.defaults, flown: flownPos, prof: P.prof && P.profRev === P.rev ? P.prof : null }; };

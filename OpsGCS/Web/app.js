@@ -914,7 +914,14 @@
     $('coordbox').hidden = !on;
     if (!on) xyCross(null); else xyPinRender();
   }
-  $('xy').onclick = function () { setXY(!XY.on); };
+  $('xy').onclick = function () {
+    // XY and +WP both take map clicks: one at a time
+    if (!XY.on && Ops.planSetAddMode && Ops.planAddMode && Ops.planAddMode()) Ops.planSetAddMode(false);
+    setXY(!XY.on);
+    if (Ops.zones) Ops.zones.render();
+  };
+  Ops.xyOn = function () { return XY.on; };
+  Ops.setXY = function (on) { if (XY.on !== on) setXY(on); };
   $('cb-unpin').onclick = function () { XY.pin = null; xyPinRender(); xyCross(null); };
   function xyAdd(kind) {
     if (!XY.pin || !Ops.planAddPoint) return;
