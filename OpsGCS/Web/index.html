@@ -79,6 +79,8 @@
       <div class="z-menu" id="z-menu" hidden></div>
       <div class="z-drawbar" id="z-drawbar" hidden></div>
     </div>
+    <div class="sec-title bordered z-only ed-title" id="z-ed-title" hidden>ZONE</div>
+    <div class="p-editor z-only z-ed ed-body" id="z-editor" hidden></div>
     <div class="sec-title row i-pane"><span id="p-count">ITEMS · 0</span><span class="p-total mono" id="p-total"></span></div>
     <div class="p-row p-head mono i-pane"><span>#</span><span>COMMAND</span><span>ALT m</span><span>LEG km</span></div>
     <div class="p-list mono i-pane" id="p-list"></div>
@@ -88,6 +90,8 @@
       <button id="p-up" class="pbtn sq" aria-label="Move item up" title="Move up">↑</button>
       <button id="p-down" class="pbtn sq" aria-label="Move item down" title="Move down">↓</button>
     </div>
+    <div class="sec-title bordered i-pane ed-title" id="p-ed-title">ITEM</div>
+    <div class="p-editor i-pane ed-body" id="p-editor"></div>
   </aside>
 
   <aside class="rail-left fly-only">
@@ -185,14 +189,10 @@
   </main>
 
   <aside class="plan-right plan-only">
-    <div class="sec-title z-only" id="z-ed-title" hidden>ZONE</div>
-    <div class="p-editor z-only z-ed" id="z-editor" hidden></div>
     <div class="sec-title">PRE-WRITE CHECKS</div>
     <div class="p-checks" id="p-checks"></div>
     <div class="note" id="p-locknote"></div>
     <label class="override" id="p-override-row" hidden><input type="checkbox" id="p-override"> Override failed checks (engineer)</label>
-    <div class="sec-title bordered i-pane" id="p-ed-title">ITEM</div>
-    <div class="p-editor i-pane" id="p-editor"></div>
 
   </aside>
 

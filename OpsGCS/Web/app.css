@@ -573,3 +573,11 @@ body.sym-app6 .legend .a6-leg{display:inline}
 .rail-right>*{flex:none}
 .rail-right>.alerts{flex:1 0 auto}
 .engacts[hidden],.actrow[hidden],.acts [hidden]{display:none}
+
+/* PLAN: item and zone editors live in the left rail under their lists, each section foldable */
+.plan-left{overflow:hidden}
+.plan-left .ed-title{flex:none;margin-top:0;padding-top:10px}
+.plan-left .ed-body{flex:none;max-height:52vh;overflow:auto;padding-top:2px}
+.plan-left .z-ed{border-bottom:0;margin-bottom:0}
+.plan-left .z-pane{flex:1 1 auto;min-height:120px}
+.plan-left .p-list{min-height:96px}
