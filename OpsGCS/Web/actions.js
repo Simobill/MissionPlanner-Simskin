@@ -4,7 +4,7 @@
 // names its vehicle; the host re-checks the same rules (Core/FlightActions.cs) and decides.
 (function () {
   'use strict';
-  var Ops = window.Ops, $ = Ops.$, esc = Ops.esc;
+  var Ops = window.Ops, $ = Ops.$, esc = Ops.esc, U = Ops.u;
   var LIM = { takeoff: [2, 300], speed: [1, 60], alt: [5, 3000] };
   var pending = {};   // act -> time sent, until actionResult (or 8 s)
 
@@ -17,17 +17,21 @@
     return '<div class="actrow" id="r-' + id + '"><span class="k">' + label + '</span><span class="in">' + input + '</span>' +
       '<button id="a-' + id + '" data-act="' + id + '">' + btn + '</button></div>';
   }
-  function num(id, unit, min, max, step, def) {
-    var v = Ops.store('opsgcs.act.' + id);
-    return '<input id="i-' + id + '" type="number" inputmode="decimal" min="' + min + '" max="' + max + '" step="' + step + '" value="' + esc(v || def) + '">' +
-      '<span class="u">' + unit + '</span>';
+  // inputs show the chosen display unit; the value is kept in SI (opsgcs.act.<id>.si)
+  var KIND = { takeoff: 'a', speed: 's', alt: 'a' }, DEF = { takeoff: 30, speed: 15, alt: 100 };
+  function siOf(id) { var v = parseFloat(Ops.store('opsgcs.act.' + id + '.si')); return isFinite(v) ? v : DEF[id]; }
+  function shown(id) { var v = siOf(id); return KIND[id] === 'a' ? Math.round(U.aN(v)) : Math.round(U.sN(v) * 10) / 10; }
+  function unitOf(id) { return KIND[id] === 'a' ? U.aL() : U.sL(); }
+  function num(id) {
+    return '<input id="i-' + id + '" type="number" inputmode="decimal" step="any" value="' + esc(shown(id)) + '">' +
+      '<span class="u" id="au-' + id + '">' + unitOf(id) + '</span>';
   }
   $('acts').innerHTML =
     '<button class="actwide" id="a-missionStart" data-act="missionStart">START MISSION</button>' +
     row('setWp', 'WP', '<select id="i-setWp"></select>', 'SET') +
-    row('takeoff', 'TAKEOFF', num('takeoff', 'm', 2, 300, 1, 30), 'GO') +
-    row('speed', 'SPEED', num('speed', 'm/s', 1, 60, 0.5, 15), 'SET') +
-    row('alt', 'ALT', num('alt', 'm', 5, 3000, 5, 100), 'SET') +
+    row('takeoff', 'TAKEOFF', num('takeoff'), 'GO') +
+    row('speed', 'SPEED', num('speed'), 'SET') +
+    row('alt', 'ALT', num('alt'), 'SET') +
     '<div class="engacts" id="engacts" hidden><span class="lbl">ENGINEER</span>' +
     '<button id="a-forceArm" data-act="arm" data-force="1" class="danger">FORCE ARM</button>' +
     '<button id="a-forceDisarm" data-act="disarm" data-force="1" class="danger">FORCE DISARM</button>' +
@@ -35,7 +39,7 @@
     '<button id="a-calBaro" data-act="calBaro">CAL BARO</button></div>';
 
   ['takeoff', 'speed', 'alt'].forEach(function (k) {
-    $('i-' + k).addEventListener('change', function () { Ops.store('opsgcs.act.' + k, this.value); });
+    $('i-' + k).addEventListener('change', function () { var v = valueOf(k); if (isFinite(v)) Ops.store('opsgcs.act.' + k + '.si', String(v)); });
     $('i-' + k).addEventListener('keydown', function (e) { if (e.key === 'Enter') $('a-' + k).click(); });
   });
 
@@ -46,7 +50,9 @@
     return { v: v, cls: v.vclass || 'Other', armed: !!v.armed, inAir: !!v.inAir, mode: (v.mode || '').toUpperCase(), count: v.wpCount || 0, eng: s.role === 'ENGINEER' };
   }
   function range(val, lim, what, unit) {
-    return isFinite(val) && val >= lim[0] && val <= lim[1] ? null : what + ' must be ' + lim[0] + ' to ' + lim[1] + ' ' + unit;
+    if (isFinite(val) && val >= lim[0] && val <= lim[1]) return null;
+    var f = unit === 'm/s' ? function (x) { return U.s(x, U.sL() === 'm/s' ? 0 : 1); } : function (x) { return U.a(x); };
+    return what + ' must be ' + f(lim[0]) + ' to ' + f(lim[1]);
   }
   function why(act, val, force, c) {
     if (!c) return 'no vehicle connected';
@@ -81,7 +87,9 @@
   function valueOf(act) {
     if (act === 'setWp') return +$('i-setWp').value;
     var i = $('i-' + act);
-    return i ? parseFloat(i.value) : 0;
+    if (!i) return 0;
+    var v = parseFloat(i.value);
+    return KIND[act] === 'a' ? U.aIn(v) : U.sIn(v);
   }
 
   // ---------------------------------------------------------------- render (each state tick: only states and titles change)
@@ -102,13 +110,13 @@
 
     // WP list follows the vehicle's mission (home is item 0 and is not offered)
     var s = Ops.state(), m = s && s.mission, n = c ? c.count : 0;
-    var sig = (c ? c.v.key : '') + '#' + n + '#' + (m ? m.ver : '');
+    var sig = (c ? c.v.key : '') + '#' + n + '#' + (m ? m.ver : '') + '#' + U.aL();
     if (sig !== wpSig) {
       wpSig = sig;
       var alt = {};
       (m && m.items || []).forEach(function (it) { if (it.seq) alt[it.seq] = it.alt; });
       var sel = $('i-setWp'), keep = sel.value, html = '';
-      for (var i = 1; i < n; i++) html += '<option value="' + i + '">WP ' + i + (alt[i] != null ? ' · ' + Math.round(alt[i]) + ' m' : '') + '</option>';
+      for (var i = 1; i < n; i++) html += '<option value="' + i + '">WP ' + i + (alt[i] != null ? ' · ' + U.a(alt[i]) : '') + '</option>';
       sel.innerHTML = html || '<option value="">no mission</option>';
       if (keep && +keep < n) sel.value = keep;
       else if (c && c.v.wp >= 1 && c.v.wp < n) sel.value = String(c.v.wp);
@@ -154,11 +162,11 @@
     switch (act) {
       case 'arm': return 'Arm motors' + f;
       case 'disarm': return 'Disarm motors' + f;
-      case 'takeoff': return 'Take off to ' + Math.round(val) + ' m';
+      case 'takeoff': return 'Take off to ' + U.a(val);
       case 'missionStart': return 'Start mission';
       case 'setWp': return 'Go to waypoint ' + val;
-      case 'speed': return 'Change speed to ' + val + ' m/s';
-      case 'alt': return 'Change altitude to ' + Math.round(val) + ' m';
+      case 'speed': return 'Change speed to ' + U.s(val, 1);
+      case 'alt': return 'Change altitude to ' + U.a(val);
       case 'reboot': return 'Reboot autopilot';
       case 'calBaro': return 'Calibrate barometer';
     }
@@ -167,13 +175,13 @@
   function confirmAction(act, val, force, c) {
     var v = c.v, key = v.key;
     var facts = [['State', (c.armed ? 'ARMED' : 'DISARMED') + ' · ' + (v.mode || '?').toUpperCase()],
-      ['Altitude', Math.round(v.alt) + ' m rel'], ['Battery', (v.battPct >= 0 ? v.battPct + '%  ' : '') + '(' + (+v.battV || 0).toFixed(1) + ' V)']];
-    if (act === 'takeoff') facts.push(['Sequence', 'GUIDED, then climb to ' + Math.round(val) + ' m'], ['Climb', 'straight up from here']);
+      ['Altitude', U.a(v.alt) + ' rel'], ['Battery', (v.battPct >= 0 ? v.battPct + '%  ' : '') + '(' + (+v.battV || 0).toFixed(1) + ' V)']];
+    if (act === 'takeoff') facts.push(['Sequence', 'GUIDED, then climb to ' + U.a(val)], ['Climb', 'straight up from here']);
     if (act === 'missionStart') facts.push(['Mission', (c.count - 1) + ' items, from WP 1']);
     if (act === 'setWp') facts.push(['Mission', 'WP ' + v.wp + '  →  WP ' + val]);
-    if (act === 'speed') facts.push(['Now', (c.cls === 'Plane' ? 'airspeed ' + (+v.as || 0).toFixed(1) : 'ground speed ' + (+v.gs || 0).toFixed(1)) + ' m/s'],
+    if (act === 'speed') facts.push(['Now', c.cls === 'Plane' ? 'airspeed ' + U.s(+v.as || 0, 1) : 'ground speed ' + U.s(+v.gs || 0, 1)],
       ['Applies to', c.cls === 'Plane' ? 'airspeed (DO_CHANGE_SPEED type 0)' : 'ground speed (type 1)']);
-    if (act === 'alt') facts.push(['Change', Math.round(v.alt) + ' m  →  ' + Math.round(val) + ' m'], ['How', c.cls === 'Plane' ? 'target altitude only' : 'GUIDED target at present position']);
+    if (act === 'alt') facts.push(['Change', U.a(v.alt) + '  →  ' + U.a(val)], ['How', c.cls === 'Plane' ? 'target altitude only' : 'GUIDED target at present position']);
     if (act === 'disarm' && c.inAir) facts.push(['WARNING', 'Airborne: motors stop and the vehicle falls', 'warning']);
     if (act === 'arm' && force) facts.push(['WARNING', 'Skips pre-arm checks', 'warning']);
     if (act === 'reboot') facts.push(['Effect', 'link drops for ~10 s; parameters reload']);
@@ -196,6 +204,10 @@
   Ops.on('actionResult', function (m) {
     delete pending[m.act]; delete pending[m.act + '!'];
     if (!m.ok) Ops.toast(label(m.act, '', false) + ' failed: ' + (m.why || 'no reason given'), 7000);
+    render();
+  });
+  U.onChange(function () {
+    ['takeoff', 'speed', 'alt'].forEach(function (k) { $('i-' + k).value = shown(k); $('au-' + k).textContent = unitOf(k); });
     render();
   });
   Ops.onState(render);

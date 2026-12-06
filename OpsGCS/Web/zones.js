@@ -4,7 +4,7 @@
    alerts when a vehicle enters a no-fly zone or comes within a threat's reach. */
 (function () {
   'use strict';
-  var Ops = window.Ops;
+  var Ops = window.Ops, U = Ops && Ops.u;
   if (!Ops) return;
   var $ = Ops.$, esc = Ops.esc, map = Ops.map, send = Ops.send;
 
@@ -135,7 +135,7 @@
   }
   function size(z) {
     if (z.shape === 'circle') return 'r ' + Ops.fmtDist(z.radius);
-    if (z.shape === 'polygon') return z.points.length + ' pts · ' + (area(z) / 1e6).toFixed(area(z) < 1e7 ? 2 : 1) + ' km²';
+    if (z.shape === 'polygon') var a2 = area(z) / Math.pow(U.dIn(1), 2); return z.points.length + ' pts · ' + a2.toFixed(a2 < 10 ? 2 : 1) + ' ' + U.dL() + '²';
     return 'point';
   }
 
@@ -423,7 +423,7 @@
   function covStatus(extra) {
     var busy = Object.keys(Z.cov.wait).length;
     $('zcov-status').textContent = !Z.cov.on ? 'Where each threat can engage' :
-      extra || (busy ? 'Computing ' + busy + ' threat' + (busy > 1 ? 's' : '') + '…' : 'Aircraft at ' + Z.cov.alt + ' m above ground · SRTM terrain');
+      extra || (busy ? 'Computing ' + busy + ' threat' + (busy > 1 ? 's' : '') + '…' : 'Aircraft at ' + U.a(Z.cov.alt) + ' above ground · SRTM terrain');
   }
 
   // ---------------------------------------------------------------- checks (called from PLAN checks)
@@ -526,7 +526,7 @@
     return {
       msg: { zones: zones, enable: !!Z.opt.enable, altMax: isFinite(altMax) && altMax > 0 ? altMax : null },
       summary: areas + ' zone' + (areas === 1 ? '' : 's') + (zones.some(function (z) { return z.kind === 'fence-return'; }) ? ' + return point' : '') +
-        (Z.opt.enable ? ' · enabled' : ' · not enabled') + (isFinite(altMax) && altMax > 0 ? ' · ceiling ' + altMax + ' m' : '')
+        (Z.opt.enable ? ' · enabled' : ' · not enabled') + (isFinite(altMax) && altMax > 0 ? ' · ceiling ' + U.a(altMax) : '')
     };
   }
 
@@ -602,6 +602,9 @@
 
   // select a zone and open its editor beside the list; selecting the same zone again closes it
   function selRow() { return document.querySelector('#z-list .z-row.sel'); }
+  U.onChange(function () { edSig = ''; listSig = ''; render(); });
+  function hA(m) { return m == null || m === '' || !isFinite(m) ? '' : Math.round(U.aN(+m)); }
+  function hD(m) { return m == null || !isFinite(m) ? '' : Math.round(U.dN(m) * 1000) / 1000; }
   function select(id) {
     var same = !!id && Z.sel === id && Ops.flyZone.isOpen() && Ops.flyZone.mode !== 'fence';
     Z.sel = id;
@@ -631,7 +634,7 @@
         (g[1].length ? g[1].map(function (z) {
           var st = Z.status[z.id], az = airOf(z), cov = az && Z.cov.on ? Z.cov.cache[covKey(az)] : null;
           return '<button class="z-row' + (z.id === Z.sel ? ' sel' : '') + '" data-id="' + esc(z.id) + '"><i class="zsw k-' + z.kind + (z.kind === 'unit' ? ' i-' + esc(z.ident) : '') + '"></i>' +
-            '<span class="z-name">' + esc(z.name) + '</span><span class="z-det mono">' + esc(z.kind === 'threat' ? Ops.fmtDist(z.radius) + (z.effCeil > 0 ? ' · ≤' + z.effCeil + ' m' : '') :
+            '<span class="z-name">' + esc(z.name) + '</span><span class="z-det mono">' + esc(z.kind === 'threat' ? Ops.fmtDist(z.radius) + (z.effCeil > 0 ? ' · ≤' + U.a(z.effCeil) : '') :
               z.kind === 'unit' ? (A6() ? A6().echName(z.ech, true) + ' · ' : '') + Ops.fmtDist(z.radius) + (az ? ' · air ' + Ops.fmtDist(az.radius) : '') : size(z)) + '</span>' +
             (st ? '<span class="z-st ' + st.lvl + '">' + esc(st.text) + '</span>' : z.kind === 'nfz' && z.enforce ? '<span class="z-st">fenced</span>' : '') +
             (cov ? '<span class="z-st">' + Math.round(cov.covered * 100) + '% reach</span>' : '') + '</button>';
@@ -673,13 +676,13 @@
     if (!z) {
       $('z-ed-title').textContent = 'FENCE SETTINGS';
       ed.innerHTML = '<label class="full chkrow"><input type="checkbox" id="zo-en"' + (Z.opt.enable ? ' checked' : '') + '> Enable the fence on the vehicle after write</label>' +
-        fld('CEILING m above home', 'zo-alt', Z.opt.altMax, 'full', 'none') +
+        fld('CEILING ' + U.aL() + ' above home', 'zo-alt', hA(Z.opt.altMax), 'full', 'none') +
         '<div class="hint">ArduPilot keeps the vehicle inside <b>every</b> keep-in zone and outside every keep-out zone. Enabling sets FENCE_TYPE (polygon' +
         ' and, with a ceiling, max altitude), FENCE_ALT_MAX and FENCE_ENABLE; the breach action stays as FENCE_ACTION on the vehicle. No-fly zones marked' +
         ' "enforce" go up as keep-out fences. A mission with no fence zones leaves the vehicle\'s fence as it is.</div>' +
         '<div class="hint">Select a zone in the list or on the map to edit it. Shared zones are saved in ' + esc(Z.file || 'zones.json') + '.</div>';
       $('zo-en').onchange = function () { Z.opt.enable = this.checked; saveOpt(); Ops.planChanged && Ops.planChanged(true); };
-      $('zo-alt').onchange = function () { var v = this.value.trim(); Z.opt.altMax = v === '' ? '' : Math.max(0, num(v, 0)); saveOpt(); Ops.planChanged && Ops.planChanged(true); };
+      $('zo-alt').onchange = function () { var v = this.value.trim(); Z.opt.altMax = v === '' ? '' : Math.max(0, Math.round(U.aIn(num(v, 0)))); saveOpt(); Ops.planChanged && Ops.planChanged(true); };
       return;
     }
     $('z-ed-title').textContent = KIND[z.kind].toUpperCase();
@@ -699,32 +702,32 @@
         '<label class="full chkrow"><input type="checkbox" id="ze-hq"' + (z.hq ? ' checked' : '') + '> Headquarters</label>';
     }
     if (z.shape !== 'polygon') h += fld('LAT', 'ze-lat', z.lat.toFixed(7)) + fld('LON', 'ze-lon', z.lon.toFixed(7));
-    if (z.shape === 'circle') h += fld(z.kind === 'threat' ? 'RANGE m' : z.kind === 'unit' ? 'GROUND WEZ m' : 'RADIUS m', 'ze-rad', Math.round(z.radius), z.kind === 'unit' ? '' : 'full');
+    if (z.shape === 'circle') h += fld((z.kind === 'threat' ? 'RANGE ' : z.kind === 'unit' ? 'GROUND WEZ ' : 'RADIUS ') + U.dL(), 'ze-rad', hD(z.radius), z.kind === 'unit' ? '' : 'full');
     if (z.kind === 'unit') {
       var ut = A6() ? A6().unitType(z.utype) : null;
-      h += fld('AIR WEZ m', 'ze-air', z.airR || '', '', 'none') +
-        fld('MAX HEIGHT m above site', 'ze-ec', z.effCeil || '', '', 'no limit') + fld('SITE HEIGHT m', 'ze-sh', z.siteH) +
+      h += fld('AIR WEZ ' + U.dL(), 'ze-air', z.airR ? hD(z.airR) : '', '', 'none') +
+        fld('MAX HEIGHT ' + U.aL() + ' above site', 'ze-ec', z.effCeil ? hA(z.effCeil) : '', '', 'no limit') + fld('SITE HEIGHT ' + U.aL(), 'ze-sh', hA(z.siteH)) +
         '<label class="full chkrow"><input type="checkbox" id="ze-los"' + (z.los !== false ? ' checked' : '') + '> Air WEZ needs terrain line of sight</label>' +
         fld('NOTES', 'ze-notes', z.notes || '', 'full') +
         '<div class="hint">' + (ut ? 'Defaults for a ' + esc(A6().echName(z.ech).toLowerCase()) + ' of ' + esc(ut.n.toLowerCase()) + ': ' + esc(ut.w) + '. ' : '') +
         '<b>Notional</b>: set real figures from the intelligence picture. Changing type or size resets the WEZ to the defaults.</div>' +
         '<div class="hint">' + (azE ? 'Counts as an air threat: route exposure, FLY alerts and threat reach use the ' + Ops.fmtDist(azE.radius) + ' air WEZ.' +
-          (Z.cov.cache[covKey(azE)] ? ' Reach at ' + Z.cov.alt + ' m above ground: ' + Math.round(Z.cov.cache[covKey(azE)].covered * 100) + ' % of the ring.' : '') :
+          (Z.cov.cache[covKey(azE)] ? ' Reach at ' + U.a(Z.cov.alt) + ' above ground: ' + Math.round(Z.cov.cache[covKey(azE)].covered * 100) + ' % of the ring.' : '') :
           'Not an air threat (' + (z.ident === 'hostile' || z.ident === 'suspect' ? 'no air WEZ' : 'identity ' + esc(z.ident)) + '): drawn for the picture only.') + '</div>';
     }
     if (z.shape === 'polygon') h += '<div class="hint">' + z.points.length + ' corners · ' + size(z).split(' · ')[1] + '. Drag a corner to move it, drag a small dot between corners to add one, double-click a corner to delete it.</div>';
     if (z.kind === 'nfz') {
-      h += fld('FLOOR m AMSL', 'ze-floor', z.floor, '', 'ground') + fld('CEILING m AMSL', 'ze-ceil', z.ceiling, '', 'unlimited') +
+      h += fld('FLOOR ' + U.aL() + ' AMSL', 'ze-floor', hA(z.floor), '', 'ground') + fld('CEILING ' + U.aL() + ' AMSL', 'ze-ceil', hA(z.ceiling), '', 'unlimited') +
         '<label class="full chkrow"><input type="checkbox" id="ze-enf"' + (z.enforce ? ' checked' : '') + '> Enforce on the vehicle as a keep-out fence</label>' +
         (z.enforce && (z.floor != null || z.ceiling != null) ? '<div class="hint lv-caution">The vehicle fence is 2-D: it keeps out at every altitude, not only inside the band.</div>' : '');
     }
     if (z.kind === 'threat') {
-      h += fld('MAX HEIGHT m above site', 'ze-ec', z.effCeil || '', '', 'no limit') + fld('MIN HEIGHT m above site', 'ze-ef', z.effFloor || 0) +
-        fld('SITE HEIGHT m above ground', 'ze-sh', z.siteH, 'full') +
+      h += fld('MAX HEIGHT ' + U.aL() + ' above site', 'ze-ec', z.effCeil ? hA(z.effCeil) : '', '', 'no limit') + fld('MIN HEIGHT ' + U.aL() + ' above site', 'ze-ef', hA(z.effFloor || 0)) +
+        fld('SITE HEIGHT ' + U.aL() + ' above ground', 'ze-sh', hA(z.siteH), 'full') +
         '<label class="full chkrow"><input type="checkbox" id="ze-los"' + (z.los !== false ? ' checked' : '') + '> Needs terrain line of sight to engage</label>' +
         fld('NOTES', 'ze-notes', z.notes || '', 'full');
       var c = Z.cov.cache[covKey(z)];
-      h += '<div class="hint">' + (c ? 'Reach at ' + Z.cov.alt + ' m above ground: ' + Math.round(c.covered * 100) + ' % of the ring' + (c.missing ? ' (terrain incomplete)' : '') + '. ' :
+      h += '<div class="hint">' + (c ? 'Reach at ' + U.a(Z.cov.alt) + ' above ground: ' + Math.round(c.covered * 100) + ' % of the ring' + (c.missing ? ' (terrain incomplete)' : '') + '. ' :
         'Turn on <b>Threat reach</b> in Map layers to see where it can engage. ') + 'Route stretches within reach show magenta on the altitude profile.</div>';
     }
     h += '<div class="row z-edbtns"><button class="pbtn" id="ze-zoom">Zoom to</button><button class="pbtn danger" id="ze-del">Delete</button></div>';
@@ -756,16 +759,16 @@
       z.utype = v; unitReset();
     });
     set('ze-hq', function (v) { z.hq = !!v; });
-    set('ze-air', function (v) { z.airR = v === '' ? 0 : Math.max(0, Math.round(num(v, 0))); });
+    set('ze-air', function (v) { z.airR = v === '' ? 0 : Math.max(0, Math.round(U.dIn(num(v, 0)))); });
     set('ze-lat', function (v) { z.lat = Math.max(-90, Math.min(90, num(v, z.lat))); });
     set('ze-lon', function (v) { z.lon = Math.max(-180, Math.min(180, num(v, z.lon))); });
-    set('ze-rad', function (v) { z.radius = Math.max(z.kind === 'unit' ? 50 : 20, Math.round(num(v, z.radius))); });
-    set('ze-floor', function (v) { z.floor = v === '' ? null : num(v, null); });
-    set('ze-ceil', function (v) { z.ceiling = v === '' ? null : num(v, null); });
+    set('ze-rad', function (v) { z.radius = Math.max(z.kind === 'unit' ? 50 : 20, Math.round(U.dIn(num(v, U.dN(z.radius))))); });
+    set('ze-floor', function (v) { z.floor = v === '' ? null : Math.round(U.aIn(num(v, null)) * 10) / 10; });
+    set('ze-ceil', function (v) { z.ceiling = v === '' ? null : Math.round(U.aIn(num(v, null)) * 10) / 10; });
     set('ze-enf', function (v) { z.enforce = !!v; });
-    set('ze-ec', function (v) { z.effCeil = v === '' ? 0 : Math.max(0, num(v, 0)); });
-    set('ze-ef', function (v) { z.effFloor = Math.max(0, num(v, 0)); });
-    set('ze-sh', function (v) { z.siteH = Math.max(0, num(v, 2)); });
+    set('ze-ec', function (v) { z.effCeil = v === '' ? 0 : Math.max(0, Math.round(U.aIn(num(v, 0)))); });
+    set('ze-ef', function (v) { z.effFloor = Math.max(0, Math.round(U.aIn(num(v, 0)))); });
+    set('ze-sh', function (v) { z.siteH = Math.max(0, Math.round(U.aIn(num(v, 2)) * 10) / 10); });
     set('ze-los', function (v) { z.los = !!v; });
     set('ze-notes', function (v) { z.notes = v; });
     $('ze-zoom').onclick = function () { map.fitBounds(bounds(z).pad(0.3)); };
@@ -800,7 +803,8 @@
     $('t-zcov').classList.toggle('on', Z.cov.on);
     $('t-zcov').setAttribute('aria-pressed', Z.cov.on);
     $('zcov').classList.toggle('off', !Z.show);
-    if (document.activeElement !== $('zcov-alt')) $('zcov-alt').value = Z.cov.alt;
+    if (document.activeElement !== $('zcov-alt')) $('zcov-alt').value = hA(Z.cov.alt);
+    $('zcov-u').textContent = U.aL() + ' AGL';
     var n = all().length;
     $('zones-status').textContent = n ? Z.fence.length + ' fence · ' + Z.shared.filter(function (z) { return z.kind === 'nfz'; }).length + ' no-fly · ' +
       Z.shared.filter(function (z) { return z.kind === 'threat'; }).length + ' threats · ' +
@@ -810,7 +814,7 @@
   $('t-zones').onclick = function () { setShow(!Z.show); if (!Z.show) { Ops.flyZone.close(); } render(); };
   $('t-zcov').onclick = function () { Z.cov.on = !Z.cov.on; if (Z.cov.on && !Z.show) setShow(true); render(); };
   $('zcov-alt').onchange = function () {
-    Z.cov.alt = Math.max(0, Math.round(num(this.value, Z.cov.alt)));
+    Z.cov.alt = Math.max(0, Math.round(U.aIn(num(this.value, U.aN(Z.cov.alt)))));
     Ops.store('opsgcs.zcov.alt', String(Z.cov.alt));
     render();
   };

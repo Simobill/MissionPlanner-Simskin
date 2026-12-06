@@ -47,6 +47,7 @@ window.OpsDemo = (function () {
       if (!v.armed) { v.alt = o.alt || 0; v.gs = 0; v.as = 0; v.timeInAir = 0; }
       v.vclass = ({ ArduPlane: 'Plane', ArduCopter2: 'Copter', ArduRover: 'Rover' })[v.firmware] || 'Other';
       v.inAir = v.armed && v.vclass !== 'Rover' && (v.alt > 3 || v.gs > 3);
+      if (v.vclass === 'Plane') v.terrain = { TERRAIN_ENABLE: 1, TERRAIN_FOLLOW: (ovr[v.key] || {}).tf != null ? ovr[v.key].tf : 0, RTL_ALTITUDE: 150 };
     });
     var grid = [];
     for (var r = 0; r < 6; r++) for (var c = 0; c < 6; c++)
@@ -303,6 +304,7 @@ window.OpsDemo = (function () {
       if (m.type === 'select') active = m.key;
       if (m.type === 'engineer') role = role === 'ENGINEER' ? 'OPERATOR' : 'ENGINEER';
       if (m.type === 'action') action(m);
+      if (m.type === 'paramSet') { (ovr[m.key] = ovr[m.key] || {}).tf = m.value; setTimeout(function () { reply({ type: 'paramResult', key: m.key, name: m.name, ok: true }); }, 500); }
       if (cb) cb(state());
     }
   };

@@ -328,7 +328,53 @@
     (v && v.health || []).forEach(function (h) { if (h.key === key) r = h.level; });
     return r;
   }
-  function fmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(2) + ' km' : Math.round(m) + ' m'; }
+  // ---------------------------------------------------------------- display units (page-side; everything internal stays SI)
+  // Altitude m | ft, speed m/s | kt | km/h | mph, distance km | nm | mi. Inputs show the chosen unit and convert back.
+  var UN = { alt: store('opsgcs.u.alt') || 'm', spd: store('opsgcs.u.spd') || 'm/s', dist: store('opsgcs.u.dist') || 'km' };
+  var AF = { m: 1, ft: 3.280839895 }, SF = { 'm/s': 1, kt: 1.943844492, 'km/h': 3.6, mph: 2.236936292 };
+  var DF = { km: { big: 1000, sm: 'm', smF: 1 }, nm: { big: 1852, sm: 'ft', smF: 3.280839895 }, mi: { big: 1609.344, sm: 'ft', smF: 3.280839895 } };
+  if (!AF[UN.alt]) UN.alt = 'm';
+  if (!SF[UN.spd]) UN.spd = 'm/s';
+  if (!DF[UN.dist]) UN.dist = 'km';
+  function ok(x) { return x != null && isFinite(x); }
+  var U = {
+    units: UN,
+    // altitude / height
+    aL: function () { return UN.alt; },
+    aN: function (m) { return ok(m) ? m * AF[UN.alt] : NaN; },
+    aR: function (m) { return ok(m) ? Math.round(m * AF[UN.alt]) : '--'; },
+    a: function (m) { return ok(m) ? Math.round(m * AF[UN.alt]) + ' ' + UN.alt : '--'; },
+    aIn: function (v) { return v / AF[UN.alt]; },
+    // speed
+    sL: function () { return UN.spd; },
+    sN: function (ms) { return ok(ms) ? ms * SF[UN.spd] : NaN; },
+    s: function (ms, dec) { return ok(ms) ? (ms * SF[UN.spd]).toFixed(dec == null ? 0 : dec) + ' ' + UN.spd : '--'; },
+    sIn: function (v) { return v / SF[UN.spd]; },
+    // vertical speed: m/s, or ft/min with feet
+    vs: function (ms) {
+      if (!ok(ms)) return '--';
+      var t = UN.alt === 'ft' ? Math.round(ms * 196.850394) : ms.toFixed(1);
+      return (ms >= 0 ? '+' : '') + t;
+    },
+    vsL: function () { return UN.alt === 'ft' ? 'ft/min' : 'm/s'; },
+    // distance: small values in m or ft, otherwise km / nm / mi
+    dL: function () { return UN.dist; },
+    dN: function (m) { return ok(m) ? m / DF[UN.dist].big : NaN; },
+    dIn: function (v) { return v * DF[UN.dist].big; },
+    d: function (m, dec) {
+      if (!ok(m)) return '--';
+      var D = DF[UN.dist];
+      if (m < D.big * (UN.dist === 'km' ? 1 : 0.2)) return Math.round(m * D.smF) + ' ' + D.sm;
+      return (m / D.big).toFixed(dec == null ? 2 : dec) + ' ' + UN.dist;
+    },
+    set: function (k, v) {
+      UN[k] = v; store('opsgcs.u.' + k, v);
+      unitHooks.forEach(function (f) { try { f(); } catch (e) { console.error(e); } });
+    },
+    onChange: function (f) { unitHooks.push(f); }
+  };
+  var unitHooks = [];
+  function fmtDist(m) { return U.d(m); }
   function fmtDur(s) {
     if (!(s >= 0) || !isFinite(s)) return '--:--';
     s = Math.round(s);
@@ -377,7 +423,7 @@
         '<div class="top"><span class="name mono">' + esc(v.name) + '</span><span class="st lv-' + s[1] + '">' + s[0] + ' · ' + esc((v.mode || '--').toUpperCase()) + '</span></div>' +
         '<div class="nums mono"><span class="' + (bl >= 2 ? 'lv-' + LV[bl] : '') + '">BATT ' + (v.battPct >= 0 ? v.battPct + '%' : v.battV.toFixed(1) + 'V') + '</span>' +
         '<span class="' + (ll >= 2 ? 'lv-' + LV[ll] : '') + '">LINK ' + v.linkPct + '%</span>' +
-        '<span>' + Math.round(v.alt) + ' m</span><span>' + (v.wpCount > 1 ? 'WP ' + v.wp + '/' + (v.wpCount - 1) : (v.mode || '').toUpperCase()) + '</span></div>' +
+        '<span>' + U.a(v.alt) + '</span><span>' + (v.wpCount > 1 ? 'WP ' + v.wp + '/' + (v.wpCount - 1) : (v.mode || '').toUpperCase()) + '</span></div>' +
         (multiLink && v.link ? '<div class="via mono">via ' + esc(v.link) + '</div>' : '') + '</button>';
     }).join('');
   }
@@ -406,11 +452,45 @@
     // APP-6 symbols carry callsign, altitude, speed and mode in their own text fields
     if (Ops.app6 && Ops.app6.on()) return L.divIcon({ className: '', iconSize: [0, 0], html: '' });
     var w = v.worst >= 3 ? ' warning' : v.worst === 2 ? ' caution' : '';
-    var txt = '<b>' + esc(v.name) + '</b> ' + Math.round(v.alt) + ' m · ' + (v.gs || 0).toFixed(0) + ' m/s' + (v.active ? '' : ' · ' + esc((v.mode || '').toUpperCase()));
+    var txt = '<b>' + esc(v.name) + '</b> ' + U.a(v.alt) + ' · ' + U.s(v.gs || 0) + (v.active ? '' : ' · ' + esc((v.mode || '').toUpperCase()));
     return L.divIcon({ className: '', iconSize: null, iconAnchor: [-16, 12], html: '<div class="callout' + w + '">' + txt + '</div>' });
   }
 
+  // ---------------------------------------------------------------- vehicle trails (page-side, from the 4 Hz state)
+  var lyrTrail = L.layerGroup().addTo(map), trails = {};
+  var TRAIL_MS = 15 * 60 * 1000, TRAIL_MAX = 4000;
+  S.trail = store('opsgcs.trail') !== '0';
+  function trailAdd(v, now) {
+    var t = trails[v.key];
+    if (!t) t = trails[v.key] = { pts: [], line: L.polyline([], { weight: 2.5, opacity: .85, interactive: false, className: 'trail' }).addTo(lyrTrail) };
+    var last = t.pts[t.pts.length - 1];
+    // a point when the vehicle moved 3 m or 2 s passed; jumps over 5 km (new link, SITL restart) start afresh
+    if (last) {
+      var d = map.distance([last[0], last[1]], [v.lat, v.lon]);
+      if (d > 5000) t.pts = [];
+      else if (d < 3 && now - last[2] < 2000) return;
+    }
+    t.pts.push([v.lat, v.lon, now]);
+    while (t.pts.length > TRAIL_MAX || (t.pts.length && now - t.pts[0][2] > TRAIL_MS)) t.pts.shift();
+  }
+  function renderTrails(st) {
+    var now = Date.now(), seen = {};
+    (st.vehicles || []).forEach(function (v) {
+      if (!v.hasPos) return;
+      seen[v.key] = true;
+      trailAdd(v, now);
+      var t = trails[v.key];
+      t.line.setStyle({ color: v.active ? '#E0A832' : '#8FB3D9' });
+      t.line.setLatLngs(S.trail ? t.pts.map(function (p) { return [p[0], p[1]]; }) : []);
+    });
+    Object.keys(trails).forEach(function (k) { if (!seen[k]) { lyrTrail.removeLayer(trails[k].line); delete trails[k]; } });
+    $('t-trail').classList.toggle('on', S.trail);
+    $('t-trail').setAttribute('aria-pressed', S.trail);
+  }
+  $('t-trail').onclick = function () { S.trail = !S.trail; store('opsgcs.trail', S.trail ? '1' : '0'); if (S.st) renderTrails(S.st); };
+
   function renderVehicles(st) {
+    renderTrails(st);
     var seen = {};
     (st.vehicles || []).forEach(function (v) {
       if (!v.hasPos) return;
@@ -580,10 +660,10 @@
     $('att-title').textContent = 'ATTITUDE' + (v ? ' · ' + v.name : '');
     var roll = v ? v.roll : 0, pitch = v ? v.pitch : 0;
     $('horizon').setAttribute('transform', 'rotate(' + (-roll) + ' 136 75) translate(0 ' + (Math.max(-40, Math.min(40, pitch)) * 2) + ')');
-    $('h-gs').textContent = 'GS ' + (v ? v.gs.toFixed(1) : '--');
-    $('h-alt').textContent = 'ALT ' + (v ? Math.round(v.alt) : '--');
+    $('h-gs').textContent = 'GS ' + (v ? U.sN(v.gs).toFixed(1) : '--') + ' ' + U.sL();
+    $('h-alt').textContent = 'ALT ' + (v ? U.aR(v.alt) : '--') + ' ' + U.aL();
     $('h-hdg').textContent = 'HDG ' + (v ? pad3(v.hdg) + '°' : '--');
-    $('h-vs').textContent = 'VS ' + (v ? (v.vs >= 0 ? '+' : '') + v.vs.toFixed(1) : '--');
+    $('h-vs').textContent = 'VS ' + (v ? U.vs(v.vs) : '--') + ' ' + U.vsL();
   }
 
   var cmdSig = '';
@@ -652,7 +732,7 @@
     var facts = [['Mode change', (v.mode || '?').toUpperCase() + '  →  ' + mode.toUpperCase()],
       ['Distance home', fmtDist(v.distHome)],
       ['Battery', (v.battPct >= 0 ? v.battPct + '%  ' : '') + '(' + v.battV.toFixed(1) + ' V)']];
-    if (/^rtl$/i.test(mode) && v.gs > 1) facts.push(['Time to home', fmtDur(v.distHome / v.gs) + ' at ' + v.gs.toFixed(0) + ' m/s']);
+    if (/^rtl$/i.test(mode) && v.gs > 1) facts.push(['Time to home', fmtDur(v.distHome / v.gs) + ' at ' + U.s(v.gs)]);
     if (v.wpCount > 1) facts.push(['Mission', 'WP ' + v.wp + '/' + (v.wpCount - 1)]);
     confirmHold({
       title: label, veh: v.name, facts: facts, hold: 'Hold to send ' + mode.toUpperCase(),
@@ -697,7 +777,7 @@
     $('m-eta').textContent = v && v.wpDist > 0 && v.gs > 0.5 ? fmtDur(v.wpDist / v.gs) : '--:--';
     $('m-home').textContent = v ? fmtDist(v.distHome) : '--';
     $('m-air').textContent = v ? fmtDur(v.timeInAir) : '--:--';
-    $('m-gs').textContent = v ? v.gs.toFixed(1) + ' m/s' : '--';
+    $('m-gs').textContent = v ? U.s(v.gs, 1) : '--';
 
     var prof = m && m.profile || [];
     var total = prof.length ? prof[prof.length - 1].d : 0;
@@ -739,9 +819,10 @@
     var g = '';
     [minA, (minA + maxA) / 2, maxA].forEach(function (a) {
       g += '<line x1="' + L0 + '" y1="' + y(a) + '" x2="' + R + '" y2="' + y(a) + '" stroke="#1E2936"/>' +
-        '<text x="0" y="' + (y(a) + 4) + '">' + Math.round(a) + '</text>';
+        '<text x="0" y="' + (y(a) + 4) + '">' + U.aR(a) + '</text>';
     });
-    g += '<text x="' + L0 + '" y="' + (H - 3) + '">0 km</text><text x="' + (R - 60) + '" y="' + (H - 3) + '">' + (total / 1000).toFixed(1) + ' km</text>';
+    g += '<text x="0" y="' + (H - 3) + '" class="ax-u">' + U.aL() + '</text>';
+    g += '<text x="' + L0 + '" y="' + (H - 3) + '">0 ' + U.dL() + '</text><text x="' + (R - 60) + '" y="' + (H - 3) + '">' + U.dN(total).toFixed(1) + ' ' + U.dL() + '</text>';
     var terr = 'M' + x(0) + ' ' + B + prof.map(function (p) { return ' L' + x(p.d).toFixed(1) + ' ' + y(p.terrain).toFixed(1); }).join('') + ' L' + x(total) + ' ' + B + 'Z';
     g += '<path d="' + terr + '" fill="#2E3A2C"/>';
     // low clearance only on legs that are checked (not the climb-out or the landing approach)
@@ -865,8 +946,19 @@
     screen: function () { return S.screen; }, setScreen: function (n) { setScreen(n); },
     on: function (type, f) { (listeners[type] = listeners[type] || []).push(f); },
     onState: function (f) { stateHooks.push(f); }, onScreen: function (f) { screenHooks.push(f); },
-    confirmHold: confirmHold, profileSvg: profileSvg, planFit: null, planAddMode: null
+    confirmHold: confirmHold, profileSvg: profileSvg, planFit: null, planAddMode: null, u: U
   };
+
+  // UNITS selectors (MAP LAYERS); a change redraws what shows units
+  [['u-alt', 'alt'], ['u-spd', 'spd'], ['u-dist', 'dist']].forEach(function (x) {
+    var el = $(x[0]);
+    el.value = UN[x[1]];
+    el.onchange = function () { U.set(x[1], el.value); };
+  });
+  U.onChange(function () {
+    $('u-alt').value = UN.alt; $('u-spd').value = UN.spd; $('u-dist').value = UN.dist;
+    if (S.st) onState(S.st);
+  });
 
   Ops.on('linkResult', function (m) { toast(m.text, m.ok ? 3000 : 7000); });
 

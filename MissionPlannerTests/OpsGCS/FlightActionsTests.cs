@@ -105,6 +105,20 @@ namespace MissionPlannerTests.OpsGCS
         }
 
         [TestMethod]
+        public void ParamFixesAreWhitelistedAndEngineerOnly()
+        {
+            Assert.IsNull(FlightActions.CheckParam("TERRAIN_FOLLOW", 16, true, true));
+            Assert.IsNotNull(FlightActions.CheckParam("TERRAIN_FOLLOW", 16, false, true));
+            Assert.IsNotNull(FlightActions.CheckParam("TERRAIN_FOLLOW", 16, true, false));
+            Assert.IsNotNull(FlightActions.CheckParam("ARMING_CHECK", 0, true, true));
+            Assert.IsNotNull(FlightActions.CheckParam("TERRAIN_ENABLE", 2, true, true));
+            Assert.IsNotNull(FlightActions.CheckParam("TERRAIN_FOLLOW", 1.5, true, true));
+            Assert.IsTrue(FlightActions.PlaneRtlFollowsTerrain(16));
+            Assert.IsTrue(FlightActions.PlaneRtlFollowsTerrain(1));
+            Assert.IsFalse(FlightActions.PlaneRtlFollowsTerrain(10));   // FBWB + AUTO only
+        }
+
+        [TestMethod]
         public void AirborneGuessAndSpeedType()
         {
             Assert.IsFalse(FlightActions.LooksAirborne(false, 50, 20, VehicleClass.Plane));

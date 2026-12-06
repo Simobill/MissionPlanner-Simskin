@@ -248,6 +248,7 @@ namespace MissionPlanner.OpsGCS
                 ["timeInAir"] = Math.Round(s.TimeInAirSec),
                 ["windFrom"] = Math.Round(s.WindFromDeg),
                 ["windMs"] = Math.Round(s.WindMs, 1),
+                ["terrain"] = TerrainParams(r),
                 ["health"] = health,
                 ["worst"] = (int)HealthEvaluator.Worst(r.Health ?? new List<HealthItem>())
             };
@@ -547,6 +548,26 @@ namespace MissionPlanner.OpsGCS
 
             // the page confirmed with a hold; the command goes only to the vehicle it named
             SendMode(row.Port, row.Mav, row.Name, mode);
+        }
+
+        /// <summary>Terrain-following parameters the PLAN checks look at (null until the parameters load).</summary>
+        private static JObject TerrainParams(FleetRow r)
+        {
+            try
+            {
+                var p = r.Mav.param;
+                if (p == null || p.Count == 0)
+                    return null;
+                var o = new JObject();
+                foreach (var n in new[] { "TERRAIN_ENABLE", "TERRAIN_FOLLOW", "RTL_ALTITUDE", "ALT_HOLD_RTL", "RTL_ALT_TYPE", "RTL_ALT" })
+                    if (p.ContainsKey(n))
+                        o[n] = p[n].Value;
+                return o.Count > 0 ? o : null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         /// <summary>Engineer screens from the web top bar: SETUP, CONFIG, SIM open Mission Planner's own views.</summary>

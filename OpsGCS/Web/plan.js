@@ -3,6 +3,7 @@
    every check passes, and the write itself is a hold-to-confirm that names the vehicle. */
 (function () {
   'use strict';
+  var U = window.Ops.u;
   var Ops = window.Ops;
   if (!Ops) return;
   var $ = Ops.$, esc = Ops.esc, map = Ops.map, send = Ops.send, setHtml = Ops.setHtml;
@@ -197,8 +198,8 @@
     navs.forEach(function (it) { frames[FRAME_SHORT[it.frame] || it.frame] = 1; });
     var facts = [['Items', P.items.length + ' (' + navs.length + ' with a position)'],
       ['Route', P.prof && P.prof.totalM ? Ops.fmtDist(P.prof.totalM) : '--'],
-      ['Altitude', alts.length ? Math.min.apply(null, alts) + '–' + Math.max.apply(null, alts) + ' m ' + Object.keys(frames).join('/') : '--'],
-      ['Lowest clearance', c.lowest != null ? Math.round(c.lowest) + ' m above terrain' : '--', c.lowest != null && c.lowest < P.defaults.minClearance ? 'caution' : null],
+      ['Altitude', alts.length ? U.aR(Math.min.apply(null, alts)) + '–' + U.a(Math.max.apply(null, alts)) + ' ' + Object.keys(frames).join('/') : '--'],
+      ['Lowest clearance', c.lowest != null ? U.a(c.lowest) + ' above terrain' : '--', c.lowest != null && c.lowest < P.defaults.minClearance ? 'caution' : null],
       ['Vehicle now', (v.armed ? 'ARMED · ' : 'disarmed · ') + (v.mode || '?').toUpperCase(), v.armed ? 'caution' : null]];
     var fence = Ops.zones ? Ops.zones.writeFence() : null;
     if (fence) facts.push(['Fence', fence.summary, fence.clear ? 'caution' : null]);
@@ -218,9 +219,32 @@
   }
 
   // ---------------------------------------------------------------- editing
-  function defAlt() { var a = parseFloat($('p-alt').value); return isFinite(a) ? a : P.defaults.defaultAlt; }
+  function defAlt() { var a = parseFloat($('p-alt').value); return isFinite(a) ? Math.round(U.aIn(a) * 100) / 100 : P.defaults.defaultAlt; }
+  /** NEW ITEM ALTITUDE is kept in metres (opsgcs.plan.altm) and shown in the chosen unit. */
+  function showNewAlt() {
+    var m = parseFloat(Ops.store('opsgcs.plan.altm'));
+    if (!isFinite(m)) m = P.defaults.defaultAlt;
+    $('p-alt').value = Math.round(U.aN(m));
+    $('p-alt').step = U.aL() === 'ft' ? 10 : 5;
+  }
+  function unitLabels() {
+    [].forEach.call($('p-frame').options, function (o) { o.textContent = U.aL() + ' ' + o.dataset.t; });
+    $('p-h-alt').textContent = 'ALT ' + U.aL();
+    $('p-h-leg').textContent = 'LEG ' + U.dL();
+  }
   function defFrame() { return FRAMES[$('p-frame').value] != null ? FRAMES[$('p-frame').value] : 3; }
-  function pickedType() { var t = +($('p-type').value || 16); return CMDS[t] ? t : 16; }
+  function isTakeoff(c) { return c === 22 || c === 84; }
+  function hasTakeoff() { return P.items.some(function (it) { return isTakeoff(it.cmd); }); }
+  /** NEW ITEM type; once the mission has a TAKEOFF, a picked TAKEOFF means WAYPOINT. */
+  function pickedType() {
+    var t = +($('p-type').value || 16);
+    if (!CMDS[t]) t = 16;
+    return isTakeoff(t) && hasTakeoff() ? 16 : t;
+  }
+  /** After a TAKEOFF goes in, NEW ITEM moves on to WAYPOINT. */
+  function afterAdd(it) {
+    if (isTakeoff(+$('p-type').value) && hasTakeoff()) { $('p-type').value = '16'; $('p-type').dispatchEvent(new Event('change')); }
+  }
   /** Type for a map click: a click is a position, so position-less commands (RTL, DELAY, DO_*) fall back to WAYPOINT. */
   function newType() { var t = pickedType(); return CMDS[t].pos !== 'none' ? t : 16; }
   function newItem(cmd, lat, lon) {
@@ -232,6 +256,7 @@
     P.items.splice(at, 0, it);
     P.sel = at; P.homeSel = false;
     changed();
+    afterAdd(it);
   }
   function addAt(latlng) {
     if (!P.home) {
@@ -298,7 +323,7 @@
     // a home height that disagrees with the ground under it makes every "above home" altitude wrong
     var ht = P.prof && P.profRev === P.rev ? P.prof.homeTerrain : null;
     if (P.home && P.home.alt != null && ht != null && Math.abs(P.home.alt - ht) > 30 && !(v && v.home && v.home.alt != null && Math.abs(v.home.alt - P.home.alt) < 1)) {
-      add('caution', 'Home height ' + Math.round(P.home.alt) + ' m AMSL, but the ground there is ' + Math.round(ht) + ' m', {
+      add('caution', 'Home height ' + U.a(P.home.alt) + ' AMSL, but the ground there is ' + U.a(ht), {
         fix: { label: 'Use ground height', fn: function () { pushUndo(); P.home.alt = null; changed(); } }
       });
     }
@@ -306,7 +331,7 @@
     else if (v && v.home) {
       var dh = dist(P.home.lat, P.home.lon, v.home.lat, v.home.lon);
       if (dh > 100) add('caution', 'Home is ' + Ops.fmtDist(dh) + ' from ' + v.name + '’s home', { fix: { label: 'Use vehicle home', fn: function () { pushUndo(); P.home = { lat: v.home.lat, lon: v.home.lon, alt: v.home.alt != null ? v.home.alt : null }; changed(); } } });
-      else add('ok', 'Home set · ' + Math.round(dh) + ' m from vehicle home');
+      else add('ok', 'Home set · ' + U.d(dh) + ' from vehicle home');
     } else add('ok', 'Home set');
 
     var navs = P.items.filter(flownPos);
@@ -332,17 +357,17 @@
         });
         lowLegs.forEach(function (l) {
           var need = Math.ceil((minC - l.minClear) / 5) * 5;
-          var where = l.minClear < 0 ? 'goes ' + Math.round(-l.minClear) + ' m into terrain' : 'passes only ' + Math.round(l.minClear) + ' m above terrain';
-          add('fail', 'Leg to item ' + l.to + ' ' + where + '; minimum is ' + minC + ' m.', {
+          var where = l.minClear < 0 ? 'goes ' + U.a(-l.minClear) + ' into terrain' : 'passes only ' + U.a(l.minClear) + ' above terrain';
+          add('fail', 'Leg to item ' + l.to + ' ' + where + '; minimum is ' + U.a(minC) + '.', {
             ovr: 1, seq: l.to,
-            fix: { label: 'Raise leg by ' + need + ' m', fn: function () { raiseLeg(l.to, need); } }
+            fix: { label: 'Raise leg by ' + U.a(need), fn: function () { raiseLeg(l.to, need); } }
           });
           overridable++;
         });
         if (lowLegs.length > 1) add('fail', lowLegs.length + ' legs are too low.', {
           ovr: 1, fix: { label: 'Raise all low legs', fn: function () { raiseAll(lowLegs); } }
         });
-        if (!lowLegs.length && lowest != null) add('ok', 'Terrain clearance ≥ ' + minC + ' m on cruise legs (lowest ' + Math.round(lowest) + ' m)');
+        if (!lowLegs.length && lowest != null) add('ok', 'Terrain clearance ≥ ' + U.a(minC) + ' on cruise legs (lowest ' + U.a(lowest) + ')');
         if (prof.terrainMissing > 0) add('caution', 'No terrain data for part of the route: clearance there is not checked');
         losChecks(prof, add);
         if (prof.totalM) add('ok', 'Route ' + Ops.fmtDist(prof.totalM));
@@ -357,12 +382,58 @@
       if (!rover && first && first.cmd !== 22 && first.cmd !== 84 && !(v && v.armed)) add('caution', 'First item is not a TAKEOFF');
       if (last && [20, 21, 85, 17].indexOf(last.cmd) < 0) add('caution', 'Mission does not end with RTL, LAND or LOITER_UNLIM');
     }
+    terrainChecks(v, add);
 
     var eng = st.role === 'ENGINEER';
     var overridden = eng && $('p-override').checked && overridable > 0;
     var canWrite = !!(v && v.connected) && !P.busy && !pending && hardFail === 0 && (overridable === 0 || overridden);
     return { list: out, canWrite: canWrite, lowest: lowest, overridable: overridable, overridden: overridden, pending: pending, hardFail: hardFail, eng: eng };
   }
+
+  /**
+   * RTL height reference on the vehicle (from its parameters, once loaded). Plane follows terrain in RTL only with
+   * TERRAIN_FOLLOW bit 0 (all modes) or bit 4 (RTL); Copter needs RTL_ALT_TYPE 1. Both need TERRAIN_ENABLE 1.
+   * The fixes set one whitelisted parameter (engineer, hold-to-confirm).
+   */
+  function terrainChecks(v, add) {
+    var t = v && v.connected && v.terrain;
+    if (!t) return;
+    var plane = v.vclass === 'Plane', copter = v.vclass === 'Copter';
+    if (!plane && !copter) return;
+    var usesTerrain = P.items.some(function (it) { return it.frame === 10 && cmdOf(it.cmd).alt; });
+    if (t.TERRAIN_ENABLE === 0) {
+      if (usesTerrain || plane) add('caution', v.name + ': terrain is off (TERRAIN_ENABLE 0), so above-terrain items and terrain-following RTL cannot work',
+        { fix: paramFix(v, 'TERRAIN_ENABLE', 1, 'Turn terrain on') });
+      return;
+    }
+    var rtl = plane ? (t.RTL_ALTITUDE != null ? t.RTL_ALTITUDE : t.ALT_HOLD_RTL != null ? t.ALT_HOLD_RTL / 100 : null) : (t.RTL_ALT != null ? t.RTL_ALT / 100 : null);
+    var rtlTxt = rtl == null ? '' : rtl < 0 ? ' (holds its altitude)' : ' (' + U.a(rtl) + ')';
+    if (plane && t.TERRAIN_FOLLOW != null) {
+      var f = t.TERRAIN_FOLLOW | 0;
+      if ((f & 1) || (f & 16)) add('ok', 'RTL follows terrain' + rtlTxt + ' above the ground');
+      else add('caution', 'RTL flies its return height above home' + rtlTxt + ', not above terrain: TERRAIN_FOLLOW has no RTL bit',
+        { fix: paramFix(v, 'TERRAIN_FOLLOW', f | 16, 'Follow terrain in RTL') });
+    }
+    if (copter && t.RTL_ALT_TYPE != null) {
+      if (t.RTL_ALT_TYPE === 1) add('ok', 'RTL follows terrain' + rtlTxt + ' above the ground');
+      else add('caution', 'RTL flies its return height above home' + rtlTxt + ', not above terrain (RTL_ALT_TYPE 0)',
+        { fix: paramFix(v, 'RTL_ALT_TYPE', 1, 'Follow terrain in RTL') });
+    }
+  }
+  function paramFix(v, name, value, label) {
+    return { label: label, fn: function () {
+      var st = Ops.state() || {};
+      if (st.role !== 'ENGINEER') { Ops.toast('Changing vehicle parameters is engineer only (' + name + ' = ' + value + ').', 5000); return; }
+      Ops.confirmHold({
+        kicker: 'CONFIRM · ENGINEER', title: 'Set ' + name + ' = ' + value, veh: v.name,
+        facts: [['Parameter', name], ['New value', String(value)], ['Effect', label]],
+        hold: 'Hold to set ' + name,
+        vdet: esc(v.firmware) + ' · sysid ' + esc(v.sysid) + '<br><span class="muted">Written to this vehicle only.</span>',
+        onConfirm: function () { send({ type: 'paramSet', key: v.key, name: name, value: value }); }
+      });
+    } };
+  }
+  Ops.on('paramResult', function (m) { Ops.toast(m.name + (m.ok ? ' set on the vehicle' : ' not set: ' + (m.why || 'no reason given')), m.ok ? 3000 : 7000); });
 
   /** Raises both ends of a leg (never home) so the whole leg clears the minimum. */
   function raiseLeg(toSeq, by) {
@@ -452,8 +523,8 @@
       var ray = L.polyline([[P.home.lat, P.home.lon], [p.lat, p.lon]], {
         pane: 'losPane', color: col, weight: p.los === 0 ? 2 : 1.5, opacity: p.los === 2 ? .55 : .9, dashArray: p.los === 2 ? null : '6 5'
       }).addTo(lyrLos);
-      var txt = (d / 1000).toFixed(1) + ' km along: ' + (p.los === 2 ? 'line of sight, ' + Math.round(p.losM) + ' m spare' :
-        p.los === 1 ? 'Fresnel zone cut by ' + Math.round(-p.losM) + ' m' : 'no line of sight, terrain ' + Math.round(-p.losM) + ' m above the line');
+      var txt = U.d(d, 1) + ' along: ' + (p.los === 2 ? 'line of sight, ' + U.a(p.losM) + ' spare' :
+        p.los === 1 ? 'Fresnel zone cut by ' + U.a(-p.losM) : 'no line of sight, terrain ' + U.a(-p.losM) + ' above the line');
       ray.bindTooltip(txt, { sticky: true, className: 'ptip' + (p.los === 2 ? '' : ' bad') });
     });
   }
@@ -513,7 +584,7 @@
     $('p-read').textContent = a ? 'Read from ' + a.name : 'Read';
     $('p-write').textContent = a ? 'Write to ' + a.name + '…' : 'Write…';
     if (document.activeElement !== $('p-name')) $('p-name').value = P.name;
-    $('p-minclr').textContent = P.defaults.minClearance;
+    $('p-minclr').textContent = U.a(P.defaults.minClearance);
   }
 
   function legLen(i) {
@@ -533,7 +604,7 @@
       case 18: return n + ' ' + it.p1 + '×';
       case 16: case 82: return n + (it.p1 ? ' hold ' + it.p1 + ' s' : '');
       case 177: return 'DO_JUMP → ' + it.p1 + (it.p2 ? ' ×' + it.p2 : '');
-      case 178: return 'DO_CHANGE_SPEED ' + it.p2 + ' m/s';
+      case 178: return 'DO_CHANGE_SPEED ' + U.s(it.p2, 1);
       case 206: return 'DO_SET_CAM_TRIGG ' + it.p1 + ' m';
       case 183: return 'DO_SET_SERVO ' + it.p1 + ' → ' + it.p2;
       case 93: return 'DELAY ' + it.p1 + ' s';
@@ -556,14 +627,14 @@
     c.list.forEach(function (x) { if (x.hard && x.seq) errs[x.seq] = 1; });
     var total = 0;
     var rows = P.home ? ['<button class="p-row home' + (P.homeSel ? ' sel' : '') + '" data-i="-1"><span class="seq">0</span><span class="cmd">HOME</span><span class="alt">' +
-      (homeAmsl() != null ? Math.round(homeAmsl()) + '<span class="fr">' + (P.home.alt != null ? 'AMSL' : 'GND') + '</span>' : '<span class="dim">…</span>') + '</span><span class="dim">—</span></button>'] : [];
+      (homeAmsl() != null ? U.aR(homeAmsl()) + '<span class="fr">' + (P.home.alt != null ? 'AMSL' : 'GND') + '</span>' : '<span class="dim">…</span>') + '</span><span class="dim">—</span></button>'] : [];
     P.items.forEach(function (it, i) {
       var cm = cmdOf(it.cmd), len = legLen(i);
       if (len) total += len;
       rows.push('<button class="p-row' + (i === P.sel && !P.homeSel ? ' sel' : '') + (bad[i + 1] ? ' bad' : '') + (errs[i + 1] ? ' err' : '') + '" data-i="' + i + '">' +
         '<span class="seq">' + (i + 1) + losDot(i + 1) + '</span><span class="cmd">' + esc(label(it)) + '</span>' +
-        '<span class="alt">' + (cm.alt ? Math.round(it.alt) + '<span class="fr">' + (FRAME_SHORT[it.frame] || it.frame) + '</span>' : '<span class="dim">—</span>') + '</span>' +
-        '<span>' + (len ? (len / 1000).toFixed(2) : '<span class="dim">—</span>') + '</span></button>');
+        '<span class="alt">' + (cm.alt ? U.aR(it.alt) + '<span class="fr">' + (FRAME_SHORT[it.frame] || it.frame) + '</span>' : '<span class="dim">—</span>') + '</span>' +
+        '<span>' + (len ? U.dN(len).toFixed(2) : '<span class="dim">—</span>') + '</span></button>');
     });
     var html = rows.join('') || '<div class="p-empty">No mission yet.<br>Turn on <b>+WP</b> on the map and click to set home, then click again to add waypoints. Or read the mission from the vehicle, or open a .waypoints file.</div>';
     var list = $('p-list');
@@ -687,14 +758,14 @@
     if (c.pos === 'opt') h += '<label class="full chkrow"><input type="checkbox" id="e-haspos"' + (hasPos(it) ? ' checked' : '') + '> Has a position</label>';
     if (c.pos !== 'none' && (c.pos === 'req' || hasPos(it))) h += field('LAT', 'e-lat', it.lat.toFixed(7)) + field('LON', 'e-lon', it.lon.toFixed(7));
     if (c.alt) {
-      h += field('ALT m', 'e-alt', it.alt) +
+      h += field('ALT ' + U.aL(), 'e-alt', Math.round(U.aN(it.alt) * 10) / 10) +
         '<label>REFERENCE<select id="e-frame">' + [3, 10, 0].map(function (f) {
           return '<option value="' + f + '"' + (f === it.frame ? ' selected' : '') + '>' + { 3: 'Above home', 10: 'Above terrain', 0: 'AMSL' }[f] + '</option>';
         }).join('') + '</select></label>';
     }
     [1, 2, 3, 4].forEach(function (k) { if (c.ps[k]) h += field(c.ps[k].toUpperCase(), 'e-p' + k, it['p' + k]); });
     var pt = P.prof && P.profRev === P.rev && (P.prof.wpMarks || []).filter(function (w) { return w.seq === seq; })[0];
-    if (pt) h += '<div class="hint">Terrain here ' + Math.round(pt.terrain) + ' m AMSL · planned ' + Math.round(pt.amsl) + ' m AMSL · ' + Math.round(pt.amsl - pt.terrain) + ' m above terrain</div>';
+    if (pt) h += '<div class="hint">Terrain here ' + U.a(pt.terrain) + ' AMSL · planned ' + U.a(pt.amsl) + ' AMSL · ' + U.a(pt.amsl - pt.terrain) + ' above terrain</div>';
     ed.innerHTML = h;
     $('e-cmd').onchange = function () {
       pushUndo();
@@ -716,7 +787,7 @@
     };
     bind('e-lat', function (v) { it.lat = clamp(v, -90, 90); });
     bind('e-lon', function (v) { it.lon = clamp(v, -180, 180); });
-    bind('e-alt', function (v) { it.alt = v; });
+    bind('e-alt', function (v) { it.alt = Math.round(U.aIn(v) * 100) / 100; });
     if ($('e-frame')) $('e-frame').onchange = function () { pushUndo(); it.frame = +this.value; changed(); };
     [1, 2, 3, 4].forEach(function (k) { bind('e-p' + k, function (v) { it['p' + k] = v; }); });
   }
@@ -786,7 +857,7 @@
         icon: L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12],
           html: '<div class="pwp' + (sel ? ' sel' : '') + (bad[seq] ? ' bad' : '') + (roi ? ' roi' : '') + '">' + seq + '</div>' })
       }).addTo(lyr);
-      if (sel) mk.bindTooltip((bad[seq] ? 'Low clearance · ' : '') + 'Item ' + seq + ' · ' + Math.round(it.alt) + ' m ' + (FRAME_SHORT[it.frame] || '') + ' · drag to move',
+      if (sel) mk.bindTooltip((bad[seq] ? 'Low clearance · ' : '') + 'Item ' + seq + ' · ' + U.a(it.alt) + ' ' + (FRAME_SHORT[it.frame] || '') + ' · drag to move',
         { permanent: true, direction: 'right', offset: [14, 0], className: 'ptip' + (bad[seq] ? ' bad' : '') });
       mk.on('click', function () { pickItem(i); });
       mk.on('dragstart', function () { pushUndo(); P.sel = i; P.homeSel = false; });
@@ -864,7 +935,7 @@
     var t = $('p-profile').querySelector('.dragtxt');
     if (!t) { t = document.createElementNS('http://www.w3.org/2000/svg', 'text'); t.setAttribute('class', 'dragtxt'); $('p-profile').appendChild(t); }
     var alt = altFor(drag.it, drag.amsl, drag.w.terrain);
-    t.textContent = Math.round(alt) + ' m ' + (FRAME_SHORT[drag.it.frame] || '') + ' · ' + Math.round(drag.amsl - drag.w.terrain) + ' m above ground';
+    t.textContent = U.a(alt) + ' ' + (FRAME_SHORT[drag.it.frame] || '') + ' · ' + U.a(drag.amsl - drag.w.terrain) + ' above ground';
     t.setAttribute('x', Math.min(sc.x(drag.w.d) + 10, sc.R - 260));
     t.setAttribute('y', Math.max(sc.T + 12, sc.y(drag.amsl) - 8));
   });
@@ -1070,7 +1141,9 @@
   $('p-name').onchange = function () { pushUndo(); P.name = this.value.trim() || 'Untitled mission'; save(); render(); };
   $('p-name').onkeydown = function (e) { if (e.key === 'Enter') this.blur(); };
   $('p-veh').onchange = function () { if (this.value) send({ type: 'select', key: this.value }); };
-  $('p-alt').onchange = function () { Ops.store('opsgcs.plan.alt', this.value); };
+  $('p-alt').onchange = function () { var v = parseFloat(this.value); if (isFinite(v)) Ops.store('opsgcs.plan.altm', String(Math.round(U.aIn(v) * 100) / 100)); };
+  U.onChange(function () { unitLabels(); showNewAlt(); edSig = ''; mapSig = ''; render(); });
+  unitLabels();
   $('p-type').innerHTML = ORDER.map(function (k) { return '<option value="' + k + '">' + CMDS[k].n + '</option>'; }).join('');
   $('p-type').value = Ops.store('opsgcs.plan.type') || '16';
   if (!$('p-type').value) $('p-type').value = '16';
@@ -1099,7 +1172,9 @@
     P.defaultsSeen = true;
     for (var k in d) P.defaults[k] = d[k];
     if (first) {
-      $('p-alt').value = Ops.store('opsgcs.plan.alt') || P.defaults.defaultAlt;
+      // older builds stored the field as typed (metres then)
+      if (Ops.store('opsgcs.plan.altm') == null && isFinite(parseFloat(Ops.store('opsgcs.plan.alt')))) Ops.store('opsgcs.plan.altm', Ops.store('opsgcs.plan.alt'));
+      showNewAlt();
       var fr = Ops.store('opsgcs.plan.frame') || (P.defaults.defaultFrame || 'REL').toUpperCase();
       $('p-frame').value = FRAMES[fr] != null ? fr : 'REL';
     }

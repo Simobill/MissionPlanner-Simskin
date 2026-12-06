@@ -17,6 +17,12 @@ namespace MissionPlanner.OpsGCS
     {
         private bool HandleActionMessage(string type, JObject m)
         {
+            if (type == "paramSet")
+            {
+                HandleParamSet(m);
+                return true;
+            }
+
             if (type != "action")
                 return false;
 
@@ -68,6 +74,52 @@ namespace MissionPlanner.OpsGCS
                 MainV2.instance.BeginInvokeIfRequired(() => PostActionResult(key, act, fail == null, fail));
             });
             return true;
+        }
+
+        /// <summary>One-click parameter fix from a PLAN check (whitelisted, engineer only); answered with paramResult.</summary>
+        private void HandleParamSet(JObject m)
+        {
+            var key = (string)m["key"];
+            var name = (string)m["name"];
+            var value = m["value"] != null && m["value"].Type != JTokenType.Null ? m.Value<double>("value") : double.NaN;
+            var row = FindRow(key);
+            var why = FlightActions.CheckParam(name, value, _role == OpsRole.Engineer, row != null && row.Snapshot != null && row.Snapshot.Connected);
+            var who = row != null ? row.Name : key;
+            if (why != null)
+            {
+                _alerts.Add(who ?? "GCS", HealthLevel.Caution, "Set " + name + " not sent: " + why);
+                PostParamResult(key, name, false, why);
+                return;
+            }
+
+            var port = row.Port;
+            var sysid = row.Mav.sysid;
+            var compid = row.Mav.compid;
+            log.Info("OpsGCS param " + name + "=" + value + " -> " + key);
+            Task.Run(() =>
+            {
+                string fail = null;
+                try
+                {
+                    if (!port.setParam(sysid, compid, name, value))
+                        fail = "the vehicle did not confirm";
+                }
+                catch (Exception ex)
+                {
+                    fail = ex.Message;
+                }
+
+                _alerts.Add(who, fail == null ? HealthLevel.Ok : HealthLevel.Warning,
+                    name + " = " + value + (fail == null ? " set" : " failed: " + fail));
+                MainV2.instance.BeginInvokeIfRequired(() => PostParamResult(key, name, fail == null, fail));
+            });
+        }
+
+        private void PostParamResult(string key, string name, bool ok, string why)
+        {
+            if (_web == null || !_web.Ready)
+                return;
+            _web.Post(new JObject { ["type"] = "paramResult", ["key"] = key, ["name"] = name, ["ok"] = ok, ["why"] = why });
         }
 
         private ActionContext ActionContextFor(FleetRow row)

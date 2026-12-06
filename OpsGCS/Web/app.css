@@ -593,3 +593,10 @@ body.sym-app6 .legend .a6-leg{display:inline}
 .layers>.panel-hd{flex:none}
 .layers>.panel-body{overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-width:thin;margin-right:-6px;padding-right:6px}
 .layers.collapsed{width:auto;max-width:360px}
+
+.unitsbox{margin-top:10px;padding-top:8px;border-top:1px solid var(--border)}
+.unitsbox .lbl{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.08em}
+.unitgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
+.unitgrid label{display:flex;flex-direction:column;gap:3px;font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.06em}
+.unitgrid select{height:28px;background:var(--raised);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:0 4px;font:12px 'JetBrains Mono',monospace}
+svg .ax-u{font-size:9px;fill:var(--muted)}

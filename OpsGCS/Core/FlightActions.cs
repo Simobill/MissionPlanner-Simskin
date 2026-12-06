@@ -152,6 +152,38 @@ namespace MissionPlanner.OpsGCS.Core
             return "unknown action";
         }
 
+        /// <summary>
+        /// Parameters the web page may set as a one-click fix (engineer only, disarmed or not: they change no
+        /// motion at once): terrain following in RTL. Name -> inclusive integer range.
+        /// </summary>
+        private static readonly Dictionary<string, int[]> FixParams = new Dictionary<string, int[]>
+        {
+            { "TERRAIN_ENABLE", new[] { 0, 1 } },
+            { "TERRAIN_FOLLOW", new[] { 0, 4095 } },
+            { "RTL_ALT_TYPE", new[] { 0, 1 } }
+        };
+
+        /// <summary>Null when <paramref name="name"/> may be set to <paramref name="value"/> from the page; else why not.</summary>
+        public static string CheckParam(string name, double value, bool engineer, bool connected)
+        {
+            if (!connected)
+                return "vehicle not connected";
+            if (!engineer)
+                return "engineer only";
+            int[] r;
+            if (name == null || !FixParams.TryGetValue(name, out r))
+                return "parameter '" + name + "' cannot be set from here";
+            if (double.IsNaN(value) || value != Math.Floor(value) || value < r[0] || value > r[1])
+                return name + " must be a whole number " + r[0] + " to " + r[1];
+            return null;
+        }
+
+        /// <summary>Plane TERRAIN_FOLLOW: bit 0 all modes, bit 4 RTL.</summary>
+        public static bool PlaneRtlFollowsTerrain(int terrainFollow)
+        {
+            return (terrainFollow & 1) != 0 || (terrainFollow & 16) != 0;
+        }
+
         /// <summary>DO_CHANGE_SPEED speed type: airspeed for planes, ground speed otherwise.</summary>
         public static float SpeedType(VehicleClass c)
         {
