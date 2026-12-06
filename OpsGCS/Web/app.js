@@ -469,7 +469,8 @@
   });
   function st() { return S.st || { layers: {} }; }
   function renderLayerSummary() {
-    $('layers-sum').textContent = [basemap(baseId).label + (S.baseErr ? ' (not loading)' : '')].concat(S.layerOn || []).join(' · ');
+    // header: active overlays only (the basemap name is in BASEMAP below); a failing basemap still shows
+    $('layers-sum').textContent = (S.baseErr ? ['Basemap not loading'] : []).concat(S.layerOn || []).join(' · ');
     $('layers-sum').classList.toggle('lv-caution', !!S.baseErr);
   }
 

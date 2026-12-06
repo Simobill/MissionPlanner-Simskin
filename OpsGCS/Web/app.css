@@ -587,3 +587,9 @@ body.sym-app6 .legend .a6-leg{display:inline}
 .fly-caret{position:absolute;left:-7px;width:12px;height:12px;background:var(--ground);border-left:1px solid var(--accent);border-bottom:1px solid var(--accent);transform:rotate(45deg)}
 .z-imp-row{display:flex;gap:8px}
 .z-imp-row .pbtn{flex:1}
+
+/* MAP LAYERS: wider, and never past the legend at the bottom of the map; the body scrolls */
+.layers{width:310px;display:flex;flex-direction:column;max-height:calc(100% - 70px);box-sizing:border-box}
+.layers>.panel-hd{flex:none}
+.layers>.panel-body{overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-width:thin;margin-right:-6px;padding-right:6px}
+.layers.collapsed{width:auto;max-width:360px}

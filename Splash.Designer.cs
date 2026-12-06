@@ -39,11 +39,11 @@
             // 
             this.label1.AutoSize = false;
             this.label1.BackColor = System.Drawing.Color.Transparent;
-            this.label1.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.label1.Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.label1.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(201)))), ((int)(((byte)(162)))), ((int)(((byte)(39)))));
-            this.label1.Location = new System.Drawing.Point(208, 132);
+            this.label1.Location = new System.Drawing.Point(208, 170);
             this.label1.Name = "label1";
-            this.label1.Size = new System.Drawing.Size(350, 28);
+            this.label1.Size = new System.Drawing.Size(350, 40);
             this.label1.TabIndex = 0;
             this.label1.Tag = "custom";
             this.label1.Text = global::MissionPlanner.Branding.CreatorLine + "\n" + global::MissionPlanner.Branding.Credit;
@@ -53,12 +53,15 @@
             // 
             this.TXT_version.BackColor = System.Drawing.Color.Transparent;
             this.TXT_version.ForeColor = System.Drawing.Color.White;
-            this.TXT_version.Location = new System.Drawing.Point(403, 107);
+            // below the wordmark's "GROUND CONTROL STATION" line (ends about y 105), above the credit
+            this.TXT_version.AutoSize = false;
+            this.TXT_version.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.TXT_version.Location = new System.Drawing.Point(208, 140);
             this.TXT_version.Name = "TXT_version";
-            this.TXT_version.Size = new System.Drawing.Size(155, 25);
+            this.TXT_version.Size = new System.Drawing.Size(350, 22);
             this.TXT_version.TabIndex = 1;
             this.TXT_version.Text = "Version: ";
-            this.TXT_version.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
+            this.TXT_version.TextAlign = System.Drawing.ContentAlignment.TopRight;
             // 
             // pictureBox1
             // 
