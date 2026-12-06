@@ -51,15 +51,28 @@ namespace MissionPlanner.OpsGCS
             _web.Start();
         }
 
-        /// <summary>Web UI for operators on the Flight Data screen; Mission Planner's own UI otherwise.</summary>
+        /// <summary>
+        /// Engineer asked for Mission Planner's own Flight Data screen (NATIVE button); cleared by the
+        /// OPS tab's "HCDI FLY" button and whenever the role drops back to Operator.
+        /// </summary>
+        private bool _nativeFly;
+
+        /// <summary>
+        /// Web UI on the Flight Data screen for both roles (engineer panels appear when unlocked);
+        /// Mission Planner's own UI on the other screens, or when an engineer chose NATIVE.
+        /// </summary>
         private void ApplyWebMode()
         {
             if (_web == null || !_web.Ready)
                 return;
 
+            if (_role != OpsRole.Engineer)
+                _nativeFly = false;
             var main = MainV2.instance;
             var onFly = OpsSkin.CurrentScreen() == "FlightData";
-            var webOn = _role == OpsRole.Operator && onFly;
+            var webOn = onFly && !_nativeFly;
+            if (_opsPanel != null)
+                _opsPanel.SetWebButton(onFly && _nativeFly);
 
             _web.Show(webOn);
             _healthStrip.Visible = !webOn;
@@ -211,6 +224,8 @@ namespace MissionPlanner.OpsGCS
                 ["active"] = r.Active,
                 ["mode"] = s.Mode ?? "",
                 ["armed"] = s.Armed,
+                ["vclass"] = FlightActions.Classify(r.Mav.cs.firmware.ToString()).ToString(),
+                ["inAir"] = FlightActions.LooksAirborne(s.Armed, s.AltM, s.GroundSpeedMs, FlightActions.Classify(r.Mav.cs.firmware.ToString())),
                 ["failsafe"] = s.Failsafe,
                 ["hasPos"] = s.HasPosition,
                 ["lat"] = s.Lat,
@@ -484,8 +499,22 @@ namespace MissionPlanner.OpsGCS
                     ToggleRole();
                     break;
 
+                case "nativeFly":
+                    // engineer escape to Mission Planner's own Flight Data, for panels not yet ported
+                    if (_role == OpsRole.Engineer)
+                    {
+                        _nativeFly = true;
+                        ApplyWebMode();
+                    }
+
+                    break;
+
+                case "engScreen":
+                    WebEngineerScreen((string)m["screen"]);
+                    break;
+
                 default:
-                    if (!HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m))
+                    if (!HandleActionMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m))
                         HandlePlanMessage(type, m);
                     break;
             }
@@ -518,6 +547,26 @@ namespace MissionPlanner.OpsGCS
 
             // the page confirmed with a hold; the command goes only to the vehicle it named
             SendMode(row.Port, row.Mav, row.Name, mode);
+        }
+
+        /// <summary>Engineer screens from the web top bar: SETUP, CONFIG, SIM open Mission Planner's own views.</summary>
+        private void WebEngineerScreen(string screen)
+        {
+            if (_role != OpsRole.Engineer)
+                return;
+            var main = MainV2.instance;
+            System.Windows.Forms.ToolStripItem item = null;
+            switch (screen)
+            {
+                case "SETUP": item = main.MenuInitConfig; break;
+                case "CONFIG": item = main.MenuConfigTune; break;
+                case "SIM": item = main.MenuSimulation; break;
+            }
+
+            if (item == null)
+                return;
+            SetNativeTopBar(true);
+            item.PerformClick();
         }
 
         private void WebConnect(string port, string baud)

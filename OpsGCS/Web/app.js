@@ -303,7 +303,14 @@
     var r = $('role');
     r.textContent = st.role || 'OPERATOR';
     r.classList.toggle('eng', st.role === 'ENGINEER');
+    $('engnav').hidden = st.role !== 'ENGINEER';
   }
+  $('engnav').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-eng]');
+    if (!b) return;
+    if (b.dataset.eng === 'NATIVE') send({ type: 'nativeFly' });
+    else send({ type: 'engScreen', screen: b.dataset.eng });
+  });
 
   setInterval(function () {
     var d = new Date();
@@ -580,7 +587,7 @@
 
   var cmdSig = '';
   function renderCommands(s, v) {
-    $('cmd-title').textContent = 'COMMANDS · ' + (v && v.connected ? v.name : 'NO VEHICLE');
+    $('cmd-title').textContent = 'ACTIONS · ' + (v && v.connected ? v.name : 'NO VEHICLE');
     var cmds = (v && v.connected && s.commands) || [];
     var sig = JSON.stringify(cmds) + (v ? v.key : '');
     if (sig === cmdSig) return;

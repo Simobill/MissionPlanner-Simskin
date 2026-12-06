@@ -2,6 +2,7 @@
    where app.js receives real state over the WebView2 bridge. */
 window.OpsDemo = (function () {
   var cb, t0 = Date.now(), layers = { viewshed: false, source: 'Sensor', weather: false }, active = '1:1';
+  var role = 'OPERATOR', ovr = { '2:1': { armed: false, alt: 0, mode: 'Stabilize' } };   // demo ACTIONS: MR-2 starts disarmed on the ground
   function H(k, l, v, d, x) { return { key: k, level: l, value: v, detail: d, extra: x }; }
   var route = [[37.990, 23.640], [38.030, 23.700], [38.060, 23.760], [38.040, 23.830], [38.000, 23.860], [37.970, 23.800], [37.975, 23.730]];
   function mission() {
@@ -40,11 +41,18 @@ window.OpsDemo = (function () {
         [H('LINK', 3, '45%', 'GCS packet reception'), H('BATT', 3, '18%', '21.2 V, 6.0 A', '21.2 V'), H('GPS', 1, '3D', '12 sats, HDOP 1.1', '12 sats'), H('EKF', 1, '0.30', 'Max EKF variance ratio'), H('VIBE', 1, '9', 'X 4 Y 6 Z 9 m/s²')], 0)
     ];
     vs[1].zones = ['Exposed to MANPADS 1 · 2.4 km, line of sight'];
+    vs.forEach(function (v) {
+      var o = ovr[v.key] || {};
+      for (var k in o) v[k] = o[k];
+      if (!v.armed) { v.alt = o.alt || 0; v.gs = 0; v.as = 0; v.timeInAir = 0; }
+      v.vclass = ({ ArduPlane: 'Plane', ArduCopter2: 'Copter', ArduRover: 'Rover' })[v.firmware] || 'Other';
+      v.inAir = v.armed && v.vclass !== 'Rover' && (v.alt > 3 || v.gs > 3);
+    });
     var grid = [];
     for (var r = 0; r < 6; r++) for (var c = 0; c < 6; c++)
       grid.push({ lat: 38.13 - r * 0.036, lon: 23.58 + c * 0.0455, windDir: 285 + r * 3, windKt: 10 + c * 2 + r, precip: (r < 2 && c < 3) ? 1.4 + r : 0 });
     return {
-      type: 'state', product: 'HCDI GCS', role: 'OPERATOR', planDefaults: { minClearance: 60, defaultAlt: 120, defaultFrame: 'REL' }, links: demoLinks(),
+      type: 'state', product: 'HCDI GCS', role: role, planDefaults: { minClearance: 60, defaultAlt: 120, defaultFrame: 'REL' }, links: demoLinks(),
       link: { connected: true, port: 'COM6', baud: '57600', ports: ['COM6', 'UDP', 'TCP', 'AUTO'], bauds: ['57600', '115200'] },
       vehicles: vs,
       commands: [{ label: 'Loiter here', mode: 'Loiter' }, { label: 'Return (RTL)', mode: 'RTL', caution: true }, { label: 'Resume mission', mode: 'Auto' }],
@@ -271,6 +279,19 @@ window.OpsDemo = (function () {
       later(1000, { type: 'planResult', op: 'write', ok: true, text: 'Mission written to ' + m.key + ': ' + n + ' items' + (m.fence ? '; fence written (' + m.fence.zones.length + ' zones)' + (m.fence.enable ? '; fence enabled' : '') : '') });
     }
   }
+  // ---- ACTIONS (demo: the vehicle accepts after 0.7 s; takeoff climbs to the asked altitude)
+  function action(m) {
+    var o = ovr[m.key] = ovr[m.key] || {};
+    setTimeout(function () {
+      if (m.act === 'arm') o.armed = true;
+      if (m.act === 'disarm') { o.armed = false; o.alt = 0; }
+      if (m.act === 'takeoff') { o.mode = 'Guided'; o.alt = m.value; }
+      if (m.act === 'alt') o.alt = m.value;
+      if (m.act === 'setWp') o.wp = m.value;
+      if (m.act === 'missionStart') { o.mode = 'Auto'; o.wp = 1; }
+      reply({ type: 'actionResult', key: m.key, act: m.act, ok: true });
+    }, 700);
+  }
   return {
     start: function (f, r) { cb = f; reply = r; f(state()); setInterval(function () { f(state()); }, 250); },
     handle: function (m) {
@@ -280,6 +301,8 @@ window.OpsDemo = (function () {
       if (/^mission/.test(m.type)) return libMsg(m);
       if (m.type === 'layers') { if (m.viewshed != null) layers.viewshed = m.viewshed; if (m.weather != null) layers.weather = m.weather; if (m.source) layers.source = m.source; }
       if (m.type === 'select') active = m.key;
+      if (m.type === 'engineer') role = role === 'ENGINEER' ? 'OPERATOR' : 'ENGINEER';
+      if (m.type === 'action') action(m);
       if (cb) cb(state());
     }
   };

@@ -57,7 +57,7 @@ The overlay always shows SI units (m, m/s), whatever display units are set in th
 
 ## Operator web UI (FLY)
 
-In operator mode the FLY screen is a web page (`opsgcs-web/`) rendered in WebView2 on top of the Flight Data view. It reproduces the mockups: Inter and JetBrains Mono fonts, a Leaflet map, vehicle callouts, map layers, the weather card, the attitude display, hold-to-confirm commands, alerts and the altitude-profile timeline. Mission Planner remains the engine underneath.
+The FLY screen is a web page, for operators and engineers alike, (`opsgcs-web/`) rendered in WebView2 on top of the Flight Data view. It reproduces the mockups: Inter and JetBrains Mono fonts, a Leaflet map, vehicle callouts, map layers, the weather card, the attitude display, hold-to-confirm commands, alerts and the altitude-profile timeline. Mission Planner remains the engine underneath.
 
 - **State:** Mission Planner pushes state to the page 4 times a second.
 - **Page requests:** select vehicle, mode change (only after the 1.5 s hold), connect/disconnect, layer toggles, PLAN, and engineer unlock. The page sends these back and Mission Planner carries them out.
@@ -66,6 +66,16 @@ In operator mode the FLY screen is a web page (`opsgcs-web/`) rendered in WebVie
 - **Runtime:** WebView2 ships with Windows 10 and 11. On older or stripped images, install the Evergreen runtime. The page stores its data in `%USERPROFILE%\Documents\Mission Planner\opsgcs-webview2`.
 - **Review without Mission Planner:** open `opsgcs-web/index.html` in a normal browser. It runs on built-in demo data (`demo.js`).
 - **Licences:** fonts are SIL OFL 1.1 and Leaflet is BSD-2. Both licence files are under `opsgcs-web/`.
+
+### Engineers on FLY
+- Engineers get the same web FLY, plus engineer-only controls. The top bar adds **SETUP**, **CONFIG** and **SIM** (Mission Planner's own screens) and **NATIVE**, which opens Mission Planner's own Flight Data for any panel not yet ported. **HCDI FLY** on its OPS tab returns to the web FLY. Dropping back to Operator always returns to the web FLY.
+
+### ACTIONS panel (right rail; replaces Actions, Actions Simple and the quick-action buttons)
+- **ARM / DISARM** with a state badge. Disarm is refused while the vehicle looks airborne (armed and above 3 m or faster than 3 m/s); an engineer can **FORCE DISARM**.
+- Mode buttons and **Change mode…** as before.
+- **START MISSION** (`MISSION_START`), **WP · SET** (`MISSION_SET_CURRENT`, items 1…n), **TAKEOFF** (Copter only: GUIDED, then `NAV_TAKEOFF`, 2–300 m), **SPEED** (`DO_CHANGE_SPEED`: airspeed on Plane, ground speed otherwise, 1–60 m/s), **ALT** (Plane: alt-only MISSION_ITEM, current=3; Copter: GUIDED target at the present position, in GUIDED only; 5–3000 m; not on Rover).
+- Engineer only: **FORCE ARM**, **FORCE DISARM**, **REBOOT** and **CAL BARO** (disarmed only).
+- Each action goes through the hold-to-confirm and names its vehicle. The host re-checks the same rules (`Core/FlightActions.cs`, unit-tested), sends only to that vehicle, and reports `Sent` / `accepted` / `failed` in ALERTS. A refusal comes back as a toast. Message: `action {key, act, value?, force?}`, answered with `actionResult {key, act, ok, why}`.
 
 ## Layout v2 (FLY screen)
 

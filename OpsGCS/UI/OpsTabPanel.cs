@@ -16,8 +16,12 @@ namespace MissionPlanner.OpsGCS.UI
         private readonly HealthDetail _detail = new HealthDetail();
         private readonly Label _header = new Label();
         private readonly Button _roleButton = new Button();
+        private readonly Button _webButton = new Button();
 
         public event EventHandler RoleButtonClicked;
+
+        /// <summary>"HCDI FLY": back from Mission Planner's own Flight Data to the web FLY screen.</summary>
+        public event EventHandler WebButtonClicked;
 
         public OpsTabPanel(bool showFleet)
         {
@@ -57,9 +61,25 @@ namespace MissionPlanner.OpsGCS.UI
                     RoleButtonClicked(this, EventArgs.Empty);
             };
 
+            _webButton.Dock = DockStyle.Right;
+            _webButton.AutoSize = true;
+            _webButton.FlatStyle = FlatStyle.Flat;
+            _webButton.FlatAppearance.BorderColor = OpsPalette.Accent;
+            _webButton.BackColor = OpsPalette.SurfaceRaised;
+            _webButton.ForeColor = OpsPalette.Accent;
+            _webButton.Font = OpsPalette.Label(8f);
+            _webButton.Text = "HCDI FLY";
+            _webButton.Visible = false;
+            _webButton.Click += (s, e) =>
+            {
+                if (WebButtonClicked != null)
+                    WebButtonClicked(this, EventArgs.Empty);
+            };
+
             layout.RowStyles[0].Height = _header.Font.Height + 14;
             top.Controls.Add(_header);
             top.Controls.Add(_roleButton);
+            top.Controls.Add(_webButton);
 
             Fleet.Dock = DockStyle.Fill;
             Fleet.Margin = new Padding(0);
@@ -78,6 +98,12 @@ namespace MissionPlanner.OpsGCS.UI
             _header.Text = productName.ToUpperInvariant() + "  |  " + (role == OpsRole.Engineer ? "ENGINEER" : "OPERATOR");
             _roleButton.Text = role == OpsRole.Engineer ? "OPERATOR MODE" : "ENGINEER...";
             _roleButton.Visible = role == OpsRole.Engineer || engineerAvailable;
+        }
+
+        public void SetWebButton(bool visible)
+        {
+            if (_webButton.Visible != visible)
+                _webButton.Visible = visible;
         }
 
         public void SetDetail(List<HealthItem> items)

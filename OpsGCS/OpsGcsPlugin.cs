@@ -144,6 +144,11 @@ namespace MissionPlanner.OpsGCS
             _opsPanel = new OpsTabPanel(_cfg.ShowFleet && !_cfg.LayoutV2);
             _opsPanel.Fleet.VehicleSelected += SelectVehicle;
             _opsPanel.RoleButtonClicked += (s, e) => ToggleRole();
+            _opsPanel.WebButtonClicked += (s, e) =>
+            {
+                _nativeFly = false;
+                ApplyWebMode();
+            };
             _opsTab = new TabPage(_cfg.LayoutV2 ? "HEALTH" : "OPS") { Name = OpsTabName, BackColor = OpsPalette.Surface };
             _opsTab.Controls.Add(_opsPanel);
             if (!fd.TabListOriginal.Contains(_opsTab))
