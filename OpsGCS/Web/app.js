@@ -823,8 +823,42 @@
     return true;
   }
 
+  // ---------------------------------------------------------------- PLAN editor flyouts
+  // A panel to the right of the left rail, its caret at the row it edits. Open/close is driven by
+  // plan.js and zones.js (a second click on the same row closes); place() follows the row.
+  function flyout(id) {
+    var el = $(id), F = { anchor: null, mode: null };
+    F.isOpen = function () { return el.classList.contains('open'); };
+    F.open = function (anchor, mode) {
+      if (anchor !== undefined) F.anchor = anchor;
+      F.mode = mode || null;
+      el.classList.add('open');
+      F.place();
+    };
+    F.close = function () { el.classList.remove('open'); F.mode = null; };
+    F.place = function () {
+      if (!F.isOpen()) return;
+      var rail = document.querySelector('.plan-left'), R = rail.getBoundingClientRect();
+      var a = typeof F.anchor === 'function' ? F.anchor() : F.anchor;
+      var A = a && a.offsetParent ? a.getBoundingClientRect() : null;
+      var mid = A ? A.top + A.height / 2 : R.top + 60;
+      mid = Math.max(R.top + 10, Math.min(R.bottom - 10, mid));     // row scrolled away: stay beside the rail
+      el.style.left = Math.round((R.width > 1 ? R.right : 0) + 10) + 'px';
+      var h = el.offsetHeight, top = Math.max(R.top + 4, Math.min(innerHeight - h - 10, mid - 22));
+      el.style.top = Math.round(top) + 'px';
+      el.querySelector('.fly-caret').style.top = Math.round(Math.max(10, Math.min(h - 22, mid - top - 6))) + 'px';
+    };
+    el.querySelector('.fly-x').onclick = function () { F.close(); if (F.onClose) F.onClose(); };
+    addEventListener('resize', F.place);
+    return F;
+  }
+  var flyItem = flyout('p-fly'), flyZone = flyout('z-fly');
+  ['p-list', 'z-list'].forEach(function (id) { $(id).addEventListener('scroll', function () { flyItem.place(); flyZone.place(); }); });
+  screenHooks.push(function (n) { if (n !== 'PLAN') { flyItem.close(); flyZone.close(); } });
+
   // shared with plan.js
   var Ops = window.Ops = {
+    flyItem: flyItem, flyZone: flyZone,
     map: map, send: send, $: $, esc: esc, setHtml: setHtml, toast: toast, store: store, fmtDist: fmtDist, fmtDur: fmtDur,
     state: function () { return S.st; }, active: function () { return S.st ? active(S.st) : null; },
     screen: function () { return S.screen; }, setScreen: function (n) { setScreen(n); },

@@ -574,10 +574,16 @@ body.sym-app6 .legend .a6-leg{display:inline}
 .rail-right>.alerts{flex:1 0 auto}
 .engacts[hidden],.actrow[hidden],.acts [hidden]{display:none}
 
-/* PLAN: item and zone editors live in the left rail under their lists, each section foldable */
-.plan-left{overflow:hidden}
-.plan-left .ed-title{flex:none;margin-top:0;padding-top:10px}
-.plan-left .ed-body{flex:none;max-height:52vh;overflow:auto;padding-top:2px}
-.plan-left .z-ed{border-bottom:0;margin-bottom:0}
-.plan-left .z-pane{flex:1 1 auto;min-height:120px}
-.plan-left .p-list{min-height:96px}
+/* PLAN editors: flyout beside the left rail, anchored at the selected row */
+.ed-fly{position:fixed;z-index:900;width:340px;max-height:calc(100vh - 150px);display:none;flex-direction:column;background:var(--ground);border:1px solid var(--accent);border-radius:6px;box-shadow:0 10px 30px #000a}
+.ed-fly.open{display:flex}
+#app:not(.plan) .ed-fly{display:none!important}
+.ed-fly .fly-hd{display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 0;border-bottom:1px solid var(--border)}
+.ed-fly .fly-hd .sec-title{padding:10px 14px 8px;color:var(--accent)}
+.fly-x{width:28px;height:28px;border:0;border-radius:4px;background:none;color:var(--muted);font-size:20px;line-height:1;cursor:pointer}
+.fly-x:hover{background:var(--raised2);color:var(--text)}
+.ed-fly .fly-body{overflow:auto;padding-top:10px;min-height:0}
+.ed-fly .z-ed{border-bottom:0;margin-bottom:0}
+.fly-caret{position:absolute;left:-7px;width:12px;height:12px;background:var(--ground);border-left:1px solid var(--accent);border-bottom:1px solid var(--accent);transform:rotate(45deg)}
+.z-imp-row{display:flex;gap:8px}
+.z-imp-row .pbtn{flex:1}

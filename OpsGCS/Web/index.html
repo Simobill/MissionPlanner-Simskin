@@ -75,12 +75,10 @@
         <button id="z-add-thr" class="pbtn" data-menu="threat">+ Threat</button>
         <button id="z-add-unit" class="pbtn" data-menu="unit">+ Unit</button>
       </div>
-      <div class="z-imp-row"><button id="z-import" class="pbtn sm" title="Polygons, circles and points from Google Earth or GIS. You can also drop a file on the map.">Import KML / KMZ…</button></div>
+      <div class="z-imp-row"><button id="z-import" class="pbtn sm" title="Polygons, circles and points from Google Earth or GIS. You can also drop a file on the map.">Import KML / KMZ…</button><button id="z-fenceopt" class="pbtn sm" title="Fence enable and ceiling for this mission">Fence settings</button></div>
       <div class="z-menu" id="z-menu" hidden></div>
       <div class="z-drawbar" id="z-drawbar" hidden></div>
     </div>
-    <div class="sec-title bordered z-only ed-title" id="z-ed-title" hidden>ZONE</div>
-    <div class="p-editor z-only z-ed ed-body" id="z-editor" hidden></div>
     <div class="sec-title row i-pane"><span id="p-count">ITEMS · 0</span><span class="p-total mono" id="p-total"></span></div>
     <div class="p-row p-head mono i-pane"><span>#</span><span>COMMAND</span><span>ALT m</span><span>LEG km</span></div>
     <div class="p-list mono i-pane" id="p-list"></div>
@@ -90,8 +88,6 @@
       <button id="p-up" class="pbtn sq" aria-label="Move item up" title="Move up">↑</button>
       <button id="p-down" class="pbtn sq" aria-label="Move item down" title="Move down">↓</button>
     </div>
-    <div class="sec-title bordered i-pane ed-title" id="p-ed-title">ITEM</div>
-    <div class="p-editor i-pane ed-body" id="p-editor"></div>
   </aside>
 
   <aside class="rail-left fly-only">
@@ -294,6 +290,18 @@
   </div>
   <div class="mp-list" id="mp-list"></div>
   <div class="lp-note mp-foot"><span id="mp-root" class="mono"></span><button class="linkbtn" id="mp-folder">Show folder</button></div>
+</div>
+
+<!-- PLAN editors: fly out to the right of the left rail from the selected row; a second click on the row closes -->
+<div class="ed-fly" id="p-fly" role="dialog" aria-labelledby="p-ed-title">
+  <i class="fly-caret"></i>
+  <div class="fly-hd"><span class="sec-title" id="p-ed-title">ITEM</span><button class="fly-x" aria-label="Close editor" title="Close (or click the row again)">×</button></div>
+  <div class="p-editor fly-body" id="p-editor"></div>
+</div>
+<div class="ed-fly" id="z-fly" role="dialog" aria-labelledby="z-ed-title">
+  <i class="fly-caret"></i>
+  <div class="fly-hd"><span class="sec-title" id="z-ed-title">ZONE</span><button class="fly-x" aria-label="Close editor" title="Close (or click the row again)">×</button></div>
+  <div class="p-editor z-ed fly-body" id="z-editor"></div>
 </div>
 
 <div class="modal" id="modal" hidden>

@@ -575,12 +575,20 @@
     var km = P.prof && P.profRev === P.rev && P.prof.totalM ? P.prof.totalM : total;
     $('p-total').textContent = km ? Ops.fmtDist(km) : '';
   }
+  // select an item (i = -1: home) and open its editor beside the list; the same item again closes it
+  function selRow() { return document.querySelector('#p-list .p-row.sel'); }
+  function pickItem(i) {
+    var same = i < 0 ? P.homeSel : !P.homeSel && P.sel === i;
+    if (i < 0) { P.homeSel = true; P.sel = -1; } else { P.homeSel = false; P.sel = i; }
+    render();
+    if (same && Ops.flyItem.isOpen()) Ops.flyItem.close();
+    else Ops.flyItem.open(selRow);
+  }
   $('p-list').addEventListener('click', function (e) {
     var b = e.target.closest('.p-row[data-i]');
     if (!b) return;
     var i = +b.dataset.i;
-    if (i < 0) { P.homeSel = true; P.sel = -1; } else { P.homeSel = false; P.sel = i; }
-    render();
+    pickItem(i);
     var it = i < 0 ? P.home : P.items[i];
     if (it && hasPos(it) && !map.getBounds().contains([it.lat, it.lon])) map.panTo([it.lat, it.lon]);
   });
@@ -648,6 +656,7 @@
   var edSig = '';
   function renderEditor() {
     var ed = $('p-editor');
+    setTimeout(Ops.flyItem.place, 0);
     var key = P.homeSel ? 'home|' + JSON.stringify(P.home) : P.sel >= 0 ? P.sel + '|' + JSON.stringify(P.items[P.sel]) : 'none';
     if (key === edSig && ed.contains(document.activeElement)) return; // don't clobber typing
     edSig = key;
@@ -663,6 +672,7 @@
       return;
     }
     if (P.sel < 0 || !P.items[P.sel]) {
+      Ops.flyItem.close();
       $('p-ed-title').textContent = 'ITEM';
       ed.innerHTML = '<div class="hint">Select an item in the list or on the map to edit it.</div>';
       return;
@@ -776,7 +786,7 @@
       }).addTo(lyr);
       if (sel) mk.bindTooltip((bad[seq] ? 'Low clearance · ' : '') + 'Item ' + seq + ' · ' + Math.round(it.alt) + ' m ' + (FRAME_SHORT[it.frame] || '') + ' · drag to move',
         { permanent: true, direction: 'right', offset: [14, 0], className: 'ptip' + (bad[seq] ? ' bad' : '') });
-      mk.on('click', function () { P.sel = i; P.homeSel = false; render(); });
+      mk.on('click', function () { pickItem(i); });
       mk.on('dragstart', function () { pushUndo(); P.sel = i; P.homeSel = false; });
       mk.on('dragend', function (e) { var ll = e.target.getLatLng(); it.lat = ll.lat; it.lon = ll.lng; changed(); });
     });
@@ -785,7 +795,7 @@
         draggable: true, keyboard: false, zIndexOffset: 500,
         icon: L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12], html: '<div class="phome' + (P.homeSel ? ' sel' : '') + '">H</div>' })
       }).addTo(lyr);
-      hm.on('click', function () { P.homeSel = true; P.sel = -1; render(); });
+      hm.on('click', function () { pickItem(-1); });
       hm.on('dragstart', function () { pushUndo(); });
       hm.on('dragend', function (e) { var ll = e.target.getLatLng(); P.home = { lat: ll.lat, lon: ll.lng, alt: null }; P.homeSel = true; changed(); });
     }

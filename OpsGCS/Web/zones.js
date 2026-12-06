@@ -216,6 +216,7 @@
       (isShared(z) ? Z.shared : Z.fence).push(z);
       Z.sel = z.id;
     });
+    Ops.flyZone.open(selRow, 'zone');
     Ops.toast(z.name + ' added' + (isShared(z) ? ' to the shared zone picture' : ' to this mission\'s fence'));
   }
   map.on('click', function (e) {
@@ -504,7 +505,7 @@
   function band(z) {
     return (z.floor != null ? Math.round(z.floor) : 'ground') + '–' + (z.ceiling != null ? Math.round(z.ceiling) + ' m AMSL' : 'unlimited');
   }
-  function zoomFix(z) { return { label: 'Show', fn: function () { select(z.id); map.fitBounds(bounds(z).pad(0.3)); } }; }
+  function zoomFix(z) { return { label: 'Show', fn: function () { select(z.id); if (!Ops.flyZone.isOpen()) Ops.flyZone.open(selRow, 'zone'); map.fitBounds(bounds(z).pad(0.3)); } }; }
 
   // ---------------------------------------------------------------- what goes to the vehicle
   function writeFence() {
@@ -532,6 +533,8 @@
     document.querySelectorAll('.i-pane').forEach(function (el) { el.hidden = t !== 'items'; });
     document.querySelectorAll('.z-only').forEach(function (el) { el.hidden = t !== 'zones'; });
     $('z-pane').hidden = t !== 'zones';
+    if (t !== 'zones') Ops.flyZone.close();
+    if (t !== 'items') Ops.flyItem.close();
     if (t !== 'zones') { cancelDraw(true); menu(null); if (Z.imp) { Z.imp = null; lyrImp.clearLayers(); impSig = ''; } }
     Ops.store('opsgcs.plan.tab', t);
     mapSig = ''; covSig = '';
@@ -589,12 +592,24 @@
     $('zd-cancel').onclick = function () { cancelDraw(); };
   }
 
+  // select a zone and open its editor beside the list; selecting the same zone again closes it
+  function selRow() { return document.querySelector('#z-list .z-row.sel'); }
   function select(id) {
+    var same = !!id && Z.sel === id && Ops.flyZone.isOpen() && Ops.flyZone.mode !== 'fence';
     Z.sel = id;
     if (id && Z.tab !== 'zones' && Ops.screen() === 'PLAN') setTab('zones');
     mapSig = ''; edSig = '';
     render();
+    if (!id) return;
+    if (same) Ops.flyZone.close();
+    else Ops.flyZone.open(selRow, 'zone');
   }
+  $('z-fenceopt').onclick = function () {
+    if (Ops.flyZone.isOpen() && Ops.flyZone.mode === 'fence') { Ops.flyZone.close(); return; }
+    Z.sel = null; mapSig = ''; edSig = '';
+    render();
+    Ops.flyZone.open($('z-fenceopt'), 'fence');
+  };
   var listSig = '';
   function renderList() {
     var groups = [
@@ -634,8 +649,15 @@
       (ph ? ' placeholder="' + esc(ph) + '"' : '') + ' autocomplete="off"></label>';
   }
   function renderEditor() {
-    if (Z.imp) { renderImport(); return; }
+    setTimeout(Ops.flyZone.place, 0);
+    if (Z.imp) {
+      if (!Ops.flyZone.isOpen() || Ops.flyZone.mode !== 'import') Ops.flyZone.open($('z-import'), 'import');
+      renderImport();
+      return;
+    }
+    if (Ops.flyZone.mode === 'import') Ops.flyZone.close();
     var ed = $('z-editor'), z = Z.sel ? byId(Z.sel) : null;
+    if (!z && Ops.flyZone.mode === 'zone') Ops.flyZone.close();
     var azE = z ? airOf(z) : null;
     var key = JSON.stringify([z, Z.opt, azE ? Z.cov.cache[covKey(azE)] : null]);
     if (key === edSig && ed.contains(document.activeElement)) return;
