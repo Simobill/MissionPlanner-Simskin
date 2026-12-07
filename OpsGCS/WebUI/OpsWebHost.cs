@@ -143,10 +143,16 @@ namespace MissionPlanner.OpsGCS.WebUI
                 Initialized(why);
         }
 
+        private bool _shown;
+
         public void Show(bool visible)
         {
             if (_view == null || !_ready)
                 return;
+            // compare the control's own flag: Visible reads false whenever the parent screen is hidden
+            if (_shown == visible)
+                return;
+            _shown = visible;
             _view.Visible = visible;
             if (visible)
                 _view.BringToFront();

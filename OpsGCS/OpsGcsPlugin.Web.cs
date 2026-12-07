@@ -49,6 +49,7 @@ namespace MissionPlanner.OpsGCS
                 ApplyWebMode();
             };
             _web.Start();
+            MissionPlanner.Controls.MainSwitcher.Tracking += OnScreenSwitching;
         }
 
         /// <summary>
@@ -63,23 +64,52 @@ namespace MissionPlanner.OpsGCS
         /// </summary>
         private void ApplyWebMode()
         {
+            ApplyWebMode(OpsSkin.CurrentScreen());
+        }
+
+        /// <summary>
+        /// The web view and the native strips are children of Flight Data, so they hide with it; only the native top
+        /// bar depends on the screen. Keeping the web view shown while another screen is up means coming back to FLY
+        /// paints the web page at once, not Mission Planner's own Flight Data first (the flicker seen after SIM
+        /// connects and switches to Flight Data).
+        /// </summary>
+        private void ApplyWebMode(string screen)
+        {
             if (_web == null || !_web.Ready)
                 return;
 
             if (_role != OpsRole.Engineer)
                 _nativeFly = false;
-            var main = MainV2.instance;
-            var onFly = OpsSkin.CurrentScreen() == "FlightData";
-            var webOn = onFly && !_nativeFly;
+            var onFly = screen == "FlightData";
             if (_opsPanel != null)
                 _opsPanel.SetWebButton(onFly && _nativeFly);
 
-            _web.Show(webOn);
-            _healthStrip.Visible = !webOn;
-            _missionStrip.Visible = !webOn;
+            _web.Show(!_nativeFly);
+            // assignment, not a compare: Visible reads false while Flight Data itself is hidden
+            _healthStrip.Visible = _nativeFly;
+            _missionStrip.Visible = _nativeFly;
             // the page has its own top bar on FLY; PLAN and engineer screens keep the native one
-            SetNativeTopBar(!webOn);
-            _webScreen = OpsSkin.CurrentScreen();
+            SetNativeTopBar(!onFly || _nativeFly);
+            _webScreen = screen;
+        }
+
+        /// <summary>
+        /// MainSwitcher raises Tracking for the next screen before it adds and paints it: set the top bar and web
+        /// view for that screen then, instead of on the next state tick (up to 250 ms of the wrong UI).
+        /// </summary>
+        private void OnScreenSwitching(string page, string title)
+        {
+            try
+            {
+                var main = MainV2.instance;
+                if (main == null || main.InvokeRequired)
+                    return;
+                ApplyWebMode(title);
+            }
+            catch (Exception ex)
+            {
+                log.Debug("OpsGCS screen switch", ex);
+            }
         }
 
         private bool _nativeBarHidden;
