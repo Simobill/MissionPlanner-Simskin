@@ -491,7 +491,7 @@
   function saveLos() { Ops.store('opsgcs.plan.los', JSON.stringify(P.los)); }
 
   // map: red under the route where the aircraft is hidden from home; rays from home to the route
-  map.createPane('losPane').style.zIndex = 390;
+  Ops.vectorPane('losPane').style.zIndex = 390;
   var lyrLos = L.layerGroup();
   var losSig = '';
   function renderLos() {

@@ -250,7 +250,7 @@
   }, true);
 
   // ---------------------------------------------------------------- map layers
-  map.createPane('zonePane').style.zIndex = 380;
+  Ops.vectorPane('zonePane').style.zIndex = 380;
   map.createPane('zoneHandles').style.zIndex = 660; // above the zone labels (tooltip pane 650)
   var cv = L.canvas({ pane: 'zonePane', padding: 0.3 });
   var lyr = L.layerGroup(), lyrCov = L.layerGroup(), lyrEdit = L.layerGroup(), lyrDraft = L.layerGroup().addTo(map);

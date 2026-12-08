@@ -140,7 +140,9 @@
    */
   api.vehicleIcon = function (v) {
     var p = platform(v.mavType, v.firmware), air = p.set === '01';
-    var moving = (v.gs || 0) >= 1, hdg = Math.round((v.hdg || 0) / 5) * 5;
+    // on screen: heading plus the map's bearing (vehicle up turns the map; the symbol itself stays level)
+    var turn = window.Ops && Ops.bearing ? Ops.bearing() : 0;
+    var moving = (v.gs || 0) >= 1, hdg = Math.round((((v.hdg || 0) + turn) % 360 + 360) % 360 / 5) * 5;
     var sym = icon(vehicleSidc(v), {
       uniqueDesignation: v.name,
       altitudeDepth: v.hasPos ? Math.round(v.alt) + ' m' : '',

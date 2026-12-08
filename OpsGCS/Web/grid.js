@@ -8,9 +8,13 @@
   if (!Ops || !C || !C.fromGreekGrid) return;
   var $ = Ops.$, map = Ops.map;
 
-  map.createPane('gridPane');
+  Ops.vectorPane('gridPane');                          // lines turn with the map (vehicle up)
   map.getPane('gridPane').style.zIndex = 380;          // over tiles and zones, under routes and vehicles
   map.getPane('gridPane').style.pointerEvents = 'none';
+  Ops.uprightPane('gridLabelPane');                    // labels stay level on screen
+  map.getPane('gridLabelPane').style.zIndex = 390;
+  map.getPane('gridLabelPane').style.pointerEvents = 'none';
+  var ORANGE = '#FF8A1F';
   var lyr = L.layerGroup();
   var on = Ops.store('opsgcs.grid.egsa') === '1';
   var STEPS = [100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
@@ -35,7 +39,7 @@
     for (var i = 0; i < STEPS.length; i++) if (STEPS[i] / mPerPx >= 90) { step = STEPS[i]; break; }
     $('grid-status').textContent = 'EPSG:2100 · lines every ' + (step >= 1000 ? step / 1000 + ' km' : step + ' m');
     var major = step * 10, samples = 24;
-    var opt = function (isMajor) { return { pane: 'gridPane', color: '#7FD4FF', weight: isMajor ? 1.6 : .8, opacity: isMajor ? .85 : .5, interactive: false }; };
+    var opt = function (isMajor) { return { pane: 'gridPane', color: ORANGE, weight: isMajor ? 1.6 : .8, opacity: isMajor ? .85 : .5, interactive: false }; };
     var pad = step;
     var lines = 0;
     for (var e = Math.ceil((e0 - pad) / step) * step; e <= e1 + pad && lines < 80; e += step, lines++) {
@@ -71,7 +75,7 @@
     if (kind === 'n' && (best.y < 36 || best.y > size.y - 70)) return;
     var txt = (kind === 'e' ? 'E ' : 'N ') + Math.round(v).toLocaleString('en-US').replace(/,/g, ' ');
     L.marker(map.containerPointToLatLng(best), {
-      pane: 'gridPane', interactive: false, keyboard: false,
+      pane: 'gridLabelPane', interactive: false, keyboard: false,
       icon: L.divIcon({ className: 'gridlbl ' + kind, html: '<span>' + txt + '</span>', iconSize: [0, 0] })
     }).addTo(lyr);
   }
@@ -84,6 +88,6 @@
   }
   $('t-grid').onclick = function () { on = !on; Ops.store('opsgcs.grid.egsa', on ? '1' : '0'); render(); };
   var t = null;
-  map.on('moveend zoomend resize', function () { if (!on) return; clearTimeout(t); t = setTimeout(draw, 60); });
+  map.on('moveend zoomend resize rotate', function () { if (!on) return; clearTimeout(t); t = setTimeout(draw, 60); });
   render();
 })();

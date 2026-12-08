@@ -18,7 +18,14 @@
   function send(m) { if (bridge) bridge.postMessage(m); else if (window.OpsDemo) window.OpsDemo.handle(m); }
 
   // ---------------------------------------------------------------- map
-  var map = L.map('map', { zoomControl: false, attributionControl: true, worldCopyJump: true, maxZoom: 20 }).setView([37.95, 23.72], 11);
+  // leaflet-rotate: the map can turn (vehicle up). Only the orientation button turns it: no rotate control,
+  // no Shift+wheel or two-finger rotation, so north up stays north up
+  var map = L.map('map', { zoomControl: false, attributionControl: true, worldCopyJump: true, maxZoom: 20,
+    rotate: true, bearing: 0, rotateControl: false, shiftKeyRotate: false, touchRotate: false }).setView([37.95, 23.72], 11);
+  function bearing() { return map.getBearing ? map.getBearing() : 0; }
+  // custom panes: vectors go in the pane that turns with the map, markers in the one that stays level
+  function vectorPane(name) { return map.createPane(name, map._rotatePane || undefined); }
+  function uprightPane(name) { return map.createPane(name, map._norotatePane || undefined); }
   // The page can load while the host keeps the view hidden (GCS started as Engineer); Leaflet then sizes the
   // map at 0x0 and clicks/centre stay wrong until something calls invalidateSize. Re-measure on every resize/show.
   if (window.ResizeObserver) new ResizeObserver(function () { map.invalidateSize(); }).observe(document.getElementById('map'));
@@ -74,6 +81,39 @@
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
   setFollow(true);
+
+  // ---------------------------------------------------------------- map orientation: north up / vehicle up (FLY)
+  // Vehicle up turns the map so the selected vehicle's heading points up, and turns follow on so the vehicle
+  // stays at the centre the map turns about. PLAN is always north up. Map bearing = -heading.
+  S.orient = store('opsgcs.orient') === 'veh' ? 'veh' : 'north';
+  function setOrient(o) {
+    S.orient = o;
+    store('opsgcs.orient', o);
+    var b = $('orient'), veh = o === 'veh';
+    b.classList.toggle('on', veh);
+    b.setAttribute('aria-pressed', veh ? 'true' : 'false');
+    $('orient-txt').textContent = veh ? 'HDG' : 'N';
+    b.title = veh ? 'Map orientation: vehicle up (selected vehicle\u2019s heading up). Click for north up.'
+      : 'Map orientation: north up. Click for vehicle up.';
+    if (veh) { setFollow(true); applyOrient(S.st); }
+    else map.setBearing(0);
+  }
+  function applyOrient(st) {
+    if (S.orient !== 'veh' || S.screen === 'PLAN') return;
+    var a = st && active(st);
+    if (!a || !a.hasPos || a.hdg == null) return;
+    var want = ((360 - a.hdg) % 360 + 360) % 360, cur = ((bearing() % 360) + 360) % 360;
+    if (Math.abs(((want - cur + 540) % 360) - 180) >= 1) map.setBearing(want);   // ignore sub-degree jitter
+  }
+  $('orient').onclick = function () {
+    setOrient(S.orient === 'veh' ? 'north' : 'veh');
+    toast(S.orient === 'veh' ? 'Vehicle up: the map turns with the selected vehicle.' : 'North up.');
+  };
+  map.on('rotate', function () {
+    $('orient-needle').setAttribute('transform', 'rotate(' + bearing() + ')');   // the needle points to north
+    // heading arrows are drawn in screen angles: redraw them for the new bearing
+    Object.keys(vehMarkers).forEach(function (k) { var m = vehMarkers[k]; if (m.v) m.arrow.setIcon(vehIcon(m.v)); });
+  });
 
   var toastTimer = null;
   function toast(text, ms) {
@@ -196,8 +236,8 @@
     store('opsgcs.screen', name);
     $('app').classList.toggle('plan', name === 'PLAN');
     document.querySelectorAll('.nav-tab').forEach(function (b) { b.classList.toggle('active', b.dataset.nav === name); });
-    if (name === 'PLAN') { map.removeLayer(lyrRoute); S.followWas = S.follow; setFollow(false); }
-    else { lyrRoute.addTo(map); if (S.followWas) setFollow(true); }
+    if (name === 'PLAN') { map.removeLayer(lyrRoute); S.followWas = S.follow; setFollow(false); map.setBearing(0); }
+    else { lyrRoute.addTo(map); if (S.followWas) setFollow(true); applyOrient(S.st); }
     screenHooks.forEach(function (f) { f(name); });
     setTimeout(function () { map.invalidateSize(); if (S.st) renderTimeline(active(S.st), S.st.mission); }, 0);
   }
@@ -445,7 +485,7 @@
     var col = v.active ? '#E0A832' : (v.worst >= 3 ? '#E5484D' : v.worst === 2 ? '#E8B32E' : '#D8DEE6');
     return L.divIcon({
       className: '', iconSize: [28, 28], iconAnchor: [14, 14],
-      html: '<svg width="28" height="28" viewBox="-14 -14 28 28" style="transform:rotate(' + (v.hdg || 0) + 'deg)"><path d="M0 -12 L8 10 L0 5 L-8 10Z" fill="' + col + '" stroke="#05080C" stroke-width="1.5"/></svg>'
+      html: '<svg width="28" height="28" viewBox="-14 -14 28 28" style="transform:rotate(' + ((v.hdg || 0) + bearing()) + 'deg)"><path d="M0 -12 L8 10 L0 5 L-8 10Z" fill="' + col + '" stroke="#05080C" stroke-width="1.5"/></svg>'
     });
   }
   function calloutIcon(v) {
@@ -490,6 +530,7 @@
   $('t-trail').onclick = function () { S.trail = !S.trail; store('opsgcs.trail', S.trail ? '1' : '0'); if (S.st) renderTrails(S.st); };
 
   function renderVehicles(st) {
+    applyOrient(st);   // before the icons, so their heading arrows use this tick's bearing
     renderTrails(st);
     var seen = {};
     (st.vehicles || []).forEach(function (v) {
@@ -504,6 +545,7 @@
         };
         m.arrow.on('click', function () { send({ type: 'select', key: v.key }); });
       }
+      m.v = v;
       m.arrow.setLatLng([v.lat, v.lon]).setIcon(vehIcon(v));
       m.label.setLatLng([v.lat, v.lon]).setIcon(calloutIcon(v));
       if (v.home) {
@@ -606,7 +648,7 @@
       var a = g.precip >= 5 ? .6 : g.precip >= 2 ? .45 : g.precip >= .5 ? .32 : g.precip >= .1 ? .18 : 0;
       if (a > 0) L.rectangle([[g.lat - dLat, g.lon - dLon], [g.lat + dLat, g.lon + dLon]], { stroke: false, fillColor: '#9B7BDE', fillOpacity: a, interactive: false }).addTo(lyrWx);
       if (g.windKt != null && g.windDir != null)
-        L.marker([g.lat, g.lon], { interactive: false, icon: L.divIcon({ className: '', iconSize: [80, 80], iconAnchor: [40, 40], html: barbSvg(g.windDir, g.windKt) }) }).addTo(lyrWx);
+        L.marker([g.lat, g.lon], { interactive: false, rotateWithView: true, icon: L.divIcon({ className: '', iconSize: [80, 80], iconAnchor: [40, 40], html: barbSvg(g.windDir, g.windKt) }) }).addTo(lyrWx);
     });
   }
 
@@ -1059,7 +1101,7 @@
   // shared with plan.js
   var Ops = window.Ops = {
     flyItem: flyItem, flyZone: flyZone,
-    map: map, send: send, $: $, esc: esc, setHtml: setHtml, toast: toast, store: store, fmtDist: fmtDist, fmtDur: fmtDur,
+    map: map, bearing: bearing, vectorPane: vectorPane, uprightPane: uprightPane, send: send, $: $, esc: esc, setHtml: setHtml, toast: toast, store: store, fmtDist: fmtDist, fmtDur: fmtDur,
     state: function () { return S.st; }, active: function () { return S.st ? active(S.st) : null; },
     screen: function () { return S.screen; }, setScreen: function (n) { setScreen(n); },
     on: function (type, f) { (listeners[type] = listeners[type] || []).push(f); },
@@ -1200,6 +1242,7 @@
     } else if (window.OpsDemo) {
       window.OpsDemo.start(function (st) { dispatch(st); }, dispatch);
     }
+    setOrient(S.orient);
     setScreen(store('opsgcs.screen') === 'PLAN' ? 'PLAN' : 'FLY');
   }
   // plan.js loads after this file and registers its hooks before boot

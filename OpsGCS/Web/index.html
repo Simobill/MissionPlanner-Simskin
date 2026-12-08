@@ -103,6 +103,7 @@
       <button id="zout" aria-label="Zoom out" title="Zoom out">−</button>
       <button id="fit" class="small" title="Fit vehicles, mission and overlays">FIT</button>
       <button id="follow" class="small fly-only" title="Follow the selected vehicle (dragging the map turns it off)">FLW</button>
+      <button id="orient" class="small fly-only" aria-pressed="false" title="Map orientation: north up. Click for vehicle up."><svg width="22" height="22" viewBox="-11 -11 22 22" aria-hidden="true"><g id="orient-needle"><path d="M0 -10 L4 1 L-4 1Z" fill="#E5484D"/><path d="M0 10 L4 1 L-4 1Z" fill="#8A96A6"/></g></svg><span id="orient-txt">N</span></button>
       <button id="p-addmode" class="small plan-only" aria-pressed="false" title="Click the map to add waypoints (Esc to stop)">+WP</button>
       <button id="xy" class="small" aria-pressed="false" title="Coordinate cursor: WGS84 · EPSG:2100 · MGRS. Click the map to pin a point.">XY</button>
     </div>
@@ -357,6 +358,7 @@
 <div class="offline" id="offline" hidden>Waiting for the GCS engine…</div>
 </div>
 <script src="vendor/leaflet/leaflet.js"></script>
+<script src="vendor/leaflet-rotate/leaflet-rotate.js"></script>
 <script src="demo.js"></script>
 <script src="select.js"></script>
 <script src="coords.js"></script>

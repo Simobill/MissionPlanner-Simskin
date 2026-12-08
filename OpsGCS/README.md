@@ -191,5 +191,13 @@ Mission Planner is GPL-3.0, so this fork is GPL-3.0 too. If binaries go to anyon
 (for example an industry partner or another nation), the matching source must go with them or be offered to them.
 Internal MoD use creates no distribution obligation.
 
-Vendored web components (offline, no CDN): Leaflet (BSD-2), milsymbol (MIT, `Web/vendor/milsymbol/LICENSE`),
+Vendored web components (offline, no CDN): Leaflet (BSD-2), leaflet-rotate 0.6.2 (GPL-3.0,
+`Web/vendor/leaflet-rotate/LICENSE`; map bearing for vehicle up), milsymbol (MIT, `Web/vendor/milsymbol/LICENSE`),
 Inter and JetBrains Mono (OFL).
+
+Map orientation (FLY map tools, under FLW): **N** = north up; **HDG** = vehicle up, the map turns so the selected
+vehicle's heading points up and follow turns on. The needle on the button points to north. PLAN is always north up;
+the choice is remembered. Vector layers (tiles, routes, zones, grid lines) turn with the map; markers and labels stay
+level, and heading arrows and wind barbs are drawn at heading + map bearing. Custom panes: `Ops.vectorPane(name)` for
+vectors, `Ops.uprightPane(name)` for markers (a vector in a plain `map.createPane` pane would not turn).
+The EGSA87 / GGRS87 grid is drawn in orange (#FF8A1F).
