@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Drawing;
 using System.IO;
 using System.Threading;
 using System.Reflection;
@@ -31,6 +32,18 @@ namespace MissionPlanner.OpsGCS.WebUI
         private readonly Func<GMapProvider> _provider;
         private WebView2 _view;
         private bool _ready;
+        private Panel _cover;
+        private Label _coverText;
+        private bool _pageReady;
+        private bool _wantShown;
+        private System.Windows.Forms.Timer _readyFallback;
+        private bool _coverShown = true, _viewShown;   // own flags: Control.Visible reads false while the parent screen is hidden
+
+        /// <summary>The page's own ground colour (app.css --ground), so nothing light ever shows.</summary>
+        public static readonly Color Ground = Color.FromArgb(0x10, 0x16, 0x1F);
+
+        /// <summary>Longest wait for the page's first message before showing it anyway (a script error must not hide the GCS).</summary>
+        private const int PageReadyFallbackMs = 10000;
 
         /// <summary>Raised on the UI thread for every message from the page.</summary>
         public event Action<JObject> MessageReceived;
@@ -94,7 +107,26 @@ namespace MissionPlanner.OpsGCS.WebUI
                     return;
                 }
 
+                // an opaque backstop over Mission Planner's own Flight Data from the first paint: while WebView2 starts,
+                // and on every return to FLY before the web content is composited, this shows instead of the stock screen
+                _cover = new Panel { Dock = DockStyle.Fill, BackColor = Ground };
+                _coverText = new Label
+                {
+                    Dock = DockStyle.Fill,
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    ForeColor = Color.FromArgb(0x8A, 0x96, 0xA6),
+                    BackColor = Ground,
+                    Font = new Font("Segoe UI", 11f),
+                    Text = "Starting operator display\u2026"
+                };
+                _cover.Controls.Add(_coverText);
+                _parent.Controls.Add(_cover);
+                _cover.BringToFront();
+                _wantShown = true;
+
                 _view = new WebView2 { Dock = DockStyle.Fill, Visible = false };
+                // the page's ground colour until its first paint: no white frame between navigation and render
+                _view.DefaultBackgroundColor = Ground;
                 _parent.Controls.Add(_view);
                 _view.BringToFront();
 
@@ -119,7 +151,20 @@ namespace MissionPlanner.OpsGCS.WebUI
                         e.Cancel = true;
                 };
                 core.NewWindowRequested += (s, e) => e.Handled = true;
+                core.NavigationCompleted += (s, e) =>
+                {
+                    if (!e.IsSuccess)
+                        log.Warn("OpsGCS web: page load failed: " + e.WebErrorStatus);
+                };
                 core.Navigate("https://" + PageHost + "/index.html");
+                _readyFallback = new System.Windows.Forms.Timer { Interval = PageReadyFallbackMs };
+                _readyFallback.Tick += (s, e) =>
+                {
+                    if (!_pageReady)
+                        log.Warn("OpsGCS web: no message from the page within " + PageReadyFallbackMs / 1000 + " s; showing it anyway");
+                    PageReady();
+                };
+                _readyFallback.Start();
 
                 _ready = true;
                 if (Initialized != null)
@@ -137,30 +182,81 @@ namespace MissionPlanner.OpsGCS.WebUI
         private void Fail(string why)
         {
             _ready = false;
+            if (_readyFallback != null)
+                _readyFallback.Stop();
             if (_view != null)
                 _view.Visible = false;
+            if (_cover != null)
+                _cover.Visible = false;
+            _viewShown = _coverShown = false;
             if (Initialized != null)
                 Initialized(why);
         }
 
-        private bool _shown;
+        /// <summary>
+        /// The page's first message ("hello", sent once its script has run): from here the view can be shown
+        /// without a blank frame. Until then the cover stands in for it.
+        /// </summary>
+        private void PageReady()
+        {
+            if (_readyFallback != null)
+            {
+                _readyFallback.Stop();
+                _readyFallback.Dispose();
+                _readyFallback = null;
+            }
 
+            if (_pageReady)
+                return;
+            _pageReady = true;
+            if (_coverText != null)
+                _coverText.Visible = false;   // later the cover only shows for a frame on a switch: plain ground
+            Apply();
+        }
+
+        /// <summary>
+        /// Web UI wanted (true) or Mission Planner's own Flight Data (false). The cover stays behind a shown view as
+        /// an opaque backstop, so returning to FLY paints the page's ground colour, never the stock screen.
+        /// </summary>
         public void Show(bool visible)
         {
             if (_view == null || !_ready)
                 return;
-            // compare the control's own flag: Visible reads false whenever the parent screen is hidden
-            if (_shown == visible)
+            _wantShown = visible;
+            Apply();
+        }
+
+        private void Apply()
+        {
+            if (_view == null)
                 return;
-            _shown = visible;
-            _view.Visible = visible;
-            if (visible)
-                _view.BringToFront();
+            var viewOn = _ready && _wantShown && _pageReady;
+            var coverOn = _ready && _wantShown;
+            // z-order on a change only: view over cover over Mission Planner's own controls
+            if (_cover != null && _coverShown != coverOn)
+            {
+                _coverShown = coverOn;
+                _cover.Visible = coverOn;
+                if (coverOn)
+                {
+                    _cover.BringToFront();
+                    if (_viewShown)
+                        _view.BringToFront();
+                }
+            }
+
+            if (_viewShown != viewOn)
+            {
+                _viewShown = viewOn;
+                _view.Visible = viewOn;
+                if (viewOn)
+                    _view.BringToFront();
+            }
         }
 
         public bool Visible
         {
-            get { return _view != null && _ready && _view.Visible; }
+            get { return _view != null && _ready && _pageReady && _wantShown; }
         }
 
         /// <summary>UI thread only.</summary>
@@ -183,6 +279,8 @@ namespace MissionPlanner.OpsGCS.WebUI
             try
             {
                 var msg = JObject.Parse(e.WebMessageAsJson);
+                if (!_pageReady && (string)msg["type"] == "hello")
+                    PageReady();
                 if (MessageReceived != null)
                     MessageReceived(msg);
             }

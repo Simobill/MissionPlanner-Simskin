@@ -44,10 +44,20 @@ namespace MissionPlanner.OpsGCS
                 {
                     log.Warn("OpsGCS web UI unavailable: " + why);
                     _alerts.Add("GCS", HealthLevel.Caution, "Web UI unavailable (" + why + "); using Layout v2");
+                    // the native UI comes back: the web host has already dropped its cover
+                    SetNativeTopBar(true);
+                    _healthStrip.Visible = true;
+                    _missionStrip.Visible = true;
+                    return;
                 }
 
                 ApplyWebMode();
             };
+            // FLY is the first screen: from the first paint show the web host's cover (Start adds it at once) without
+            // Mission Planner's top bar and our native strips, instead of the stock screen while WebView2 starts
+            _healthStrip.Visible = false;
+            _missionStrip.Visible = false;
+            SetNativeTopBar(false);
             _web.Start();
             MissionPlanner.Controls.MainSwitcher.Tracking += OnScreenSwitching;
             // Mission Planner themes a screen just before adding it: skin it in the same step, so CONFIG and the
@@ -149,9 +159,23 @@ namespace MissionPlanner.OpsGCS
             if (!show)
             {
                 if (_nativeBarHidden)
+                {
+                    // Mission Planner may show it again while it loads (menu settings): keep it hidden
+                    if (OwnVisible(panel) || OwnVisible(menuBtn))
+                    {
+                        if (panel != null)
+                            panel.Visible = false;
+                        if (menuBtn != null)
+                            menuBtn.Visible = false;
+                        main.PerformLayout();
+                    }
+
                     return;
-                _panelWasVisible = panel != null && panel.Visible;
-                _menuBtnWasVisible = menuBtn != null && menuBtn.Visible;
+                }
+
+                // own flags: at startup the window is not shown yet, so Visible would read false for both
+                _panelWasVisible = OwnVisible(panel);
+                _menuBtnWasVisible = OwnVisible(menuBtn);
                 if (panel != null)
                     panel.Visible = false;
                 if (menuBtn != null)
@@ -168,6 +192,30 @@ namespace MissionPlanner.OpsGCS
             }
 
             main.PerformLayout();
+        }
+
+        private static readonly MethodInfo GetStateMethod =
+            typeof(Control).GetMethod("GetState", BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(int) }, null);
+
+        /// <summary>
+        /// The control's own Visible flag (WinForms STATE_VISIBLE). Control.Visible also reads false while any parent
+        /// is hidden, which is the case for the whole window before it is first shown.
+        /// </summary>
+        private static bool OwnVisible(Control c)
+        {
+            if (c == null)
+                return false;
+            try
+            {
+                if (GetStateMethod != null)
+                    return (bool)GetStateMethod.Invoke(c, new object[] { 0x2 });
+            }
+            catch
+            {
+                // fall back to the public flag
+            }
+
+            return c.Visible;
         }
 
         // ------------------------------------------------------------------ state out (built on the plugin thread)
