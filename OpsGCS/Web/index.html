@@ -160,6 +160,8 @@
           <button data-src="Sensor">Sensor</button>
           <button data-src="Radio">GCS radio</button>
         </div>
+        <button class="toggle" id="t-grid"><span class="track"><span class="knob"></span></span>
+          <span><b>EGSA87 grid (GGRS87)</b><br><small id="grid-status">Greek Grid, labels in metres</small></span></button>
         <button class="toggle" id="t-trail"><span class="track"><span class="knob"></span></span>
           <span><b>Vehicle trails</b><br><small id="trail-status">Last 15 min of each track</small></span></button>
         <button class="toggle" id="t-wx"><span class="track"><span class="knob"></span></span>
@@ -362,6 +364,7 @@
 <script src="actions.js"></script>
 <script src="sim.js"></script>
 <script src="orbit.js"></script>
+<script src="grid.js"></script>
 <script src="vendor/milsymbol/milsymbol.js"></script>
 <script src="app6.js"></script>
 <script src="plan.js"></script>

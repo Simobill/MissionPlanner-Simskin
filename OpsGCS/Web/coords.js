@@ -47,6 +47,43 @@
     return { e: fe + k0 * A * x, n: fn + k0 * A * y };
   }
 
+  /** Inverse Transverse Mercator (Krüger series to n^6 and Karney's tau iteration). */
+  function tmInv(e, nn, lon0, k0, fe, fn, el) {
+    var n = el.f / (2 - el.f), n2 = n * n, n3 = n2 * n, n4 = n3 * n, n5 = n4 * n, n6 = n5 * n;
+    var A = el.a / (1 + n) * (1 + n2 / 4 + n4 / 64 + n6 / 256);
+    var be = [0,
+      n / 2 - 2 * n2 / 3 + 37 * n3 / 96 - n4 / 360 - 81 * n5 / 512 + 96199 * n6 / 604800,
+      n2 / 48 + n3 / 15 - 437 * n4 / 1440 + 46 * n5 / 105 - 1118711 * n6 / 3870720,
+      17 * n3 / 480 - 37 * n4 / 840 - 209 * n5 / 4480 + 5569 * n6 / 90720,
+      4397 * n4 / 161280 - 11 * n5 / 504 - 830251 * n6 / 7257600,
+      4583 * n5 / 161280 - 108847 * n6 / 3991680,
+      20648693 * n6 / 638668800];
+    var xi = (nn - fn) / (k0 * A), eta = (e - fe) / (k0 * A), xp = xi, ep = eta;
+    for (var j = 1; j <= 6; j++) {
+      xp -= be[j] * Math.sin(2 * j * xi) * Math.cosh(2 * j * eta);
+      ep -= be[j] * Math.cos(2 * j * xi) * Math.sinh(2 * j * eta);
+    }
+    var sh = Math.sinh(ep), tp = Math.sin(xp) / Math.sqrt(sh * sh + Math.cos(xp) * Math.cos(xp));
+    var lon = lon0 + Math.atan2(sh, Math.cos(xp)) / D2R;
+    var ec = Math.sqrt(el.e2), tau = tp;
+    for (var i = 0; i < 8; i++) {
+      var sg = Math.sinh(ec * Math.atanh(ec * tau / Math.sqrt(1 + tau * tau)));
+      var ti = tau * Math.sqrt(1 + sg * sg) - sg * Math.sqrt(1 + tau * tau);
+      var d = (tp - ti) / Math.sqrt(1 + ti * ti) * (1 + (1 - el.e2) * tau * tau) / ((1 - el.e2) * Math.sqrt(1 + tau * tau));
+      tau += d;
+      if (Math.abs(d) < 1e-12) break;
+    }
+    return { lat: Math.atan(tau) / D2R, lon: lon };
+  }
+
+  /** EPSG:2100 easting/northing back to WGS84 latitude/longitude (inverse of toGreekGrid). */
+  function fromGreekGrid(e, n) {
+    var g = tmInv(e, n, 24, 0.9996, 500000, 0, GRS80);
+    var x = toEcef(g.lat, g.lon, 0, GRS80);
+    var w = fromEcef(x[0] - 199.87, x[1] + 74.79, x[2] + 246.62, WGS84);
+    return { lat: w.lat, lon: w.lon };
+  }
+
   /** EPSG:2100 Greek Grid (GGRS87, TM lon0 24°, k 0.9996). Datum shift as EPSG:1272 (GGRS87 to WGS 84 (1)). */
   function toGreekGrid(lat, lon) {
     var w = toEcef(lat, lon, 0, WGS84);
@@ -93,7 +130,7 @@
   }
 
   root.OpsCoords = {
-    toGreekGrid: toGreekGrid, toUtm: toUtm, toMgrs: toMgrs,
+    toGreekGrid: toGreekGrid, fromGreekGrid: fromGreekGrid, toUtm: toUtm, toMgrs: toMgrs,
     wgs84: function (lat, lon) { return lat.toFixed(6) + ', ' + lon.toFixed(6); },
     wgs84Dms: function (lat, lon) { return dms(lat, 'N', 'S') + ' ' + dms(lon, 'E', 'W'); },
     greekGrid: function (lat, lon) {

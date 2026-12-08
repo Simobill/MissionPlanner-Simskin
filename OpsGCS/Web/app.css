@@ -669,3 +669,8 @@ svg .ax-u{font-size:9px;fill:var(--muted)}
 .ctxmenu .tg button{height:28px;padding:0 10px;border:1px solid var(--border);background:var(--raised);color:var(--text);font-size:12px;font-weight:600;cursor:pointer}
 .ctxmenu .tg button:hover{border-color:var(--accent)}
 .ctxmenu .empty{padding:8px 12px;color:var(--muted);font-size:12px}
+
+/* EGSA87 grid labels */
+.gridlbl span{position:absolute;white-space:nowrap;font:600 10px 'JetBrains Mono',monospace;color:#CDEFFF;background:#0B1017CC;padding:1px 4px;border-radius:2px}
+.gridlbl.e span{transform:translate(-50%,-50%)}
+.gridlbl.n span{transform:translate(0,-50%)}
