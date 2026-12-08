@@ -115,6 +115,7 @@ namespace MissionPlanner.OpsGCS
 
         public override bool Exit()
         {
+            SimKillAll();
             if (_viewshed != null) _viewshed.Dispose();
             if (_weather != null) _weather.Dispose();
             MainV2.ShortcutFilter = null;
@@ -444,7 +445,7 @@ namespace MissionPlanner.OpsGCS
             // upstream updateLayout has already run; layer role restrictions on top
             main.MenuInitConfig.Visible = false;   // SETUP (firmware, calibration): stock Mission Planner for now
             main.MenuConfigTune.Visible = engineer;
-            main.MenuSimulation.Visible = engineer && MainV2.DisplayConfiguration.displaySimulation;
+            main.MenuSimulation.Visible = false;   // SIM is the web SIM panel (engineer top bar)
             main.MenuHelp.Visible = engineer && MainV2.DisplayConfiguration.displayHelp;
             if (main.MenuArduPilot != null)
                 main.MenuArduPilot.Visible = engineer;

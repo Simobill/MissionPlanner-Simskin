@@ -308,6 +308,7 @@
   $('engnav').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-eng]');
     if (!b) return;
+    if (b.dataset.eng === 'SIM') { if (Ops.simToggle) Ops.simToggle(); return; }
     send({ type: 'engScreen', screen: b.dataset.eng });
   });
 

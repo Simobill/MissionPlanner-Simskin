@@ -166,6 +166,7 @@ namespace MissionPlanner.OpsGCS
                 ["role"] = _role == OpsRole.Engineer ? "ENGINEER" : "OPERATOR",
                 ["planDefaults"] = PlanDefaults()
             };
+            AddSimState(st);
 
             var vehicles = new JArray();
             foreach (var r in rows)
@@ -535,7 +536,7 @@ namespace MissionPlanner.OpsGCS
                     break;
 
                 default:
-                    if (!HandleActionMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m))
+                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m))
                         HandlePlanMessage(type, m);
                     break;
             }
@@ -600,7 +601,6 @@ namespace MissionPlanner.OpsGCS
             switch (screen)
             {
                 case "CONFIG": item = main.MenuConfigTune; break;
-                case "SIM": item = main.MenuSimulation; break;
             }
 
             if (item == null)

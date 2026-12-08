@@ -28,7 +28,7 @@
   </div>
   <nav class="engnav" id="engnav" hidden aria-label="Engineer screens">
     <button data-eng="CONFIG" title="Mission Planner config and tuning: parameters">CONFIG</button>
-    <button data-eng="SIM" title="Mission Planner simulation (SITL)">SIM</button>
+    <button data-eng="SIM" title="Simulator (SITL): start simulated vehicles on this map">SIM</button>
   </nav>
   <button id="role" class="role" title="Ctrl+Shift+E">OPERATOR</button>
   <div class="clock mono" id="clock">--:--:--Z</div>
@@ -121,6 +121,29 @@
     <div class="maptoast" id="maptoast" hidden></div>
     <div class="zonehits" id="zonehits" hidden role="alert"></div>
 
+    <div class="simpanel panel fly-only" id="simpanel" hidden>
+      <div class="sim-hd"><b>SIMULATOR</b><span class="sim-badge" title="The first start downloads ArduPilot from firmware.ardupilot.org">ONLINE · first run</span><button class="fly-x" id="sim-x" aria-label="Close simulator panel">×</button></div>
+      <div class="sim-body">
+        <div class="sim-lbl">VEHICLE</div>
+        <div class="seg" id="sim-model">
+          <button data-v="plane" class="on">Plane</button><button data-v="quadplane">QuadPlane</button><button data-v="copter">Copter</button><button data-v="heli">Heli</button><button data-v="rover">Rover</button>
+        </div>
+        <div class="sim-grid">
+          <label>FIRMWARE<select id="sim-ver"><option value="stable">Stable</option><option value="beta">Beta</option><option value="dev">Latest (dev)</option><option value="local">Already downloaded</option></select></label>
+          <label>VEHICLES<input id="sim-count" type="number" min="1" max="10" value="1"></label>
+          <label>SPEED<select id="sim-speed"><option value="1">×1 real time</option><option value="2">×2</option><option value="5">×5</option><option value="10">×10</option></select></label>
+          <label>HEADING °<input id="sim-hdg" type="number" min="0" max="359" value="0"></label>
+        </div>
+        <div class="sim-lbl">HOME</div>
+        <div class="sim-home"><span id="sim-home" class="mono">not set</span><button id="sim-pick" class="pbtn sm">Pick on map</button><button id="sim-here" class="pbtn sm" title="Centre of the map">Map centre</button></div>
+        <div class="hint">Drag the S marker to move it. More vehicles line up 20 m apart, to the right of the heading.</div>
+        <label class="chkrow"><input type="checkbox" id="sim-wipe"> Wipe saved parameters (start from the defaults)</label>
+        <div class="sim-act"><button id="sim-start" class="sim-go">START</button><button id="sim-stop" class="pbtn">STOP</button></div>
+        <div class="sim-status" id="sim-status">Idle</div>
+        <div class="sim-lbl">CONSOLE</div>
+        <pre class="sim-log" id="sim-log"></pre>
+      </div>
+    </div>
     <div class="layers panel" id="layers">
       <button class="panel-hd" id="layers-hd" aria-expanded="true" aria-controls="layers-body">
         <span class="sec-title">MAP LAYERS</span><span class="sum" id="layers-sum"></span><span class="chev" aria-hidden="true"></span>
@@ -336,6 +359,7 @@
 <script src="coords.js"></script>
 <script src="app.js"></script>
 <script src="actions.js"></script>
+<script src="sim.js"></script>
 <script src="vendor/milsymbol/milsymbol.js"></script>
 <script src="app6.js"></script>
 <script src="plan.js"></script>

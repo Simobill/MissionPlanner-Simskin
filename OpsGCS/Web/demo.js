@@ -53,7 +53,7 @@ window.OpsDemo = (function () {
     for (var r = 0; r < 6; r++) for (var c = 0; c < 6; c++)
       grid.push({ lat: 38.13 - r * 0.036, lon: 23.58 + c * 0.0455, windDir: 285 + r * 3, windKt: 10 + c * 2 + r, precip: (r < 2 && c < 3) ? 1.4 + r : 0 });
     return {
-      type: 'state', product: 'HCDI GCS', role: role, planDefaults: { minClearance: 60, defaultAlt: 120, defaultFrame: 'REL' }, links: demoLinks(),
+      type: 'state', product: 'HCDI GCS', role: role, sim: sim, simLog: simLog.splice(0), planDefaults: { minClearance: 60, defaultAlt: 120, defaultFrame: 'REL' }, links: demoLinks(),
       link: { connected: true, port: 'COM6', baud: '57600', ports: ['COM6', 'UDP', 'TCP', 'AUTO'], bauds: ['57600', '115200'] },
       vehicles: vs,
       commands: [{ label: 'Loiter here', mode: 'Loiter' }, { label: 'Return (RTL)', mode: 'RTL', caution: true }, { label: 'Resume mission', mode: 'Auto' }],
@@ -280,6 +280,21 @@ window.OpsDemo = (function () {
       later(1000, { type: 'planResult', op: 'write', ok: true, text: 'Mission written to ' + m.key + ': ' + n + ' items' + (m.fence ? '; fence written (' + m.fence.zones.length + ' zones)' + (m.fence.enable ? '; fence enabled' : '') : '') });
     }
   }
+  // ---- SIM (demo: phases only, no vehicles are added)
+  var sim = { phase: 'idle', msg: 'Idle', running: false, instances: [] }, simLog = [];
+  function simStart(m) {
+    var t = 0;
+    [['downloading', 'Downloading Ardu' + (m.model === 'rover' ? 'Rover' : /copter|heli/.test(m.model) ? 'Copter' : 'Plane') + ' (' + m.version + ')'],
+     ['starting', 'Getting default parameters'], ['connecting', 'Connecting ' + m.count + ' vehicle(s)'], ['running', m.model + ' × ' + m.count + ' running']].forEach(function (ph, k) {
+      setTimeout(function () {
+        sim = { phase: ph[0], msg: ph[1], running: k >= 2, instances: [] };
+        if (k >= 2) for (var i = 0; i < m.count; i++) sim.instances.push({ i: i, sysid: i + 1, port: 5760 + 10 * i, alive: true, lat: m.lat - i * 0.00018, lon: m.lon });
+        simLog.push('· ' + ph[1]);
+        if (k === 2) for (var j = 0; j < m.count; j++) simLog.push('#' + (j + 1) + ' Starting sketch \'Ardu\'', '#' + (j + 1) + ' bind port 5760 for SERIAL0');
+      }, 600 * (k + 1));
+    });
+  }
+
   // ---- ACTIONS (demo: the vehicle accepts after 0.7 s; takeoff climbs to the asked altitude)
   function action(m) {
     var o = ovr[m.key] = ovr[m.key] || {};
@@ -303,6 +318,9 @@ window.OpsDemo = (function () {
       if (m.type === 'layers') { if (m.viewshed != null) layers.viewshed = m.viewshed; if (m.weather != null) layers.weather = m.weather; if (m.source) layers.source = m.source; }
       if (m.type === 'select') active = m.key;
       if (m.type === 'engineer') role = role === 'ENGINEER' ? 'OPERATOR' : 'ENGINEER';
+      if (m.type === 'simStart') simStart(m);
+      if (m.type === 'simStop') { sim = { phase: 'idle', msg: 'Stopped', running: false, instances: [] }; simLog.push('· Stopped'); }
+      if (m.type === 'simLogGet') reply({ type: 'simLogAll', lines: ['(demo) simulator console'] });
       if (m.type === 'action') action(m);
       if (m.type === 'paramSet') { (ovr[m.key] = ovr[m.key] || {}).tf = m.value; setTimeout(function () { reply({ type: 'paramResult', key: m.key, name: m.name, ok: true }); }, 500); }
       if (cb) cb(state());
