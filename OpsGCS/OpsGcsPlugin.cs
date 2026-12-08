@@ -442,7 +442,7 @@ namespace MissionPlanner.OpsGCS
             var engineer = _role == OpsRole.Engineer;
 
             // upstream updateLayout has already run; layer role restrictions on top
-            main.MenuInitConfig.Visible = engineer;
+            main.MenuInitConfig.Visible = false;   // SETUP (firmware, calibration): stock Mission Planner for now
             main.MenuConfigTune.Visible = engineer;
             main.MenuSimulation.Visible = engineer && MainV2.DisplayConfiguration.displaySimulation;
             main.MenuHelp.Visible = engineer && MainV2.DisplayConfiguration.displayHelp;

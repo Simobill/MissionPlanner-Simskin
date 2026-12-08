@@ -530,16 +530,6 @@ namespace MissionPlanner.OpsGCS
                     ToggleRole();
                     break;
 
-                case "nativeFly":
-                    // engineer escape to Mission Planner's own Flight Data, for panels not yet ported
-                    if (_role == OpsRole.Engineer)
-                    {
-                        _nativeFly = true;
-                        ApplyWebMode();
-                    }
-
-                    break;
-
                 case "engScreen":
                     WebEngineerScreen((string)m["screen"]);
                     break;
@@ -609,7 +599,6 @@ namespace MissionPlanner.OpsGCS
             System.Windows.Forms.ToolStripItem item = null;
             switch (screen)
             {
-                case "SETUP": item = main.MenuInitConfig; break;
                 case "CONFIG": item = main.MenuConfigTune; break;
                 case "SIM": item = main.MenuSimulation; break;
             }

@@ -308,8 +308,7 @@
   $('engnav').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-eng]');
     if (!b) return;
-    if (b.dataset.eng === 'NATIVE') send({ type: 'nativeFly' });
-    else send({ type: 'engScreen', screen: b.dataset.eng });
+    send({ type: 'engScreen', screen: b.dataset.eng });
   });
 
   setInterval(function () {
@@ -686,6 +685,67 @@
     });
   }
 
+  // ---------------------------------------------------------------- mode bar (FLY map, bottom right)
+  // Main modes by vehicle class, by operator name. Press and hold 1.5 s on the button itself; release early cancels.
+  // Copter LOITER holds position, so there it is HOVER and ORBIT is CIRCLE. Only modes the vehicle offers appear.
+  var MODEBAR = {
+    Plane: [['MISSION', 'AUTO'], ['ORBIT', 'LOITER'], ['RETURN', 'RTL', 1], ['LAND', 'QLAND', 1]],
+    Copter: [['MISSION', 'AUTO'], ['HOVER', 'LOITER'], ['ORBIT', 'CIRCLE'], ['RETURN', 'RTL', 1], ['LAND', 'LAND', 1]],
+    Rover: [['MISSION', 'AUTO'], ['HOLD', 'HOLD'], ['ORBIT', 'LOITER'], ['RETURN', 'RTL', 1]]
+  };
+  var mbSig = '', mbHold = null;
+  function renderModeBar(s, v) {
+    var bar = $('modebar');
+    var list = v && v.connected && MODEBAR[v.vclass];
+    var avail = {};
+    ((s && s.modes) || []).forEach(function (n) { avail[String(n).toUpperCase()] = n; });
+    var items = (list || []).filter(function (m) { return avail[m[1]]; });
+    bar.hidden = !items.length;
+    if (!items.length) { mbSig = ''; return; }
+    var cur = String(v.mode || '').toUpperCase();
+    var sig = v.key + '|' + items.map(function (m) { return m[1]; }).join(',') + '|' + cur;
+    if (sig === mbSig) return;
+    if (mbHold) return;                  // do not rebuild under a finger
+    mbSig = sig;
+    bar.innerHTML = '<div class="who">MODE<b>' + esc(v.name) + '</b></div>' + items.map(function (m) {
+      var on = cur === m[1];
+      return '<button data-mode="' + esc(avail[m[1]]) + '" data-label="' + m[0] + '" class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' +
+        ' title="' + (on ? 'Current mode' : 'Press and hold 1.5 s: ' + m[0] + ' (' + m[1] + ') on ' + esc(v.name)) + '">' +
+        m[0] + '<small>' + m[1] + '</small><i></i></button>';
+    }).join('');
+  }
+  function mbStop(cancelled) {
+    if (!mbHold) return;
+    clearInterval(mbHold.t);
+    mbHold.b.classList.remove('holding');
+    mbHold.b.querySelector('i').style.width = '0';
+    if (cancelled) toast('Hold ' + mbHold.b.dataset.label + ' for 1.5 s to send it', 2500);
+    mbHold = null;
+    mbSig = '';
+  }
+  $('modebar').addEventListener('pointerdown', function (e) {
+    var b = e.target.closest('button[data-mode]');
+    var v = active(S.st);
+    if (!b || b.disabled || !v || !v.connected || b.classList.contains('cur')) return;
+    e.preventDefault();
+    try { b.setPointerCapture(e.pointerId); } catch (x) { }
+    var key = v.key, mode = b.dataset.mode, label = b.dataset.label, name = v.name, t0 = performance.now();
+    b.classList.add('holding');
+    mbHold = { b: b, t: setInterval(function () {
+      var p = Math.min(1, (performance.now() - t0) / 1500);
+      b.querySelector('i').style.width = (p * 100) + '%';
+      if (p < 1) return;
+      mbStop(false);
+      var now = active(S.st);
+      if (!now || now.key !== key) { toast('Selected vehicle changed: ' + label + ' not sent', 4000); return; }
+      send({ type: 'setMode', key: key, mode: mode });
+      toast(label + ' (' + mode + ') sent to ' + name, 3000);
+    }, 30) };
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+    $('modebar').addEventListener(ev, function () { if (mbHold) mbStop(true); });
+  });
+
   function showModeMenu(x, y) {
     var m = $('modemenu'), modes = (S.st && S.st.modes) || [];
     if (!modes.length) return;
@@ -882,6 +942,7 @@
     renderLayers(s);
     renderAttitude(v);
     renderCommands(s, v);
+    renderModeBar(s, v);
     renderAlerts(s.alerts);
     renderTimeline(v, s.mission);
   }

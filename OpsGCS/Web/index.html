@@ -27,10 +27,8 @@
     <button id="links" class="btn-links" aria-expanded="false" aria-controls="linkpanel">LINKS <b id="links-n" class="mono">0</b></button>
   </div>
   <nav class="engnav" id="engnav" hidden aria-label="Engineer screens">
-    <button data-eng="SETUP" title="Mission Planner setup: firmware, frame, calibration">SETUP</button>
     <button data-eng="CONFIG" title="Mission Planner config and tuning: parameters">CONFIG</button>
     <button data-eng="SIM" title="Mission Planner simulation (SITL)">SIM</button>
-    <button data-eng="NATIVE" class="fly-only" title="Mission Planner's own Flight Data screen, for panels not yet in HCDI FLY. Back with HCDI FLY on its OPS tab.">NATIVE</button>
   </nav>
   <button id="role" class="role" title="Ctrl+Shift+E">OPERATOR</button>
   <div class="clock mono" id="clock">--:--:--Z</div>
@@ -180,6 +178,7 @@
       <div class="panel-body" id="wx-body"></div>
     </div>
 
+    <div class="modebar fly-only" id="modebar" hidden aria-label="Flight modes: press and hold 1.5 s"></div>
     <div class="legend" id="legend">
       <span><i class="sw route"></i>Route</span>
       <span><i class="sw home"></i>Home</span>
