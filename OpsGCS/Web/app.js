@@ -715,7 +715,7 @@
       return '<button data-mode="' + esc(avail[m[1]]) + '" data-label="' + m[0] + '" class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' +
         ' title="' + (on ? 'Current mode' : 'Press and hold 1.5 s: ' + m[0] + ' (' + m[1] + ') on ' + esc(v.name)) + '">' +
         m[0] + '<small>' + m[1] + '</small><i></i></button>';
-    }).join('') + (avail.GUIDED ? '<button class="goto' + (GO.on ? ' on' : '') + (cur === 'GUIDED' ? ' cur' : '') + '" id="mb-goto" title="Click, then click the map: ' + esc(v.name) + ' flies there in GUIDED (confirm with a 1.5 s hold)">GO TO<small>GUIDED · click map</small></button>' : '');
+    }).join('') + (v.vclass !== 'Rover' && avail.GUIDED ? '<button class="goto" id="mb-target" title="Orbit or point the camera at a zone object within sensor range">TARGET<small>orbit · camera</small></button>' : '') + (avail.GUIDED ? '<button class="goto' + (GO.on ? ' on' : '') + (cur === 'GUIDED' ? ' cur' : '') + '" id="mb-goto" title="Click, then click the map: ' + esc(v.name) + ' flies there in GUIDED (confirm with a 1.5 s hold)">GO TO<small>GUIDED · click map</small></button>' : '');
     fitLegend();
   }
   // the legend wraps instead of running under the mode bar
@@ -791,6 +791,7 @@
       if (!now || now.key !== key) { toast('Selected vehicle changed: ' + label + ' not sent', 4000); return; }
       send({ type: 'setMode', key: key, mode: mode });
       toast(label + ' (' + mode + ') sent to ' + name, 3000);
+      if (Ops.onModeSent) Ops.onModeSent(label, mode, key);
     }, 30) };
   });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {

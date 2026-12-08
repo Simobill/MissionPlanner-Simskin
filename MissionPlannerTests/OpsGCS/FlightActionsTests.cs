@@ -137,6 +137,21 @@ namespace MissionPlannerTests.OpsGCS
             Assert.AreEqual(15000, FlightActions.ToParamUnits(150, "", "ALT_HOLD_RTL"), 1e-9);
         }
 
+        [TestMethod]
+        public void OrbitRulesAndCopterEntry()
+        {
+            Assert.IsNull(Check(FlightActions.Orbit, 120, Ctx(VehicleClass.Plane, armed: true, inAir: true)));
+            Assert.IsNotNull(Check(FlightActions.Orbit, 120, Ctx(VehicleClass.Rover, armed: true)));
+            Assert.IsNotNull(Check(FlightActions.Orbit, 5, Ctx(VehicleClass.Copter, armed: true, inAir: true)));
+            Assert.IsNull(Check(FlightActions.Roi, 0, Ctx(VehicleClass.Copter)));
+            double la, lo, yaw;
+            // vehicle due east of the centre: edge point 100 m east, facing west
+            FlightActions.CopterOrbitEntry(38.0, 23.7, 38.0, 23.72, 100, out la, out lo, out yaw);
+            Assert.AreEqual(100, FlightActions.DistanceM(38.0, 23.7, la, lo), 0.5);
+            Assert.AreEqual(270, yaw, 0.5);
+            Assert.AreEqual(90, FlightActions.BearingDeg(38.0, 23.7, 38.0, 23.72), 0.1);
+        }
+
         private static void CollectionAssertFirst(string expected, string[] list)
         {
             Assert.IsTrue(list.Length > 0);

@@ -322,6 +322,11 @@ window.OpsDemo = (function () {
       if (m.type === 'select') active = m.key;
       if (m.type === 'engineer') role = role === 'ENGINEER' ? 'OPERATOR' : 'ENGINEER';
       if (m.type === 'simStart') simStart(m);
+      if (m.type === 'targets') setTimeout(function () {
+        reply({ type: 'targetsData', key: m.key, rangeM: 5000, items: [
+          { id: 'z1', name: 'MANPADS 1', kind: 'threat', lat: 38.012, lon: 23.62, ground: 140, distM: 2400, los: true, reachM: 5000 },
+          { id: 'z2', name: 'Armour 1', kind: 'unit', lat: 38.0, lon: 23.58, ground: 90, distM: 3900, los: false, reachM: 0 }] });
+      }, 300);
       if (m.type === 'simStop') { sim = { phase: 'idle', msg: 'Stopped', running: false, instances: [] }; simLog.push('· Stopped'); }
       if (m.type === 'simLogGet') reply({ type: 'simLogAll', lines: ['(demo) simulator console'] });
       if (m.type === 'action') action(m);

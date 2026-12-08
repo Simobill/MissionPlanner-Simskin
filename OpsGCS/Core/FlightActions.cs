@@ -46,10 +46,14 @@ namespace MissionPlanner.OpsGCS.Core
         public const string GimbalLock = "gimbalLock";
         public const string GimbalFollow = "gimbalFollow";
         public const string Goto = "goto";
+        public const string Roi = "roi";
+        public const string RoiNone = "roiNone";
+        public const string Orbit = "orbit";
 
         public static readonly string[] All =
         {
-            Arm, Disarm, Takeoff, MissionStart, SetWp, Speed, Alt, Reboot, CalBaro, OrbitRadius, RtlAlt, GimbalLock, GimbalFollow, Goto
+            Arm, Disarm, Takeoff, MissionStart, SetWp, Speed, Alt, Reboot, CalBaro, OrbitRadius, RtlAlt, GimbalLock, GimbalFollow, Goto,
+            Roi, RoiNone, Orbit
         };
 
         private static readonly HashSet<string> EngineerOnly = new HashSet<string> { Reboot, CalBaro };
@@ -172,6 +176,20 @@ namespace MissionPlanner.OpsGCS.Core
                 case GimbalFollow:
                     return null;
 
+                case Roi:
+                case RoiNone:
+                    return null;
+
+                case Orbit:
+                    // centre checked in CheckGoto; value = radius
+                    if (c.Class == VehicleClass.Rover || c.Class == VehicleClass.Other)
+                        return "orbit is for aircraft; use GO TO";
+                    if (!c.Armed)
+                        return "arm first";
+                    if (!c.InAir)
+                        return c.Class == VehicleClass.Copter ? "take off first" : "airborne vehicles only";
+                    return Range(ref value, OrbitMinM, OrbitMaxM, "orbit radius", "m");
+
                 case Goto:
                     // position checks in CheckGoto
                     if (!c.Armed)
@@ -281,6 +299,31 @@ namespace MissionPlanner.OpsGCS.Core
             return Math.Round(v);
         }
 
+        /// <summary>
+        /// Copter orbit entry: Copter's CIRCLE centres on the point CIRCLE_RADIUS ahead of the nose, so the vehicle
+        /// goes to the edge of the wanted circle on its own side, turns to face the centre, then enters CIRCLE.
+        /// Returns the edge point (on the line centre → vehicle) and the yaw that faces the centre.
+        /// </summary>
+        public static void CopterOrbitEntry(double cLat, double cLon, double vLat, double vLon, double radiusM,
+            out double eLat, out double eLon, out double yawDeg)
+        {
+            var brgToVeh = BearingDeg(cLat, cLon, vLat, vLon);
+            if (DistanceM(cLat, cLon, vLat, vLon) < 1)
+                brgToVeh = 180;
+            SimPlan.Offset(cLat, cLon, brgToVeh, radiusM, out eLat, out eLon);
+            yawDeg = (brgToVeh + 180) % 360;
+        }
+
+        public static double BearingDeg(double lat1, double lon1, double lat2, double lon2)
+        {
+            var p1 = lat1 * Math.PI / 180;
+            var p2 = lat2 * Math.PI / 180;
+            var dl = (lon2 - lon1) * Math.PI / 180;
+            var y = Math.Sin(dl) * Math.Cos(p2);
+            var x = Math.Cos(p1) * Math.Sin(p2) - Math.Sin(p1) * Math.Cos(p2) * Math.Cos(dl);
+            return (Math.Atan2(y, x) * 180 / Math.PI + 360) % 360;
+        }
+
         /// <summary>DO_CHANGE_SPEED speed type: airspeed for planes, ground speed otherwise.</summary>
         public static float SpeedType(VehicleClass c)
         {
@@ -306,6 +349,9 @@ namespace MissionPlanner.OpsGCS.Core
                 case GimbalLock: return "GIMBAL LOCK";
                 case GimbalFollow: return "GIMBAL FOLLOW";
                 case Goto: return "GO TO (GUIDED)";
+                case Roi: return "POINT CAMERA";
+                case RoiNone: return "CAMERA FREE";
+                case Orbit: return "ORBIT POINT r " + value.ToString("0", inv) + " m";
             }
 
             return act;

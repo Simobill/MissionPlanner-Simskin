@@ -654,3 +654,18 @@ svg .ax-u{font-size:9px;fill:var(--muted)}
 .modebar button.goto{color:#8FD3FF}
 .modebar button.goto.on{background:#10283A;box-shadow:inset 0 -3px 0 #8FD3FF}
 #map.gotopick{cursor:crosshair}
+
+/* FLY map context menu and TARGET list */
+.ctxmenu{position:fixed;z-index:1200;min-width:230px;max-width:420px;max-height:60vh;overflow:auto;background:#0B1017F7;border:1px solid var(--accent);border-radius:6px;box-shadow:0 10px 30px #000a;padding:4px 0}
+.ctxmenu[hidden]{display:none}
+.ctxmenu .hd{padding:6px 12px 4px;font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.08em}
+.ctxmenu button.it{display:block;width:100%;text-align:left;padding:8px 12px;border:0;background:none;color:var(--text);font-size:13px;cursor:pointer}
+.ctxmenu button.it:hover{background:var(--raised)}
+.ctxmenu button.it small{display:block;color:var(--muted);font-size:11px}
+.ctxmenu .tg{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:6px 12px;border-top:1px solid var(--border)}
+.ctxmenu .tg b{font-size:13px;color:var(--text)}
+.ctxmenu .tg small{display:block;font:11px 'JetBrains Mono',monospace;color:var(--muted)}
+.ctxmenu .tg small .ok{color:#9FE3B8}.ctxmenu .tg small .no{color:#FFB4B6}
+.ctxmenu .tg button{height:28px;padding:0 10px;border:1px solid var(--border);background:var(--raised);color:var(--text);font-size:12px;font-weight:600;cursor:pointer}
+.ctxmenu .tg button:hover{border-color:var(--accent)}
+.ctxmenu .empty{padding:8px 12px;color:var(--muted);font-size:12px}
