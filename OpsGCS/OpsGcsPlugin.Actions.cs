@@ -168,7 +168,7 @@ namespace MissionPlanner.OpsGCS
             if (row == null || row.Snapshot == null)
                 return;
             var s = row.Snapshot;
-            var range = _cfg.SensorRangeM;
+            var range = _cfg.Viewshed.SensorRangeM;
             Task.Run(() =>
             {
                 var items = new JArray();
