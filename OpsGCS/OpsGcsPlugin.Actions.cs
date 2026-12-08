@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using MissionPlanner.Controls;
 using MissionPlanner.OpsGCS.Core;
@@ -31,9 +32,13 @@ namespace MissionPlanner.OpsGCS
             var value = m["value"] != null && m["value"].Type != JTokenType.Null ? m.Value<double>("value") : 0;
             var force = m.Value<bool?>("force") == true;
 
+            var tLat = m.Value<double?>("lat") ?? double.NaN;
+            var tLon = m.Value<double?>("lon") ?? double.NaN;
             var row = FindRow(key);
             var ctx = ActionContextFor(row);
             var why = FlightActions.Check(act, ref value, force, ctx);
+            if (why == null && act == FlightActions.Goto)
+                why = FlightActions.CheckGoto(tLat, tLon, row.Snapshot.Lat, row.Snapshot.Lon);
             var name = row != null ? row.Name : key;
             var what = FlightActions.Describe(act, value) + (force ? " (FORCE)" : "");
             if (why != null)
@@ -51,14 +56,24 @@ namespace MissionPlanner.OpsGCS
             var cls = ctx.Class;
             var lat = row.Snapshot.Lat;
             var lon = row.Snapshot.Lon;
+            var mav = row.Mav;
+            if (act == FlightActions.Goto)
+            {
+                lat = tLat;
+                lon = tLon;
+            }
 
             Task.Run(() =>
             {
                 string fail = null;
                 try
                 {
-                    var ok = SendAction(port, sysid, compid, cls, act, value, force, lat, lon);
-                    if (!ok)
+                    var ok = act == FlightActions.OrbitRadius || act == FlightActions.RtlAlt
+                        ? SendSetting(port, mav, cls, act, value, out fail)
+                        : act == FlightActions.GimbalLock || act == FlightActions.GimbalFollow
+                            ? SendGimbal(port, mav, act == FlightActions.GimbalLock)
+                            : SendAction(port, sysid, compid, cls, act, value, force, lat, lon);
+                    if (!ok && fail == null)
                         fail = "rejected by the vehicle (see MESSAGES / the vehicle's STATUSTEXT for why)";
                 }
                 catch (Exception ex)
@@ -184,6 +199,11 @@ namespace MissionPlanner.OpsGCS
 
                     return true;
 
+                case FlightActions.Goto:
+                    // GUIDED to the clicked point (Mission Planner's "Fly to here"); rovers drive there at ground level
+                    port.setGuidedModeWP(sysid, compid, new Locationwp { id = (ushort)MAVLink.MAV_CMD.WAYPOINT, lat = lat, lng = lon, alt = cls == VehicleClass.Rover ? 0 : (float)value }, true);
+                    return true;
+
                 case FlightActions.Reboot:
                     return port.doCommand(sysid, compid, MAVLink.MAV_CMD.PREFLIGHT_REBOOT_SHUTDOWN, 1, 0, 0, 0, 0, 0, 0);
 
@@ -192,6 +212,44 @@ namespace MissionPlanner.OpsGCS
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Orbit radius and return altitude are parameters: the first of FlightActions.SettingParams the vehicle has,
+        /// converted to that parameter's unit (Mission Planner's metadata). Plane WP_LOITER_RAD keeps its sign
+        /// (negative = anticlockwise).
+        /// </summary>
+        private static bool SendSetting(MAVLinkInterface port, MAVState mav, VehicleClass cls, string act, double metres, out string fail)
+        {
+            fail = null;
+            var names = FlightActions.SettingParams(act, cls);
+            var name = names.FirstOrDefault(n => mav.param.ContainsKey(n));
+            if (name == null)
+            {
+                fail = names.Length == 0 ? "not available on this vehicle" : "vehicle has no " + string.Join(" or ", names) + " (parameters not loaded yet?)";
+                return false;
+            }
+
+            var units = ParameterMetaDataRepository.GetParameterMetaData(name, ParameterMetaDataConstants.Units, mav.cs.firmware.ToString());
+            var v = FlightActions.ToParamUnits(metres, units, name);
+            if (name == "WP_LOITER_RAD" && mav.param[name].Value < 0)
+                v = -v;
+            log.Info("OpsGCS setting " + name + " = " + v + " (" + units + ")");
+            return port.setParam((byte)mav.sysid, mav.compid, name, v);
+        }
+
+        /// <summary>
+        /// Gimbal yaw LOCK (holds its earth-frame heading while the vehicle turns) or FOLLOW (turns with the
+        /// vehicle), keeping the present pitch and pointing: DO_GIMBAL_MANAGER_PITCHYAW with the YAW_LOCK flag.
+        /// </summary>
+        private static bool SendGimbal(MAVLinkInterface port, MAVState mav, bool yawLock)
+        {
+            var pitch = mav.cs.campointa;
+            var yawBody = mav.cs.campointc;
+            var yaw = yawLock ? (float)(((mav.cs.yaw + yawBody) % 360 + 540) % 360 - 180) : yawBody;
+            const float YawLockFlag = 16; // GIMBAL_MANAGER_FLAGS_YAW_LOCK
+            return port.doCommand((byte)mav.sysid, mav.compid, MAVLink.MAV_CMD.DO_GIMBAL_MANAGER_PITCHYAW,
+                pitch, yaw, float.NaN, float.NaN, yawLock ? YawLockFlag : 0, 0, 0);
         }
 
         private void PostActionResult(string key, string act, bool ok, string why)

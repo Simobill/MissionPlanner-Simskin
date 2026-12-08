@@ -119,6 +119,31 @@ namespace MissionPlannerTests.OpsGCS
         }
 
         [TestMethod]
+        public void InFlightSettingsAndGoto()
+        {
+            Assert.IsNull(Check(FlightActions.OrbitRadius, 150, Ctx(VehicleClass.Plane, armed: true, mode: "AUTO")));
+            Assert.IsNotNull(Check(FlightActions.OrbitRadius, 5, Ctx(VehicleClass.Plane)));
+            Assert.IsNotNull(Check(FlightActions.RtlAlt, 100, Ctx(VehicleClass.Rover)));
+            Assert.IsNull(Check(FlightActions.RtlAlt, 100, Ctx(VehicleClass.Copter, armed: true, inAir: true, mode: "AUTO")));
+            Assert.IsNull(Check(FlightActions.GimbalLock, 0, Ctx(VehicleClass.Plane)));
+            Assert.IsNotNull(Check(FlightActions.Goto, 100, Ctx(VehicleClass.Copter, armed: true)));            // on the ground
+            Assert.IsNull(Check(FlightActions.Goto, 100, Ctx(VehicleClass.Copter, armed: true, inAir: true)));
+            Assert.IsNull(Check(FlightActions.Goto, 0, Ctx(VehicleClass.Rover, armed: true)));
+            Assert.IsNull(FlightActions.CheckGoto(38.0, 23.7, 38.01, 23.71));
+            Assert.IsNotNull(FlightActions.CheckGoto(39.0, 23.7, 38.0, 23.7));                                  // 111 km
+            CollectionAssertFirst("RTL_ALTITUDE", FlightActions.SettingParams(FlightActions.RtlAlt, VehicleClass.Plane));
+            Assert.AreEqual(15000, FlightActions.ToParamUnits(150, "cm", "RTL_ALT"), 1e-9);
+            Assert.AreEqual(150, FlightActions.ToParamUnits(150, "m", "WP_LOITER_RAD"), 1e-9);
+            Assert.AreEqual(15000, FlightActions.ToParamUnits(150, "", "ALT_HOLD_RTL"), 1e-9);
+        }
+
+        private static void CollectionAssertFirst(string expected, string[] list)
+        {
+            Assert.IsTrue(list.Length > 0);
+            Assert.AreEqual(expected, list[0]);
+        }
+
+        [TestMethod]
         public void AirborneGuessAndSpeedType()
         {
             Assert.IsFalse(FlightActions.LooksAirborne(false, 50, 20, VehicleClass.Plane));

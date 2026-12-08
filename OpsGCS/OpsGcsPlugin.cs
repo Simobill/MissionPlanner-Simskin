@@ -450,6 +450,13 @@ namespace MissionPlanner.OpsGCS
             if (main.MenuArduPilot != null)
                 main.MenuArduPilot.Visible = engineer;
 
+            // Mission Planner's own PLAN item opened its native planner; ours opens the web PLAN
+            main.MenuFlightPlanner.Visible = false;
+            EnsureWebPlanItem(main);
+            // connection is ours (top bar of the web screens, LINKS); the native combos crowded CONFIG's bar
+            if (MainV2._connectionControl != null)
+                MainV2._connectionControl.Visible = false;
+
             EnsureOpsTab(false);
             if (_shell != null)
                 _shell.Attach();
@@ -457,6 +464,39 @@ namespace MissionPlanner.OpsGCS
         }
 
         private string _skinnedScreen;
+        private ToolStripMenuItem _webPlanItem;
+
+        /// <summary>
+        /// A PLAN item in Mission Planner's own top bar (shown on CONFIG and HELP) that opens the web PLAN screen,
+        /// in place of the native planner item. FLY likewise brings the web FLY screen forward.
+        /// </summary>
+        private void EnsureWebPlanItem(MainV2 main)
+        {
+            if (_webPlanItem == null)
+            {
+                _webPlanItem = new ToolStripMenuItem("PLAN") { Name = "OpsWebPlan", Font = main.MenuFlightData.Font, ForeColor = main.MenuFlightData.ForeColor };
+                _webPlanItem.Click += (s, e) => ShowWebScreen("PLAN");
+                main.MenuFlightData.Click += (s, e) => PostWebScreen("FLY");
+            }
+
+            var menu = main.MainMenu;
+            if (!menu.Items.Contains(_webPlanItem))
+                menu.Items.Insert(menu.Items.IndexOf(main.MenuFlightData) + 1, _webPlanItem);
+            _webPlanItem.Visible = true;
+        }
+
+        private void ShowWebScreen(string screen)
+        {
+            if (OpsSkin.CurrentScreen() != "FlightData")
+                MainV2.View.ShowScreen("FlightData");
+            PostWebScreen(screen);
+        }
+
+        private void PostWebScreen(string screen)
+        {
+            if (_web != null && _web.Ready)
+                _web.Post(new Newtonsoft.Json.Linq.JObject { ["type"] = "goScreen", ["screen"] = screen });
+        }
         private Action SetupWebDeferred;
 
         /// <summary>Menu bar, fonts, tabs, buttons, QuickViews and HUD; safe to repeat.</summary>
@@ -838,7 +878,9 @@ namespace MissionPlanner.OpsGCS
                     var screen = OpsSkin.CurrentScreen();
                     if (screen != _skinnedScreen)
                     {
-                        ApplySkin();
+                        // the screen itself was skinned as it was themed (OnScreenTheme); only the menu here
+                        _skinnedScreen = screen;
+                        OpsSkin.StyleMenu(MainV2.instance, string.IsNullOrWhiteSpace(_cfg.Unit) ? _cfg.ProductName : _cfg.ProductName + " · " + _cfg.Unit);
                         MainV2.instance.MainMenu.Invalidate();
                     }
 

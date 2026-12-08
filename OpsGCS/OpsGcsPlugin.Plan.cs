@@ -37,7 +37,7 @@ namespace MissionPlanner.OpsGCS
                     if (_role == OpsRole.Engineer)
                     {
                         SetNativeTopBar(true);
-                        MainV2.instance.MenuFlightPlanner.PerformClick();
+                        MainV2.View.ShowScreen("FlightPlanner");   // the native item is hidden
                     }
 
                     return true;

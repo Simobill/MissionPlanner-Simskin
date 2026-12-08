@@ -50,6 +50,9 @@ namespace MissionPlanner.OpsGCS
             };
             _web.Start();
             MissionPlanner.Controls.MainSwitcher.Tracking += OnScreenSwitching;
+            // Mission Planner themes a screen just before adding it: skin it in the same step, so CONFIG and the
+            // others do not paint once in the stock theme and again in ours (the flash on every switch)
+            MissionPlanner.Controls.MainSwitcher.ApplyTheme += OnScreenTheme;
         }
 
         /// <summary>
@@ -97,6 +100,19 @@ namespace MissionPlanner.OpsGCS
         /// MainSwitcher raises Tracking for the next screen before it adds and paints it: set the top bar and web
         /// view for that screen then, instead of on the next state tick (up to 250 ms of the wrong UI).
         /// </summary>
+        private void OnScreenTheme(System.Windows.Forms.Control ctl)
+        {
+            try
+            {
+                if (ctl != null && !(ctl is FlightData))
+                    OpsSkin.ApplyTree(ctl);
+            }
+            catch (Exception ex)
+            {
+                log.Debug("OpsGCS screen theme", ex);
+            }
+        }
+
         private void OnScreenSwitching(string page, string title)
         {
             try
@@ -280,6 +296,7 @@ namespace MissionPlanner.OpsGCS
                 ["windFrom"] = Math.Round(s.WindFromDeg),
                 ["windMs"] = Math.Round(s.WindMs, 1),
                 ["terrain"] = TerrainParams(r),
+                ["settings"] = FlightSettings(r),
                 ["health"] = health,
                 ["worst"] = (int)HealthEvaluator.Worst(r.Health ?? new List<HealthItem>())
             };
@@ -504,7 +521,7 @@ namespace MissionPlanner.OpsGCS
                     if ((string)m["screen"] == "PLAN")
                     {
                         SetNativeTopBar(true);
-                        MainV2.instance.MenuFlightPlanner.PerformClick();
+                        MainV2.View.ShowScreen("FlightPlanner");   // the native item is hidden
                     }
 
                     break;
@@ -569,6 +586,36 @@ namespace MissionPlanner.OpsGCS
 
             // the page confirmed with a hold; the command goes only to the vehicle it named
             SendMode(row.Port, row.Mav, row.Name, mode);
+        }
+
+        /// <summary>Present orbit radius and return altitude in metres (ACTIONS shows them), null until parameters load.</summary>
+        private static JObject FlightSettings(FleetRow r)
+        {
+            try
+            {
+                var p = r.Mav.param;
+                if (p == null || p.Count == 0)
+                    return null;
+                var cls = FlightActions.Classify(r.Mav.cs.firmware.ToString());
+                var fw = r.Mav.cs.firmware.ToString();
+                var o = new JObject();
+                foreach (var act in new[] { FlightActions.OrbitRadius, FlightActions.RtlAlt })
+                {
+                    var name = FlightActions.SettingParams(act, cls).FirstOrDefault(n => p.ContainsKey(n));
+                    if (name == null)
+                        continue;
+                    var units = ParameterMetaDataRepository.GetParameterMetaData(name, ParameterMetaDataConstants.Units, fw);
+                    var per = FlightActions.ToParamUnits(1, units, name);   // parameter units per metre
+                    o[act] = Math.Round(Math.Abs(p[name].Value) / (per == 0 ? 1 : per), 1);
+                    o[act + "Param"] = name;
+                }
+
+                return o.Count > 0 ? o : null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         /// <summary>Terrain-following parameters the PLAN checks look at (null until the parameters load).</summary>

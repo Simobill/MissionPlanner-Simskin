@@ -18,7 +18,7 @@
       '<button id="a-' + id + '" data-act="' + id + '">' + btn + '</button></div>';
   }
   // inputs show the chosen display unit; the value is kept in SI (opsgcs.act.<id>.si)
-  var KIND = { takeoff: 'a', speed: 's', alt: 'a' }, DEF = { takeoff: 30, speed: 15, alt: 100 };
+  var KIND = { takeoff: 'a', speed: 's', alt: 'a', orbitRadius: 'a', rtlAlt: 'a' }, DEF = { takeoff: 30, speed: 15, alt: 100, orbitRadius: 80, rtlAlt: 100 };
   function siOf(id) { var v = parseFloat(Ops.store('opsgcs.act.' + id + '.si')); return isFinite(v) ? v : DEF[id]; }
   function shown(id) { var v = siOf(id); return KIND[id] === 'a' ? Math.round(U.aN(v)) : Math.round(U.sN(v) * 10) / 10; }
   function unitOf(id) { return KIND[id] === 'a' ? U.aL() : U.sL(); }
@@ -32,13 +32,19 @@
     row('takeoff', 'TAKEOFF', num('takeoff'), 'GO') +
     row('speed', 'SPEED', num('speed'), 'SET') +
     row('alt', 'ALT', num('alt'), 'SET') +
+    '<div class="actsub">IN FLIGHT · any mode, mission included</div>' +
+    row('orbitRadius', 'ORBIT R', num('orbitRadius'), 'SET') +
+    row('rtlAlt', 'RTL ALT', num('rtlAlt'), 'SET') +
+    '<div class="actrow" id="r-gimbal"><span class="k">GIMBAL</span><span class="in two">' +
+    '<button id="a-gimbalLock" data-act="gimbalLock" title="Hold the camera on its earth heading while the vehicle turns">LOCK</button>' +
+    '<button id="a-gimbalFollow" data-act="gimbalFollow" title="Camera turns with the vehicle">FOLLOW</button></span><span></span></div>' +
     '<div class="engacts" id="engacts" hidden><span class="lbl">ENGINEER</span>' +
     '<button id="a-forceArm" data-act="arm" data-force="1" class="danger">FORCE ARM</button>' +
     '<button id="a-forceDisarm" data-act="disarm" data-force="1" class="danger">FORCE DISARM</button>' +
     '<button id="a-reboot" data-act="reboot">REBOOT</button>' +
     '<button id="a-calBaro" data-act="calBaro">CAL BARO</button></div>';
 
-  ['takeoff', 'speed', 'alt'].forEach(function (k) {
+  ['takeoff', 'speed', 'alt', 'orbitRadius', 'rtlAlt'].forEach(function (k) {
     $('i-' + k).addEventListener('change', function () { var v = valueOf(k); if (isFinite(v)) Ops.store('opsgcs.act.' + k + '.si', String(v)); });
     $('i-' + k).addEventListener('keydown', function (e) { if (e.key === 'Enter') $('a-' + k).click(); });
   });
@@ -81,6 +87,9 @@
         if (!c.armed) return 'arm first';
         return range(val, LIM.alt, 'altitude', 'm');
       case 'reboot': case 'calBaro': return c.armed ? 'disarm first' : null;
+      case 'orbitRadius': return range(val, [10, 5000], 'orbit radius', 'm');
+      case 'rtlAlt': return c.cls === 'Rover' ? 'no return altitude on a rover or boat' : range(val, [10, 3000], 'return altitude', 'm');
+      case 'gimbalLock': case 'gimbalFollow': return null;
     }
     return 'unknown action';
   }
@@ -125,9 +134,17 @@
 
     $('r-takeoff').hidden = !!(c && c.cls !== 'Copter');
     $('r-alt').hidden = !!(c && c.cls === 'Rover');
+    $('r-rtlAlt').hidden = !!(c && c.cls === 'Rover');
 
     setBtn($('a-missionStart'), 'missionStart', false, c);
-    ['setWp', 'takeoff', 'speed', 'alt'].forEach(function (k) { setBtn($('a-' + k), k, false, c); });
+    ['setWp', 'takeoff', 'speed', 'alt', 'orbitRadius', 'rtlAlt', 'gimbalLock', 'gimbalFollow'].forEach(function (k) { setBtn($('a-' + k), k, false, c); });
+    // present values from the vehicle's parameters, beside the inputs
+    var set = c && c.v.settings || {};
+    [['orbitRadius', 'orbitRadius'], ['rtlAlt', 'rtlAlt']].forEach(function (x) {
+      var now = set[x[1]], u = $('au-' + x[0]);
+      u.textContent = unitOf(x[0]) + (now != null ? ' · now ' + U.aR(now) : '');
+      u.title = now != null ? set[x[1] + 'Param'] + ' on the vehicle' : 'parameters not loaded yet';
+    });
 
     var eng = !!(c && c.eng) || !!(s && s.role === 'ENGINEER');
     $('engacts').hidden = !eng;
@@ -169,6 +186,10 @@
       case 'alt': return 'Change altitude to ' + U.a(val);
       case 'reboot': return 'Reboot autopilot';
       case 'calBaro': return 'Calibrate barometer';
+      case 'orbitRadius': return 'Orbit radius ' + U.a(val);
+      case 'rtlAlt': return 'Return altitude ' + U.a(val);
+      case 'gimbalLock': return 'Gimbal: lock heading';
+      case 'gimbalFollow': return 'Gimbal: follow vehicle';
     }
     return act;
   }
@@ -186,6 +207,12 @@
     if (act === 'arm' && force) facts.push(['WARNING', 'Skips pre-arm checks', 'warning']);
     if (act === 'reboot') facts.push(['Effect', 'link drops for ~10 s; parameters reload']);
     if (act === 'calBaro') facts.push(['Effect', 'sets current pressure as ground level']);
+    var set = v.settings || {};
+    if (act === 'orbitRadius') facts.push(['Now', set.orbitRadius != null ? U.a(set.orbitRadius) + ' (' + set.orbitRadiusParam + ')' : 'not known yet'],
+      ['Applies to', c.cls === 'Plane' ? 'LOITER, RTL loiter and mission loiters without their own radius' : c.cls === 'Copter' ? 'CIRCLE (ORBIT) mode' : 'LOITER']);
+    if (act === 'rtlAlt') facts.push(['Now', set.rtlAlt != null ? U.a(set.rtlAlt) + ' (' + set.rtlAltParam + ')' : 'not known yet'],
+      ['Applies to', 'the next RETURN, and one already under way']);
+    if (act === 'gimbalLock' || act === 'gimbalFollow') facts.push(['Keeps', 'the present pitch and pointing']);
     Ops.confirmHold({
       kicker: force || act === 'reboot' || act === 'calBaro' ? 'CONFIRM · ENGINEER' : 'CONFIRM ACTION',
       title: label(act, val, force), veh: v.name, facts: facts,
@@ -194,7 +221,7 @@
       onConfirm: function () {
         pending[act + (force ? '!' : '')] = Date.now();
         var m = { type: 'action', key: key, act: act, force: force };
-        if (act === 'setWp' || act === 'takeoff' || act === 'speed' || act === 'alt') m.value = val;
+        if (KIND[act] || act === 'setWp') m.value = val;
         Ops.send(m);
         render();
       }
@@ -207,7 +234,7 @@
     render();
   });
   U.onChange(function () {
-    ['takeoff', 'speed', 'alt'].forEach(function (k) { $('i-' + k).value = shown(k); $('au-' + k).textContent = unitOf(k); });
+    ['takeoff', 'speed', 'alt', 'orbitRadius', 'rtlAlt'].forEach(function (k) { $('i-' + k).value = shown(k); $('au-' + k).textContent = unitOf(k); });
     render();
   });
   Ops.onState(render);

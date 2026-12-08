@@ -673,7 +673,8 @@
     var sig = JSON.stringify(cmds) + (v ? v.key : '');
     if (sig === cmdSig) return;
     cmdSig = sig;
-    var list = cmds.concat([{ label: 'Change mode…', mode: '__menu' }]);
+    // the main modes are on the map's mode bar; here only the full list
+    var list = [{ label: 'Change mode…', mode: '__menu' }];
     $('cmds').innerHTML = list.map(function (c, i) {
       return '<button data-i="' + i + '"' + (c.caution ? ' class="caution"' : '') + (v && v.connected ? '' : ' disabled') + '>' + esc(c.label) + '</button>';
     }).join('');
@@ -705,6 +706,7 @@
     if (!items.length) { mbSig = ''; return; }
     var cur = String(v.mode || '').toUpperCase();
     var sig = v.key + '|' + items.map(function (m) { return m[1]; }).join(',') + '|' + cur;
+    fitLegend();
     if (sig === mbSig) return;
     if (mbHold) return;                  // do not rebuild under a finger
     mbSig = sig;
@@ -713,8 +715,56 @@
       return '<button data-mode="' + esc(avail[m[1]]) + '" data-label="' + m[0] + '" class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' +
         ' title="' + (on ? 'Current mode' : 'Press and hold 1.5 s: ' + m[0] + ' (' + m[1] + ') on ' + esc(v.name)) + '">' +
         m[0] + '<small>' + m[1] + '</small><i></i></button>';
-    }).join('');
+    }).join('') + (avail.GUIDED ? '<button class="goto' + (GO.on ? ' on' : '') + (cur === 'GUIDED' ? ' cur' : '') + '" id="mb-goto" title="Click, then click the map: ' + esc(v.name) + ' flies there in GUIDED (confirm with a 1.5 s hold)">GO TO<small>GUIDED · click map</small></button>' : '');
+    fitLegend();
   }
+  // the legend wraps instead of running under the mode bar
+  function fitLegend() {
+    var bar = $('modebar'), lg = $('legend'), mw = $('map').clientWidth;
+    lg.style.maxWidth = bar.hidden || $('app').classList.contains('plan') ? '' : Math.max(160, mw - 62 - bar.offsetWidth - 36) + 'px';
+  }
+  addEventListener('resize', fitLegend);
+
+  // ---------------------------------------------------------------- GO TO (GUIDED): click the button, then the map
+  var GO = { on: false };
+  function gotoArm(on) {
+    GO.on = on;
+    $('map').classList.toggle('gotopick', on);
+    var b = $('mb-goto');
+    if (b) b.classList.toggle('on', on);
+    if (on) {
+      if (XY.on) setXY(false);
+      var v = active(S.st);
+      toast('Click the map: ' + (v ? v.name : 'the vehicle') + ' goes there in GUIDED · Esc cancels', 4000);
+    }
+  }
+  $('modebar').addEventListener('click', function (e) {
+    if (e.target.closest('#mb-goto')) gotoArm(!GO.on);
+  });
+  addEventListener('keydown', function (e) { if (e.key === 'Escape' && GO.on) gotoArm(false); });
+  map.on('click', function (e) {
+    if (!GO.on || S.screen !== 'FLY') return;
+    gotoArm(false);
+    var v = active(S.st);
+    if (!v || !v.connected) return;
+    var cls = v.vclass, alt = cls === 'Rover' ? 0 : Math.max(cls === 'Plane' ? 30 : 5, Math.round(v.alt));
+    var d = map.distance([v.lat, v.lon], e.latlng);
+    var brg = (Math.atan2((e.latlng.lng - v.lon) * Math.cos(v.lat * Math.PI / 180), e.latlng.lat - v.lat) * 180 / Math.PI + 360) % 360;
+    var mk = L.circleMarker(e.latlng, { radius: 9, color: '#8FD3FF', weight: 2, fillOpacity: .15, interactive: false }).addTo(map);
+    var facts = [['Target', e.latlng.lat.toFixed(6) + ', ' + e.latlng.lng.toFixed(6)], ['Distance', fmtDist(d) + ' · bearing ' + Math.round(brg) + '°'],
+      ['Mode', (v.mode || '?').toUpperCase() + '  →  GUIDED']];
+    if (cls !== 'Rover') facts.push(['Altitude', U.a(alt) + ' rel (present height; change with ALT)']);
+    if (cls === 'Plane') facts.push(['On arrival', 'circles the point at the orbit radius']);
+    confirmHold({
+      title: 'Go to this point', veh: v.name, facts: facts, hold: 'Hold to send GO TO',
+      vdet: esc(v.firmware) + ' · sysid ' + esc(v.sysid) + '<br><span class="muted">Only this vehicle receives the command.</span>',
+      onConfirm: function () {
+        send({ type: 'action', key: v.key, act: 'goto', lat: e.latlng.lat, lon: e.latlng.lng, value: alt });
+        setTimeout(function () { map.removeLayer(mk); }, 8000);
+      },
+      onCancel: function () { map.removeLayer(mk); }
+    });
+  });
   function mbStop(cancelled) {
     if (!mbHold) return;
     clearInterval(mbHold.t);
@@ -774,6 +824,7 @@
   function confirmHold(o) {
     hold.label = o.hold || 'Hold to send';
     hold.onConfirm = o.onConfirm;
+    hold.onCancel = o.onCancel || null;
     $('dlg-kicker').textContent = o.kicker || 'CONFIRM COMMAND';
     $('dlg-title').textContent = o.title;
     $('dlg-veh').textContent = o.veh || '';
@@ -801,7 +852,11 @@
       onConfirm: function () { send({ type: 'setMode', key: key, mode: mode }); }
     });
   }
-  function closeDialog() { stopHold(); $('modal').hidden = true; }
+  function closeDialog() {
+    stopHold(); $('modal').hidden = true;
+    var f = hold.onCancel; hold.onCancel = null; hold.onConfirm = null;
+    if (f) f();
+  }
   function startHold() {
     if (hold.timer) return;
     hold.start = performance.now();
@@ -809,7 +864,7 @@
       var p = Math.min(1, (performance.now() - hold.start) / 1500);
       $('dlg-fill').style.width = (p * 100) + '%';
       $('dlg-holdtxt').textContent = hold.label + '  ' + (p * 1.5).toFixed(1) + ' s';
-      if (p >= 1) { stopHold(); $('modal').hidden = true; var f = hold.onConfirm; hold.onConfirm = null; if (f) f(); }
+      if (p >= 1) { stopHold(); $('modal').hidden = true; var f = hold.onConfirm; hold.onConfirm = null; hold.onCancel = null; if (f) f(); }
     }, 30);
   }
   function stopHold() {
@@ -1022,6 +1077,9 @@
     if (S.st) onState(S.st);
   });
 
+  // Mission Planner's own top bar (CONFIG, HELP) asks for a web screen
+  Ops.on('goScreen', function (m) { if (m.screen === 'FLY' || m.screen === 'PLAN') setScreen(m.screen); });
+
   Ops.on('linkResult', function (m) { toast(m.text, m.ok ? 3000 : 7000); });
 
   // ---------------------------------------------------------------- coordinate cursor
@@ -1072,6 +1130,7 @@
   $('xy').onclick = function () {
     // XY and +WP both take map clicks: one at a time
     if (!XY.on && Ops.planSetAddMode && Ops.planAddMode && Ops.planAddMode()) Ops.planSetAddMode(false);
+    if (!XY.on && GO.on) gotoArm(false);
     setXY(!XY.on);
     if (Ops.zones) Ops.zones.render();
   };

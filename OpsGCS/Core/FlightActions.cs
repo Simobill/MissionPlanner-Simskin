@@ -41,14 +41,25 @@ namespace MissionPlanner.OpsGCS.Core
         public const string Alt = "alt";
         public const string Reboot = "reboot";
         public const string CalBaro = "calBaro";
+        public const string OrbitRadius = "orbitRadius";
+        public const string RtlAlt = "rtlAlt";
+        public const string GimbalLock = "gimbalLock";
+        public const string GimbalFollow = "gimbalFollow";
+        public const string Goto = "goto";
 
-        public static readonly string[] All = { Arm, Disarm, Takeoff, MissionStart, SetWp, Speed, Alt, Reboot, CalBaro };
+        public static readonly string[] All =
+        {
+            Arm, Disarm, Takeoff, MissionStart, SetWp, Speed, Alt, Reboot, CalBaro, OrbitRadius, RtlAlt, GimbalLock, GimbalFollow, Goto
+        };
 
         private static readonly HashSet<string> EngineerOnly = new HashSet<string> { Reboot, CalBaro };
 
         public const double TakeoffMinM = 2, TakeoffMaxM = 300;
         public const double SpeedMinMs = 1, SpeedMaxMs = 60;
         public const double AltMinM = 5, AltMaxM = 3000;
+        public const double OrbitMinM = 10, OrbitMaxM = 5000;
+        public const double RtlMinM = 10, RtlMaxM = 3000;
+        public const double GotoMaxKm = 50;
 
         /// <summary>Vehicle class from Mission Planner's firmware name (ArduPlane, ArduCopter2, ArduRover, ...).</summary>
         public static VehicleClass Classify(string firmware)
@@ -147,6 +158,29 @@ namespace MissionPlanner.OpsGCS.Core
                     if (c.Armed)
                         return "disarm first";
                     return null;
+
+                // in-flight settings: change what the current mode (mission included) uses from now on
+                case OrbitRadius:
+                    return Range(ref value, OrbitMinM, OrbitMaxM, "orbit radius", "m");
+
+                case RtlAlt:
+                    if (c.Class == VehicleClass.Rover)
+                        return "no return altitude on a rover or boat";
+                    return Range(ref value, RtlMinM, RtlMaxM, "return altitude", "m");
+
+                case GimbalLock:
+                case GimbalFollow:
+                    return null;
+
+                case Goto:
+                    // position checks in CheckGoto
+                    if (!c.Armed)
+                        return "arm first";
+                    if (c.Class != VehicleClass.Rover && !c.InAir)
+                        return c.Class == VehicleClass.Copter ? "take off first" : "airborne vehicles only";
+                    if (c.Class == VehicleClass.Rover)
+                        return null;
+                    return Range(ref value, AltMinM, AltMaxM, "altitude", "m");
             }
 
             return "unknown action";
@@ -184,6 +218,69 @@ namespace MissionPlanner.OpsGCS.Core
             return (terrainFollow & 1) != 0 || (terrainFollow & 16) != 0;
         }
 
+        /// <summary>The go-to point: a real position within <see cref="GotoMaxKm"/> of the vehicle. Null when fine.</summary>
+        public static string CheckGoto(double lat, double lon, double vehLat, double vehLon)
+        {
+            if (double.IsNaN(lat) || double.IsNaN(lon) || Math.Abs(lat) > 85 || Math.Abs(lon) > 180 || (lat == 0 && lon == 0))
+                return "no target position";
+            if (vehLat == 0 && vehLon == 0)
+                return "vehicle has no position";
+            var km = DistanceM(lat, lon, vehLat, vehLon) / 1000;
+            if (km > GotoMaxKm)
+                return "target is " + km.ToString("0", CultureInfo.InvariantCulture) + " km away (limit " + GotoMaxKm + " km)";
+            return null;
+        }
+
+        public static double DistanceM(double lat1, double lon1, double lat2, double lon2)
+        {
+            const double R = 6371008.8;
+            var p1 = lat1 * Math.PI / 180;
+            var p2 = lat2 * Math.PI / 180;
+            var dp = p2 - p1;
+            var dl = (lon2 - lon1) * Math.PI / 180;
+            var a = Math.Sin(dp / 2) * Math.Sin(dp / 2) + Math.Cos(p1) * Math.Cos(p2) * Math.Sin(dl / 2) * Math.Sin(dl / 2);
+            return 2 * R * Math.Asin(Math.Min(1, Math.Sqrt(a)));
+        }
+
+        /// <summary>
+        /// The parameter behind an in-flight setting, in the order to try (the first one the vehicle has wins).
+        /// Orbit: Plane WP_LOITER_RAD (loiter, RTL loiter, mission loiters without a radius), Copter CIRCLE_RADIUS,
+        /// Rover LOITER_RADIUS. Return altitude: Plane RTL_ALTITUDE (4.5+) or ALT_HOLD_RTL (cm), Copter RTL_ALT.
+        /// </summary>
+        public static string[] SettingParams(string act, VehicleClass c)
+        {
+            if (act == OrbitRadius)
+            {
+                switch (c)
+                {
+                    case VehicleClass.Plane: return new[] { "WP_LOITER_RAD" };
+                    case VehicleClass.Copter: return new[] { "CIRCLE_RADIUS" };
+                    case VehicleClass.Rover: return new[] { "LOITER_RADIUS" };
+                }
+            }
+
+            if (act == RtlAlt)
+            {
+                switch (c)
+                {
+                    case VehicleClass.Plane: return new[] { "RTL_ALTITUDE", "ALT_HOLD_RTL" };
+                    case VehicleClass.Copter: return new[] { "RTL_ALT" };
+                }
+            }
+
+            return new string[0];
+        }
+
+        /// <summary>Metres to the parameter's own unit ("cm", "m", or empty meaning metres). Plane WP_LOITER_RAD keeps the sign (direction).</summary>
+        public static double ToParamUnits(double metres, string units, string name)
+        {
+            var u = (units ?? "").Trim().ToLowerInvariant();
+            var v = u == "cm" || u == "centimeters" || u == "centimeter" ? metres * 100 : metres;
+            if (name == "ALT_HOLD_RTL" && u.Length == 0)
+                v = metres * 100;   // documented in cm when metadata is missing
+            return Math.Round(v);
+        }
+
         /// <summary>DO_CHANGE_SPEED speed type: airspeed for planes, ground speed otherwise.</summary>
         public static float SpeedType(VehicleClass c)
         {
@@ -204,6 +301,11 @@ namespace MissionPlanner.OpsGCS.Core
                 case Alt: return "ALT " + value.ToString("0", inv) + " m";
                 case Reboot: return "REBOOT AUTOPILOT";
                 case CalBaro: return "CALIBRATE BARO";
+                case OrbitRadius: return "ORBIT RADIUS " + value.ToString("0", inv) + " m";
+                case RtlAlt: return "RETURN ALT " + value.ToString("0", inv) + " m";
+                case GimbalLock: return "GIMBAL LOCK";
+                case GimbalFollow: return "GIMBAL FOLLOW";
+                case Goto: return "GO TO (GUIDED)";
             }
 
             return act;

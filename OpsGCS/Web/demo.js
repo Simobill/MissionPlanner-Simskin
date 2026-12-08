@@ -47,6 +47,7 @@ window.OpsDemo = (function () {
       if (!v.armed) { v.alt = o.alt || 0; v.gs = 0; v.as = 0; v.timeInAir = 0; }
       v.vclass = ({ ArduPlane: 'Plane', ArduCopter2: 'Copter', ArduRover: 'Rover' })[v.firmware] || 'Other';
       v.inAir = v.armed && v.vclass !== 'Rover' && (v.alt > 3 || v.gs > 3);
+      if (!v.settings) v.settings = v.vclass === 'Plane' ? { orbitRadius: 80, orbitRadiusParam: 'WP_LOITER_RAD', rtlAlt: 100, rtlAltParam: 'RTL_ALTITUDE' } : v.vclass === 'Copter' ? { orbitRadius: 10, orbitRadiusParam: 'CIRCLE_RADIUS', rtlAlt: 15, rtlAltParam: 'RTL_ALT' } : null;
       if (v.vclass === 'Plane') v.terrain = { TERRAIN_ENABLE: 1, TERRAIN_FOLLOW: (ovr[v.key] || {}).tf != null ? ovr[v.key].tf : 0, RTL_ALTITUDE: 150 };
     });
     var grid = [];
@@ -302,6 +303,8 @@ window.OpsDemo = (function () {
       if (m.act === 'arm') o.armed = true;
       if (m.act === 'disarm') { o.armed = false; o.alt = 0; }
       if (m.act === 'takeoff') { o.mode = 'Guided'; o.alt = m.value; }
+      if (m.act === 'goto') { o.mode = 'Guided'; }
+      if (m.act === 'orbitRadius' || m.act === 'rtlAlt') { o.settings = Object.assign({}, o.settings || { orbitRadius: 80, orbitRadiusParam: 'WP_LOITER_RAD', rtlAlt: 100, rtlAltParam: 'RTL_ALTITUDE' }); o.settings[m.act] = m.value; }
       if (m.act === 'alt') o.alt = m.value;
       if (m.act === 'setWp') o.wp = m.value;
       if (m.act === 'missionStart') { o.mode = 'Auto'; o.wp = 1; }
