@@ -169,6 +169,34 @@ before anything changes.
     (`ZoneKind.AsAirThreat`): PLAN route exposure, FLY "Exposed to …" alerts and the threat-reach layer use it
     (magenta dotted ring). Friend, neutral and unknown units are drawn only.
 
+## ROI (PLAN → ZONES → + ROI)
+
+- Points of interest are a shared zone kind (`roi`, shape `point`), kept in zones.json with the threats and units.
+- Every DO_SET_ROI added to a mission (XY **+ Target**, PLAN add) also lands in ZONES · ROI, unless one is within 10 m;
+  it joins the same undo step. Moving or deleting the mission item afterwards does not move or delete the ROI.
+- An ROI's editor: name, position, notes; **Make threat** (pick a threat type: the name and position stay, the type's
+  notional range and heights apply); **Add to mission as ROI**. ROIs within sensor range are listed under TARGET on FLY.
+
+## Camera footprint (FLY)
+
+- After CAMERA (point camera) or ORBIT with the camera on the centre is accepted, the selected vehicle's camera view
+  is drawn in lime: the terrain viewshed from the vehicle cut to a cone of the camera's field of view around the line
+  to the point (ground hidden by terrain inside the cone keeps the dark hatch). Recomputed when the vehicle moves 60 m.
+  CAMERA FREE clears it.
+- `opsgcs.json` → `Camera`: `FovDeg` (default **60**, a stand-in until the real camera specs are entered; the legend
+  says "(default)" until `SpecsEntered` is true), `MaxRangeM` (15 km), `RecomputeMoveM`.
+
+## Terrain warning (FLY)
+
+Every 2 s, for each armed aircraft, the present course, ground speed and climb rate are projected 30 s ahead over SRTM:
+- projected ground contact within 15 s → **WARNING** (blinking red banner + alert); later in the 30 s → CAUTION;
+- clearance under 30 m now or on the projection → CAUTION;
+- an aircraft that was airborne in the last minute and is now stopped at ground level, not in a landing mode and not
+  able to hover → **Possible ground impact** (must hold for two checks).
+Landing modes (LAND, QLAND, QRTL) get no projection warnings; rovers and boats none at all. `opsgcs.json` →
+`Terrain`: `Enabled`, `LookaheadSec`, `WarnSec`, `ClearanceM`, `GroundM`, `AirborneM`. SRTM is about 30 m: treat
+the figures as a guide.
+
 ## Build
 
 Building needs Windows. Push to any `opsgcs/**` branch: the **OpsGCS Windows Build** workflow builds `MissionPlanner.sln`,

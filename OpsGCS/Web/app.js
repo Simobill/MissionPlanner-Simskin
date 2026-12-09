@@ -61,7 +61,7 @@
   var lyrRoute = L.layerGroup().addTo(map);
   var lyrVeh = L.layerGroup().addTo(map);
   var lyrWx = L.layerGroup().addTo(map);
-  var vsOverlay = null;
+  var vsOverlay = null, camOverlay = null;
   map.on('dragstart', function () { if (S.follow) setFollow(false); });
 
   $('zin').onclick = function () { map.zoomIn(); };
@@ -620,6 +620,20 @@
     }
     if (!l.viewshed && vsOverlay) { map.removeLayer(vsOverlay); vsOverlay = null; S.vsVer = -1; }
 
+    // camera footprint: what the selected vehicle's camera sees while it is on a ground point (CAMERA / ORBIT)
+    if (s.camView && s.camView.ver !== S.camVer) {
+      S.camVer = s.camView.ver;
+      if (camOverlay) { map.removeLayer(camOverlay); camOverlay = null; }
+      var cv = s.camView;
+      if (cv.png) {
+        var cb = cv.bounds;
+        camOverlay = L.imageOverlay('data:image/png;base64,' + cv.png, [[cb.s, cb.w], [cb.n, cb.e]], { className: 'vs camvs', interactive: false }).addTo(map);
+        $('cam-leg').textContent = 'Camera view · ' + Math.round(cv.fov) + '° FOV' + (cv.specs ? '' : ' (default)');
+        $('legend').title = cv.specs ? '' : 'Camera footprint uses a stand-in ' + Math.round(cv.fov) + '° field of view until the real camera specs are entered (opsgcs.json Camera.FovDeg).';
+      }
+      $('legend').classList.toggle('cam', !!cv.png);
+    }
+
     if (!l.weather) { lyrWx.clearLayers(); $('wxcard').hidden = true; S.wxVer = -1; return; }
     $('wxcard').hidden = false;
     if (s.weather && s.weather.ver !== S.wxVer) {
@@ -851,6 +865,22 @@
   }
   document.addEventListener('mousedown', function (e) { if (!e.target.closest('#modemenu') && !e.target.closest('#cmds')) $('modemenu').hidden = true; });
 
+  // terrain: projected ground contact / low clearance / possible impact, per vehicle (host checks every 2 s)
+  var terrSig = '';
+  function renderTerrain(vs) {
+    var rows = (vs || []).filter(function (v) { return v.terrain; });
+    var sig = rows.map(function (v) { return v.key + v.terrain.lvl + v.terrain.text; }).join('|');
+    if (sig === terrSig) return;
+    terrSig = sig;
+    var el = $('terrhit');
+    el.hidden = !rows.length;
+    var worst = rows.some(function (v) { return v.terrain.lvl !== 'caution'; });
+    el.className = 'terrhit ' + (worst ? 'warning' : 'caution');
+    el.innerHTML = rows.map(function (v) {
+      return '<div><b>' + esc(v.name) + '</b> ' + esc(v.terrain.text) + '</div>';
+    }).join('');
+  }
+
   function renderAlerts(alerts) {
     alerts = alerts || [];
     var n = alerts.filter(function (a) { return a.level >= 2; }).length;
@@ -1043,6 +1073,7 @@
     renderCommands(s, v);
     renderModeBar(s, v);
     renderAlerts(s.alerts);
+    renderTerrain(s.vehicles);
     renderTimeline(v, s.mission);
   }
 
@@ -1154,6 +1185,7 @@
     var p = !!XY.pin;
     $('xhair').classList.toggle('pinned', p);
     $('coordbox').classList.toggle('pinned', p);
+    $('mapwrap').classList.toggle('xy-pinned', p);   // the cross stays on the pin: show the mouse pointer again
     $('cb-title').textContent = p ? 'PINNED POINT' : 'CURSOR';
     $('cb-unpin').hidden = !p;
     $('cb-acts').hidden = !p;
@@ -1183,6 +1215,8 @@
   function xyAdd(kind) {
     if (!XY.pin || !Ops.planAddPoint) return;
     toast(Ops.planAddPoint(XY.pin.lat, XY.pin.lng, kind), 4000);
+    // point used: unpin so the cross follows the pointer again for the next one
+    XY.pin = null; xyPinRender(); xyCross(null);
   }
   $('cb-wp').onclick = function () { xyAdd('wp'); };
   $('cb-tgt').onclick = function () { xyAdd('target'); };

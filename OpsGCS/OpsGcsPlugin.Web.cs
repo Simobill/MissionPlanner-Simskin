@@ -237,6 +237,7 @@ namespace MissionPlanner.OpsGCS
             {
                 var vj = VehicleJson(r);
                 ZoneJson(r, vj);
+                TerrainJson(r, vj);
                 vehicles.Add(vj);
             }
             st["vehicles"] = vehicles;
@@ -503,6 +504,12 @@ namespace MissionPlanner.OpsGCS
             {
                 st["viewshed"] = _vsJson;
                 _vsDirty = false;
+            }
+
+            if (_camDirty && _camJson != null)
+            {
+                st["camView"] = _camJson;
+                _camDirty = false;
             }
 
             _web.Post(st);

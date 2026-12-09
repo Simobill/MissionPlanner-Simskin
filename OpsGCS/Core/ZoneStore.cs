@@ -134,8 +134,11 @@ namespace MissionPlanner.OpsGCS.Core
                 }
             }
 
+            var posOk = Math.Abs(z.Lat) <= 90 && Math.Abs(z.Lon) <= 180;
             if (z.IsCircle)
-                return z.Radius > 0 && Math.Abs(z.Lat) <= 90 && Math.Abs(z.Lon) <= 180 ? z : null;
+                return z.Radius > 0 && posOk ? z : null;
+            if (z.IsPoint)
+                return posOk && (z.Lat != 0 || z.Lon != 0) ? z : null;   // ROI, fence return point
             return z.Points.Count >= 3 ? z : null;
         }
 

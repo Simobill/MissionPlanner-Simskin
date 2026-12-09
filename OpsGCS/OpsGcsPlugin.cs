@@ -844,6 +844,8 @@ namespace MissionPlanner.OpsGCS
                             (int)cs.messageHighSeverity <= (int)MAVLink.MAV_SEVERITY.CRITICAL);
                 }
                 ZonesObserve(rows);
+                TerrainObserve(rows);
+                CameraObserve(rows.FirstOrDefault(r => r.Active));
                 var activeRow = rows.FirstOrDefault(r => r.Active);
                 if (activeRow != null)
                 {

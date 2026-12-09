@@ -155,6 +155,8 @@ namespace MissionPlanner.OpsGCS.Core
         public OpsThresholds Thresholds { get; set; } = new OpsThresholds();
         public ViewshedConfig Viewshed { get; set; } = new ViewshedConfig();
         public WeatherConfig Weather { get; set; } = new WeatherConfig();
+        public TerrainWarnConfig Terrain { get; set; } = new TerrainWarnConfig();
+        public CameraConfig Camera { get; set; } = new CameraConfig();
 
         public static OpsConfig Load(string directory)
         {

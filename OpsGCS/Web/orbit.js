@@ -60,7 +60,7 @@
       title: 'Point camera at ' + (name || 'this point'), veh: v.name, hold: 'Hold to send CAMERA', vdet: vdet(v),
       facts: [['Point', ll.lat.toFixed(6) + ', ' + ll.lng.toFixed(6) + ' · on the ground'], ['Distance', Ops.fmtDist(dist(v, ll))],
         ['Holds', 'until CAMERA FREE, a new point, or a mission ROI']],
-      onConfirm: function () { Ops.send({ type: 'action', key: v.key, act: 'roi', lat: ll.lat, lon: ll.lng }); },
+      onConfirm: function () { Ops.send({ type: 'action', key: v.key, act: 'roi', lat: ll.lat, lon: ll.lng, name: name || null }); },
       onCancel: function () { marks.clearLayers(); }
     });
   }

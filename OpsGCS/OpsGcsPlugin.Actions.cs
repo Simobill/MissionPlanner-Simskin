@@ -47,6 +47,7 @@ namespace MissionPlanner.OpsGCS
             if (why == null && (act == FlightActions.Goto || act == FlightActions.Orbit || act == FlightActions.Roi))
                 why = FlightActions.CheckGoto(tLat, tLon, row.Snapshot.Lat, row.Snapshot.Lon);
             var camOnCentre = m.Value<bool?>("cam") != false;
+            var camName = (string)m["name"];
             var orbitAlt = m.Value<double?>("alt") ?? double.NaN;
             var name = row != null ? row.Name : key;
             var what = FlightActions.Describe(act, value) + (force ? " (FORCE)" : "");
@@ -102,6 +103,10 @@ namespace MissionPlanner.OpsGCS
                     fail = ex.Message;
                 }
 
+                if (fail == null && act == FlightActions.Roi)
+                    CameraPointSet(key, lat, lon, camName);
+                if (fail == null && act == FlightActions.RoiNone)
+                    CameraPointClear(key);
                 if (fail == null)
                     _alerts.Add(name, HealthLevel.Ok, what + " accepted");
                 else
@@ -339,6 +344,8 @@ namespace MissionPlanner.OpsGCS
             {
                 if (cam && !SendRoi(port, mav, cLat, cLon))
                     _alerts.Add(name, HealthLevel.Caution, "Camera on centre not accepted (no gimbal?)");
+                else if (cam)
+                    CameraPointSet(key, cLat, cLon, null);
 
                 string why;
                 if (cls == VehicleClass.Plane)

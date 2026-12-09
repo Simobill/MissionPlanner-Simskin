@@ -72,6 +72,7 @@
         <button id="z-add-nfz" class="pbtn" data-menu="nfz">+ No-fly</button>
         <button id="z-add-thr" class="pbtn" data-menu="threat">+ Threat</button>
         <button id="z-add-unit" class="pbtn" data-menu="unit">+ Unit</button>
+        <button id="z-add-roi" class="pbtn" data-menu="roi" title="Point of interest: a camera / orbit target, can be turned into a threat">+ ROI</button>
       </div>
       <div class="z-imp-row"><button id="z-import" class="pbtn sm" title="Polygons, circles and points from Google Earth or GIS. You can also drop a file on the map.">Import KML / KMZ…</button><button id="z-fenceopt" class="pbtn sm" title="Fence enable and ceiling for this mission">Fence settings</button></div>
       <div class="z-menu" id="z-menu" hidden></div>
@@ -121,6 +122,7 @@
     </div>
     <div class="maptoast" id="maptoast" hidden></div>
     <div class="zonehits" id="zonehits" hidden role="alert"></div>
+    <div class="terrhit" id="terrhit" hidden role="alert"></div>
 
     <div class="simpanel panel fly-only" id="simpanel" hidden>
       <div class="sim-hd"><b>SIMULATOR</b><span class="sim-badge" title="The first start downloads ArduPilot from firmware.ardupilot.org">ONLINE · first run</span><button class="fly-x" id="sim-x" aria-label="Close simulator panel">×</button></div>
@@ -210,6 +212,7 @@
       <span><i class="sw home"></i>Home</span>
       <span class="vs-only"><i class="sw vis"></i>Visible</span>
       <span class="vs-only"><i class="sw mask"></i>Masked by terrain</span>
+      <span class="cam-only"><i class="sw cam"></i><span id="cam-leg">Camera view</span></span>
       <span class="wx-only"><i class="sw rain"></i>Precipitation</span>
       <span class="z-leg"><i class="sw zin"></i>Fence keep-in</span>
       <span class="z-leg"><i class="sw zout"></i>Keep-out / no-fly</span>

@@ -255,6 +255,8 @@
     var at = P.sel >= 0 ? P.sel + 1 : P.items.length;
     P.items.splice(at, 0, it);
     P.sel = at; P.homeSel = false;
+    // a mission ROI also joins the shared zone picture (ZONES · ROI), in the same undo step
+    if (it.cmd === 201 && hasPos(it) && Ops.zones && Ops.zones.addRoi) Ops.zones.addRoi(it.lat, it.lon);
     changed();
     afterAdd(it);
   }

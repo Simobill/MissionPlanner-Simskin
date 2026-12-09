@@ -221,6 +221,12 @@ namespace MissionPlanner.OpsGCS.Services
         /// <summary>Visible = translucent blue, masked = dark hatch, unknown = faint grey, outside = clear.</summary>
         public static Bitmap Render(ViewshedResult r)
         {
+            return Render(r, Color.FromArgb(80, 0x5B, 0xA3, 0xD9));
+        }
+
+        /// <summary>As <see cref="Render(ViewshedResult)"/> with another colour for visible cells (the camera footprint).</summary>
+        public static Bitmap Render(ViewshedResult r, Color visibleColor)
+        {
             var n = r.Size;
             var bmp = new Bitmap(n, n, PixelFormat.Format32bppArgb);
             var data = bmp.LockBits(new Rectangle(0, 0, n, n), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
@@ -228,7 +234,7 @@ namespace MissionPlanner.OpsGCS.Services
             {
                 var stride = data.Stride / 4;
                 var px = new int[stride * n];
-                var visible = Color.FromArgb(80, 0x5B, 0xA3, 0xD9).ToArgb();
+                var visible = visibleColor.ToArgb();
                 var hatchDark = Color.FromArgb(130, 5, 8, 12).ToArgb();
                 var hatchLight = Color.FromArgb(55, 5, 8, 12).ToArgb();
                 var unknown = Color.FromArgb(45, 0x8A, 0x96, 0xA6).ToArgb();

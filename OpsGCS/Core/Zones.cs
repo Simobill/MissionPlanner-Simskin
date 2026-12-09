@@ -16,9 +16,15 @@ namespace MissionPlanner.OpsGCS.Core
         /// <summary>A placed ground unit (APP-6 symbol) with a ground weapon engagement zone and an optional air WEZ.</summary>
         public const string Unit = "unit";
 
+        /// <summary>
+        /// A point of interest (camera / DO_SET_ROI target), shape "point". Part of the shared picture; not a threat
+        /// until the operator turns it into one.
+        /// </summary>
+        public const string Roi = "roi";
+
         public static bool IsShared(string kind)
         {
-            return kind == NoFly || kind == Threat || kind == Unit;
+            return kind == NoFly || kind == Threat || kind == Unit || kind == Roi;
         }
 
         /// <summary>
@@ -91,6 +97,11 @@ namespace MissionPlanner.OpsGCS.Core
         public bool IsCircle
         {
             get { return Shape == "circle"; }
+        }
+
+        public bool IsPoint
+        {
+            get { return Shape == "point"; }
         }
     }
 
