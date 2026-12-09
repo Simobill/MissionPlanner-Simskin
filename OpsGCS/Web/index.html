@@ -16,6 +16,7 @@
     <button class="nav-tab active" data-nav="FLY">FLY</button>
     <button class="nav-tab" data-nav="PLAN">PLAN</button>
     <button class="nav-tab" data-nav="ANALYZE" disabled title="Not built yet">ANALYZE</button>
+    <button class="nav-tab" data-nav="PREFS" title="Units, voice, map, and (engineer) camera, terrain warning, link">PREFERENCES</button>
   </nav>
   <div class="spacer"></div>
   <div class="link">
@@ -26,9 +27,9 @@
     <button id="connect" class="btn-connect" title="Connects or disconnects the selected vehicle's link">CONNECT</button>
     <button id="links" class="btn-links" aria-expanded="false" aria-controls="linkpanel">LINKS <b id="links-n" class="mono">0</b></button>
   </div>
-  <nav class="engnav" id="engnav" hidden aria-label="Engineer screens">
-    <button data-eng="CONFIG" title="Mission Planner config and tuning: parameters">CONFIG</button>
-    <button data-eng="SIM" title="Simulator (SITL): start simulated vehicles on this map">SIM</button>
+  <nav class="engnav" id="engnav" aria-label="Engineer screens">
+    <button data-eng="CONFIG" title="Mission Planner config and tuning: parameters. Engineer PIN.">CONFIG</button>
+    <button data-eng="SIM" title="Simulator (SITL): start simulated vehicles on this map. Engineer PIN.">SIM</button>
   </nav>
   <button id="role" class="role" title="Ctrl+Shift+E">OPERATOR</button>
   <div class="clock mono" id="clock">--:--:--Z</div>
@@ -188,14 +189,6 @@
             <label class="full chkrow"><input type="checkbox" id="los-fres"> Keep 60 % of the Fresnel zone clear</label>
           </div>
         </div>
-        <div class="unitsbox">
-          <span class="lbl">UNITS</span>
-          <div class="unitgrid">
-            <label>ALTITUDE<select id="u-alt"><option value="m">m</option><option value="ft">ft</option></select></label>
-            <label>SPEED<select id="u-spd"><option value="m/s">m/s</option><option value="kt">kt</option><option value="km/h">km/h</option><option value="mph">mph</option></select></label>
-            <label>DISTANCE<select id="u-dist"><option value="km">km / m</option><option value="nm">NM / ft</option><option value="mi">mi / ft</option></select></label>
-          </div>
-        </div>
       </div>
     </div>
 
@@ -221,6 +214,73 @@
       <span class="a6-leg"><i class="sw a6h"></i>Hostile (APP-6)</span>
     </div>
   </main>
+
+  <!-- PREFERENCES: an overlay over FLY / PLAN; engineer sections show to the operator, locked -->
+  <section class="prefs" id="prefs" hidden aria-label="Preferences">
+    <div class="pf-in">
+      <div class="pf-hd"><h2>PREFERENCES</h2><span class="muted" id="pf-role"></span><span class="spacer"></span><button class="pbtn" id="pf-close">Close (Esc)</button></div>
+      <div class="pf-grid">
+        <div class="pf-card"><div class="pf-t">UNITS</div>
+          <div class="pf-rows">
+            <label>Altitude<select id="u-alt"><option value="m">m</option><option value="ft">ft</option></select></label>
+            <label>Speed<select id="u-spd"><option value="m/s">m/s</option><option value="kt">kt</option><option value="km/h">km/h</option><option value="mph">mph</option></select></label>
+            <label>Distance<select id="u-dist"><option value="km">km / m</option><option value="nm">NM / ft</option><option value="mi">mi / ft</option></select></label>
+            <label>Vehicle trails<select id="pf-trail"><option value="5">last 5 min</option><option value="15">last 15 min</option><option value="30">last 30 min</option><option value="60">last 60 min</option></select></label>
+          </div>
+        </div>
+        <div class="pf-card"><div class="pf-t">VOICE <span class="pf-tag">offline · Windows voices</span></div>
+          <div class="pf-rows">
+            <label class="chk"><input type="checkbox" id="vo-on"> Speak alerts</label>
+            <label>Voice<select id="vo-voice"></select></label>
+            <label>Speak<select id="vo-lvl"><option value="3">Warnings only</option><option value="2">Warnings and cautions</option></select></label>
+            <label class="chk"><input type="checkbox" id="vo-terr"> Repeat "terrain" every 8 s while a terrain warning lasts</label>
+            <label>Rate<input id="vo-rate" type="range" min="0.6" max="1.6" step="0.1"></label>
+            <label>Volume<input id="vo-vol" type="range" min="0.2" max="1" step="0.1"></label>
+            <div class="row"><button class="pbtn" id="vo-test">Test voice</button></div>
+            <div class="hint" id="vo-note"></div>
+          </div>
+        </div>
+        <div class="pf-card"><div class="pf-t">MAP TILES</div>
+          <div class="pf-rows">
+            <label>Tile source<select id="mp-mode"></select></label>
+            <div class="hint"><b>CacheOnly</b> = offline: only tiles already in the cache show. <b>ServerAndCache</b> = fetch and keep. Applies to every basemap.</div>
+          </div>
+        </div>
+        <div class="pf-card eng"><div class="pf-t">CAMERA <span class="pf-lock">ENGINEER</span></div>
+          <div class="pf-rows">
+            <label>Field of view °<input id="cm-fov" class="mono" inputmode="decimal" autocomplete="off"></label>
+            <label class="chk"><input type="checkbox" id="cm-specs"> These are the real camera's figures (drop "default" from the legend)</label>
+            <label>Footprint range m<input id="cm-range" class="mono" inputmode="decimal" autocomplete="off"></label>
+            <div class="row"><button class="pbtn" data-save="camera">Save</button></div>
+          </div>
+        </div>
+        <div class="pf-card eng"><div class="pf-t">TERRAIN WARNING <span class="pf-lock">ENGINEER</span></div>
+          <div class="pf-rows">
+            <label class="chk"><input type="checkbox" id="tw-on"> Warn on projected ground contact and low clearance</label>
+            <label>Look-ahead s<input id="tw-look" class="mono" inputmode="decimal" autocomplete="off"></label>
+            <label>Warning within s<input id="tw-warn" class="mono" inputmode="decimal" autocomplete="off"></label>
+            <label>Caution below m above ground<input id="tw-clr" class="mono" inputmode="decimal" autocomplete="off"></label>
+            <div class="row"><button class="pbtn" data-save="terrain">Save</button></div>
+          </div>
+        </div>
+        <div class="pf-card eng"><div class="pf-t">LINK &amp; TELEMETRY <span class="pf-lock">ENGINEER</span></div>
+          <div class="pf-rows">
+            <label>GCS MAVLink id<input id="lk-id" class="mono" inputmode="numeric" autocomplete="off"></label>
+            <div class="pf-rates">
+              <label>Attitude Hz<input id="rt-attitude" class="mono" inputmode="numeric"></label>
+              <label>Position Hz<input id="rt-position" class="mono" inputmode="numeric"></label>
+              <label>Status Hz<input id="rt-status" class="mono" inputmode="numeric"></label>
+              <label>RC Hz<input id="rt-rc" class="mono" inputmode="numeric"></label>
+              <label>Sensors Hz<input id="rt-sensors" class="mono" inputmode="numeric"></label>
+            </div>
+            <div class="row"><button class="pbtn" data-save="link">Save and send to every vehicle</button></div>
+            <div class="hint">Two GCSs on one network need different ids. Lower rates leave more of a shared radio for the other vehicles.</div>
+          </div>
+        </div>
+      </div>
+      <div class="hint pf-foot" id="pf-foot"></div>
+    </div>
+  </section>
 
   <aside class="plan-right plan-only">
     <div class="sec-title">PRE-WRITE CHECKS</div>
@@ -374,5 +434,6 @@
 <script src="app6.js"></script>
 <script src="plan.js"></script>
 <script src="zones.js"></script>
+<script src="prefs.js"></script>
 </body>
 </html>

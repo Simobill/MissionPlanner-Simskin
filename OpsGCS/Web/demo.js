@@ -236,6 +236,25 @@ window.OpsDemo = (function () {
     return { type: 'zonesImportResult', ok: true, file: file, title: val(doc.documentElement.children[0], 'name'), items: items,
       skipped: Object.keys(skipped).map(function (k) { return skipped[k] + ' ' + k; }), warnings: [] };
   }
+  function prefs(m) {
+    if (m.type === 'prefsGet' || m.type === 'prefsSet') {
+      var dp = window.__demoPrefs = window.__demoPrefs || { camera: { fov: 60, specs: false, maxRange: 15000 }, terrain: { enabled: true, lookahead: 30, warn: 15, clearance: 30 },
+        link: { gcsId: 255, rates: { attitude: 4, position: 2, status: 2, rc: 2, sensors: 2 } }, map: { mode: 'ServerAndCache', modes: ['ServerOnly', 'ServerAndCache', 'CacheOnly'] } };
+      var res = null;
+      if (m.type === 'prefsSet') {
+        if (m.section !== 'map' && role !== 'ENGINEER') res = { type: 'prefsResult', section: m.section, ok: false, text: 'Not saved: engineer only: unlock with the engineer PIN first' };
+        else {
+          if (m.section === 'map') dp.map.mode = m.values.mode;
+          else if (m.section === 'link') { dp.link.gcsId = m.values.gcsId; Object.keys(m.values.rates).forEach(function (k) { if (m.values.rates[k] != null) dp.link.rates[k] = m.values.rates[k]; }); }
+          else Object.keys(m.values).forEach(function (k) { if (m.values[k] != null) dp[m.section][k] = m.values[k]; });
+          res = { type: 'prefsResult', section: m.section, ok: true, text: 'Saved (demo)' };
+        }
+      }
+      if (res) later(30, res);
+      return later(40, Object.assign({ type: 'prefsData', engineer: role === 'ENGINEER', files: { prefs: 'Documents\\Mission Planner\\opsgcs-prefs.json' } }, JSON.parse(JSON.stringify(dp))));
+    }
+    if (m.type === 'engScreen' && role !== 'ENGINEER') { role = 'ENGINEER'; if (m.screen === 'SIM') return later(40, { type: 'engOpen', screen: 'SIM' }); return; }
+  }
   function zones(m) {
     if (m.type === 'zonesImport') return later(150, parseKml(demoKml(), 'sample-airspace.kml'));
     if (m.type === 'zonesImportData') {
@@ -316,6 +335,7 @@ window.OpsDemo = (function () {
     handle: function (m) {
       if (/^plan/.test(m.type)) return plan(m);
       if (/^zone/.test(m.type)) return zones(m);
+      if (/^prefs/.test(m.type) || m.type === 'engScreen') return prefs(m);
       if (/^link/.test(m.type)) return linkMsg(m);
       if (/^mission/.test(m.type)) return libMsg(m);
       if (m.type === 'layers') { if (m.viewshed != null) layers.viewshed = m.viewshed; if (m.weather != null) layers.weather = m.weather; if (m.source) layers.source = m.source; }

@@ -169,6 +169,25 @@ before anything changes.
     (`ZoneKind.AsAirThreat`): PLAN route exposure, FLY "Exposed to …" alerts and the threat-reach layer use it
     (magenta dotted ring). Friend, neutral and unknown units are drawn only.
 
+## PREFERENCES (top bar tab, operator mode)
+
+An overlay over FLY / PLAN. Every section is visible to the operator; sections marked **ENGINEER** are locked
+(click the padlock for the PIN) and the host refuses their changes in operator mode.
+- UNITS (moved here from MAP LAYERS): altitude, speed, distance; vehicle trail length (5–60 min). Kept on this PC.
+- VOICE: speaks new alerts (warnings only, or warnings and cautions) and repeats "terrain" every 8 s during a
+  terrain warning. Uses the Windows voices through the web view (offline); voices marked ONLINE send the text to a
+  cloud service. A Greek voice needs the Windows Greek speech pack. Kept on this PC.
+- MAP TILES: ServerAndCache / CacheOnly (offline) / ServerOnly, Mission Planner's own mapCache setting.
+- CAMERA (engineer): field of view, "real figures" flag, footprint range.
+- TERRAIN WARNING (engineer): on/off, look-ahead, warning time, caution clearance.
+- LINK & TELEMETRY (engineer): GCS MAVLink id; stream rates (attitude, position, status, RC, sensors), sent to
+  every vehicle on every link and kept in Mission Planner's settings.
+Camera and terrain figures go to `Documents\Mission Planner\opsgcs-prefs.json` (survives a new build) and are
+applied over opsgcs.json at start.
+
+Engineer screens (CONFIG, SIM) stay in the top bar in operator mode with a padlock: a click asks for the PIN and
+opens the screen once it is accepted.
+
 ## ROI (PLAN → ZONES → + ROI)
 
 - Points of interest are a shared zone kind (`roi`, shape `point`), kept in zones.json with the threats and units.

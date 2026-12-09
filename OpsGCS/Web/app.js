@@ -227,7 +227,12 @@
 
   // ---------------------------------------------------------------- top bar
   document.querySelectorAll('.nav-tab').forEach(function (b) {
-    b.onclick = function () { if (!b.disabled) setScreen(b.dataset.nav); };
+    b.onclick = function () {
+      if (b.disabled) return;
+      if (b.dataset.nav === 'PREFS') { if (Ops.prefs) Ops.prefs.open(); return; }
+      if (Ops.prefs) Ops.prefs.close();
+      setScreen(b.dataset.nav);
+    };
   });
   function setScreen(name) {
     if (name !== 'PLAN') name = 'FLY';
@@ -343,13 +348,15 @@
     var r = $('role');
     r.textContent = st.role || 'OPERATOR';
     r.classList.toggle('eng', st.role === 'ENGINEER');
-    $('engnav').hidden = st.role !== 'ENGINEER';
+    // engineer screens stay in view for the operator, locked: a click asks for the PIN first (host)
+    $('engnav').classList.toggle('locked', st.role !== 'ENGINEER');
   }
   $('engnav').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-eng]');
     if (!b) return;
-    if (b.dataset.eng === 'SIM') { if (Ops.simToggle) Ops.simToggle(); return; }
-    send({ type: 'engScreen', screen: b.dataset.eng });
+    var eng = S.st && S.st.role === 'ENGINEER';
+    if (b.dataset.eng === 'SIM' && eng) { if (Ops.simToggle) Ops.simToggle(); return; }
+    send({ type: 'engScreen', screen: b.dataset.eng });   // operator: the host asks for the PIN, then opens it
   });
 
   setInterval(function () {
@@ -498,7 +505,9 @@
 
   // ---------------------------------------------------------------- vehicle trails (page-side, from the 4 Hz state)
   var lyrTrail = L.layerGroup().addTo(map), trails = {};
-  var TRAIL_MS = 15 * 60 * 1000, TRAIL_MAX = 4000;
+  var TRAIL_MIN = Math.max(1, Math.min(120, +store('opsgcs.trail.min') || 15)), TRAIL_MS = TRAIL_MIN * 60000, TRAIL_MAX = 8000;
+  function trailLabel() { $('trail-status').textContent = 'Last ' + TRAIL_MIN + ' min of each track'; }
+  trailLabel();
   S.trail = store('opsgcs.trail') !== '0';
   function trailAdd(v, now) {
     var t = trails[v.key];
@@ -527,6 +536,8 @@
     $('t-trail').classList.toggle('on', S.trail);
     $('t-trail').setAttribute('aria-pressed', S.trail);
   }
+  // PREFERENCES sets how far back trails reach
+  function setTrailMin(m) { TRAIL_MIN = Math.max(1, Math.min(120, m)); TRAIL_MS = TRAIL_MIN * 60000; store('opsgcs.trail.min', String(TRAIL_MIN)); trailLabel(); if (S.st) renderTrails(S.st); }
   $('t-trail').onclick = function () { S.trail = !S.trail; store('opsgcs.trail', S.trail ? '1' : '0'); if (S.st) renderTrails(S.st); };
 
   function renderVehicles(st) {
@@ -1132,6 +1143,7 @@
   // shared with plan.js
   var Ops = window.Ops = {
     flyItem: flyItem, flyZone: flyZone,
+    trailMin: function () { return TRAIL_MIN; }, setTrailMin: function (m) { setTrailMin(m); },
     map: map, bearing: bearing, vectorPane: vectorPane, uprightPane: uprightPane, send: send, $: $, esc: esc, setHtml: setHtml, toast: toast, store: store, fmtDist: fmtDist, fmtDur: fmtDur,
     state: function () { return S.st; }, active: function () { return S.st ? active(S.st) : null; },
     screen: function () { return S.screen; }, setScreen: function (n) { setScreen(n); },
@@ -1155,6 +1167,8 @@
   Ops.on('goScreen', function (m) { if (m.screen === 'FLY' || m.screen === 'PLAN') setScreen(m.screen); });
 
   Ops.on('linkResult', function (m) { toast(m.text, m.ok ? 3000 : 7000); });
+  // engineer screen opened from operator mode: the host took the PIN, now open the page-side one
+  Ops.on('engOpen', function (m) { if (m.screen === 'SIM' && Ops.simToggle) Ops.simToggle(); });
 
   // ---------------------------------------------------------------- coordinate cursor
   // Thin cross across the whole visible map with WGS84, EPSG:2100 and MGRS readouts. A click on the

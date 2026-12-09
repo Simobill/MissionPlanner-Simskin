@@ -611,11 +611,33 @@ body.sym-app6 .legend .a6-leg{display:inline}
 .layers>.panel-body{overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-width:thin;margin-right:-6px;padding-right:6px}
 .layers.collapsed{width:auto;max-width:360px}
 
-.unitsbox{margin-top:10px;padding-top:8px;border-top:1px solid var(--border)}
-.unitsbox .lbl{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.08em}
-.unitgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
-.unitgrid label{display:flex;flex-direction:column;gap:3px;font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.06em}
-.unitgrid select{height:28px;background:var(--raised);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:0 4px;font:12px 'JetBrains Mono',monospace}
+/* PREFERENCES overlay (below the top bar) */
+.prefs[hidden]{display:none!important}
+.prefs{position:fixed;left:0;right:0;top:var(--topbar-h,58px);bottom:0;z-index:900;background:var(--ground);overflow:auto}
+.pf-in{max-width:1280px;margin:0 auto;padding:18px 24px 40px}
+.pf-hd{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.pf-hd h2{margin:0;font-size:18px;letter-spacing:.1em;color:var(--text)}
+.pf-hd .spacer{flex:1}
+.pf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}
+.pf-card{background:var(--deep);border:1px solid var(--border);border-radius:6px;padding:14px 16px}
+.pf-t{font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--muted);margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.pf-tag{font-weight:500;letter-spacing:0;color:var(--soft);font-size:11px}
+.pf-lock{border:1px solid var(--caution);color:var(--caution);border-radius:3px;padding:1px 6px;font-size:10px;letter-spacing:.08em;cursor:pointer}
+.pf-card.eng.locked .pf-lock::before{content:'\1F512  '}
+.pf-card.eng.locked .pf-rows{opacity:.55}
+.pf-rows{display:flex;flex-direction:column;gap:9px}
+.pf-rows>label{display:grid;grid-template-columns:150px 1fr;align-items:center;gap:10px;font-size:13px;color:var(--soft)}
+.pf-rows>label.chk{display:flex;gap:8px}
+.pf-rows select,.pf-rows input:not([type=checkbox]):not([type=range]){height:30px;background:var(--raised);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:0 8px;font:13px 'JetBrains Mono',monospace}
+.pf-rates{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.pf-rates label{display:flex;flex-direction:column;gap:3px;font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.04em}
+.pf-rates input{height:30px;background:var(--raised);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:0 6px;font:13px 'JetBrains Mono',monospace;width:100%}
+.pf-foot{margin-top:16px}
+.pf-rows input[type=range]{accent-color:var(--accent)}
+.pf-rates label{min-height:28px;justify-content:flex-end}
+/* engineer screens: visible to the operator, PIN on click */
+.engnav.locked button::before{content:'\1F512  ';font-size:10px}
+.engnav.locked button{border-color:var(--border);color:var(--soft)}
 svg .ax-u{font-size:9px;fill:var(--muted)}
 
 /* mode bar: bottom right of the FLY map; press and hold 1.5 s */

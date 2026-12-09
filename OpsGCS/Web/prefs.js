@@ -1,0 +1,149 @@
+/* HCDI GCS · PREFERENCES: an overlay over FLY / PLAN, open in operator mode.
+   Page-side (kept per machine in local storage): units, trail length, voice.
+   Host-side (prefsGet / prefsSet): map tile mode (operator), and the engineer sections, camera, terrain warning,
+   link and telemetry, which the host refuses unless the role is Engineer. Their padlock asks for the PIN. */
+(function () {
+  'use strict';
+  var Ops = window.Ops;
+  if (!Ops) return;
+  var $ = Ops.$, esc = Ops.esc, send = Ops.send, store = Ops.store;
+  var P = { open: false, data: null, role: null };
+
+  // ---------------------------------------------------------------- open / close
+  function place() { var tb = document.querySelector('.topbar'); if (tb) $('prefs').style.top = tb.offsetHeight + 'px'; }
+  function open(on) {
+    P.open = on;
+    $('prefs').hidden = !on;
+    document.querySelectorAll('.nav-tab').forEach(function (b) {
+      b.classList.toggle('active', on ? b.dataset.nav === 'PREFS' : b.dataset.nav === Ops.screen());
+    });
+    if (on) { place(); send({ type: 'prefsGet' }); fillVoices(); }
+  }
+  Ops.prefs = { open: function () { open(true); }, close: function () { if (P.open) open(false); }, isOpen: function () { return P.open; } };
+  $('pf-close').onclick = function () { open(false); };
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || !P.open) return;
+    var t = e.target && e.target.tagName;
+    if (t === 'INPUT' || t === 'SELECT') { e.target.blur(); return; }
+    open(false);
+  });
+  window.addEventListener('resize', function () { if (P.open) place(); });
+
+  // ---------------------------------------------------------------- units and trails (page-side)
+  var tr = $('pf-trail');
+  tr.value = String(Ops.trailMin ? Ops.trailMin() : 15);
+  tr.onchange = function () { if (Ops.setTrailMin) Ops.setTrailMin(+tr.value); };
+
+  // ---------------------------------------------------------------- voice (Web Speech API: the Windows voices, offline)
+  var V = { on: false, voice: '', lvl: 3, terr: true, rate: 1, vol: 1 };
+  try { var sv = JSON.parse(store('opsgcs.voice') || 'null'); if (sv) Object.keys(V).forEach(function (k) { if (sv[k] != null) V[k] = sv[k]; }); } catch (e) { /* defaults */ }
+  var synth = window.speechSynthesis || null;
+  function saveV() { store('opsgcs.voice', JSON.stringify(V)); }
+  function voices() { return synth ? synth.getVoices() : []; }
+  function fillVoices() {
+    var sel = $('vo-voice'), list = voices();
+    if (!synth) {
+      sel.innerHTML = '<option>not available</option>'; sel.disabled = true;
+      $('vo-note').textContent = 'Speech is not available in this web view.';
+      return;
+    }
+    sel.innerHTML = '<option value="">System default</option>' + list.map(function (v) {
+      return '<option value="' + esc(v.name) + '"' + (v.name === V.voice ? ' selected' : '') + '>' + esc(v.name + ' · ' + v.lang) + (v.localService ? '' : ' · ONLINE') + '</option>';
+    }).join('');
+    var gr = list.some(function (v) { return /^el/i.test(v.lang); });
+    $('vo-note').innerHTML = list.length + ' voice' + (list.length === 1 ? '' : 's') + ' on this PC.' +
+      (gr ? '' : ' No Greek voice installed: add the Greek speech pack in Windows Settings → Time &amp; language → Speech.') +
+      ' Voices marked ONLINE send the text to a cloud service.';
+  }
+  if (synth && 'onvoiceschanged' in synth) synth.onvoiceschanged = function () { if (P.open) fillVoices(); };
+  $('vo-on').checked = !!V.on;
+  $('vo-lvl').value = String(V.lvl);
+  $('vo-terr').checked = !!V.terr;
+  $('vo-rate').value = V.rate;
+  $('vo-vol').value = V.vol;
+  $('vo-on').onchange = function () { V.on = this.checked; saveV(); if (V.on) markSeen(Ops.state()); };
+  $('vo-voice').onchange = function () { V.voice = this.value; saveV(); };
+  $('vo-lvl').onchange = function () { V.lvl = +this.value; saveV(); };
+  $('vo-terr').onchange = function () { V.terr = this.checked; saveV(); };
+  $('vo-rate').onchange = function () { V.rate = +this.value; saveV(); };
+  $('vo-vol').onchange = function () { V.vol = +this.value; saveV(); };
+  $('vo-test').onclick = function () { say('HCDI GCS. Voice alerts are ' + (V.on ? 'on' : 'off') + '.', true); };
+
+  function clean(t) { return String(t || '').replace(/·/g, ',').replace(/\s+/g, ' ').replace(/\bm\b/g, 'metres').replace(/\bs\b/g, 'seconds'); }
+  function say(text, force) {
+    if (!synth || (!V.on && !force)) return;
+    var u = new SpeechSynthesisUtterance(clean(text));
+    var v = voices().filter(function (x) { return x.name === V.voice; })[0];
+    if (v) { u.voice = v; u.lang = v.lang; }
+    u.rate = V.rate; u.volume = V.vol;
+    synth.speak(u);
+  }
+  Ops.say = say;
+
+  // new alerts at or above the chosen level are spoken once; what was on the list when voice came on is not
+  var seen = {}, seeded = false;
+  function akey(a) { return a.veh + '|' + a.t + '|' + a.text; }
+  function markSeen(st) { (st && st.alerts || []).forEach(function (a) { seen[akey(a)] = 1; }); seeded = true; }
+  var terrLast = 0;
+  Ops.onState(function (st) {
+    if (P.open && P.role !== st.role) { P.role = st.role; send({ type: 'prefsGet' }); }
+    if (!seeded) { markSeen(st); return; }
+    if (!V.on) return;
+    var fresh = (st.alerts || []).filter(function (a) { return !seen[akey(a)]; });
+    fresh.forEach(function (a) { seen[akey(a)] = 1; });
+    fresh.filter(function (a) { return a.level >= V.lvl && !/^(Sent|Clear)/.test(a.text); }).reverse().slice(-3).forEach(function (a) {
+      say((a.veh && a.veh !== 'GCS' ? a.veh + '. ' : '') + a.text);
+    });
+    if (V.terr) {
+      var hot = (st.vehicles || []).filter(function (v) { return v.terrain && v.terrain.lvl !== 'caution'; });
+      if (hot.length && Date.now() - terrLast > 8000) {
+        terrLast = Date.now();
+        if (synth && !synth.speaking) say('Terrain. ' + hot.map(function (v) { return v.name; }).join(', '));
+      }
+    }
+  });
+
+  // ---------------------------------------------------------------- host settings
+  function val(id) { return $(id).value.trim(); }
+  function num(id) { var n = parseFloat(val(id)); return isFinite(n) ? n : null; }
+  Ops.on('prefsData', function (m) {
+    P.data = m;
+    var eng = !!m.engineer;
+    $('pf-role').textContent = eng ? 'Engineer: every section can be changed' : 'Operator: sections marked ENGINEER need the engineer PIN (click the padlock)';
+    document.querySelectorAll('.pf-card.eng').forEach(function (c) {
+      c.classList.toggle('locked', !eng);
+      c.querySelectorAll('input,select,button').forEach(function (el) { el.disabled = !eng; });
+    });
+    var mm = $('mp-mode');
+    mm.innerHTML = (m.map.modes || []).map(function (x) { return '<option' + (x === m.map.mode ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('');
+    var setv = function (id, v) { if (document.activeElement !== $(id)) $(id).value = v == null ? '' : v; };
+    setv('cm-fov', Math.round(m.camera.fov * 10) / 10);
+    $('cm-specs').checked = !!m.camera.specs;
+    setv('cm-range', Math.round(m.camera.maxRange));
+    $('tw-on').checked = !!m.terrain.enabled;
+    setv('tw-look', m.terrain.lookahead); setv('tw-warn', m.terrain.warn); setv('tw-clr', m.terrain.clearance);
+    setv('lk-id', m.link.gcsId);
+    ['attitude', 'position', 'status', 'rc', 'sensors'].forEach(function (k) { setv('rt-' + k, m.link.rates[k]); });
+    $('pf-foot').textContent = 'Camera and terrain settings are kept in ' + (m.files && m.files.prefs || 'opsgcs-prefs.json') +
+      '; link, telemetry and map settings in Mission Planner\'s own settings. Units, trails and voice are kept on this PC\'s web view.';
+  });
+  Ops.on('prefsResult', function (m) { Ops.toast(m.text, m.ok ? 3500 : 6000); });
+  $('mp-mode').onchange = function () { send({ type: 'prefsSet', section: 'map', values: { mode: this.value } }); };
+  document.querySelectorAll('[data-save]').forEach(function (b) {
+    b.onclick = function () {
+      var s = b.dataset.save, v;
+      if (s === 'camera') v = { fov: num('cm-fov'), specs: $('cm-specs').checked, maxRange: num('cm-range') };
+      if (s === 'terrain') v = { enabled: $('tw-on').checked, lookahead: num('tw-look'), warn: num('tw-warn'), clearance: num('tw-clr') };
+      if (s === 'link') {
+        v = { gcsId: num('lk-id'), rates: {} };
+        ['attitude', 'position', 'status', 'rc', 'sensors'].forEach(function (k) { v.rates[k] = num('rt-' + k); });
+      }
+      send({ type: 'prefsSet', section: s, values: v });
+    };
+  });
+  // padlock: ask for the PIN (the host's dialog); the role change comes back in the state and the sections unlock
+  document.querySelectorAll('.pf-lock').forEach(function (l) {
+    l.title = 'Engineer only. Click to enter the engineer PIN.';
+    l.onclick = function () { if (P.data && !P.data.engineer) send({ type: 'engineer' }); };
+  });
+})();

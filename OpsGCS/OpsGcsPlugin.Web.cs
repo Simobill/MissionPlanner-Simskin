@@ -608,7 +608,7 @@ namespace MissionPlanner.OpsGCS
                     break;
 
                 default:
-                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m))
+                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m))
                         HandlePlanMessage(type, m);
                     break;
             }
@@ -694,10 +694,25 @@ namespace MissionPlanner.OpsGCS
         }
 
         /// <summary>Engineer screens from the web top bar: SETUP, CONFIG, SIM open Mission Planner's own views.</summary>
+        /// <summary>
+        /// An engineer screen from the top bar. In operator mode the buttons stay visible: a click asks for the PIN
+        /// first and opens the screen once it is accepted.
+        /// </summary>
         private void WebEngineerScreen(string screen)
         {
             if (_role != OpsRole.Engineer)
-                return;
+            {
+                ToggleRole();
+                if (_role != OpsRole.Engineer)
+                    return;
+                if (screen == "SIM" || screen == "PREFS")
+                {
+                    // page-side panels: tell the page to open it now that the role allows
+                    _web.Post(new JObject { ["type"] = "engOpen", ["screen"] = screen });
+                    return;
+                }
+            }
+
             var main = MainV2.instance;
             System.Windows.Forms.ToolStripItem item = null;
             switch (screen)

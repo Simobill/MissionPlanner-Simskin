@@ -91,6 +91,8 @@ namespace MissionPlanner.OpsGCS
             _cfg = OpsConfig.Load(Settings.GetRunningDirectory());
             if (_cfg.ApplyUserPin(Settings.GetUserDataDirectory()))
                 log.Info("OpsGCS engineer PIN from " + OpsConfig.PinFileName + " in the user folder");
+            if (OpsPrefs.Apply(_cfg, Settings.GetUserDataDirectory()))
+                log.Info("OpsGCS preferences from " + OpsPrefs.FileName + " in the user folder");
             _role = _cfg.StartAsEngineer ? OpsRole.Engineer : OpsRole.Operator;
             loopratehz = 4;
             return true;

@@ -174,6 +174,10 @@ namespace MissionPlanner.OpsGCS.Core
                             cfg.Viewshed = new ViewshedConfig();
                         if (cfg.Weather == null)
                             cfg.Weather = new WeatherConfig();
+                        if (cfg.Terrain == null)
+                            cfg.Terrain = new TerrainWarnConfig();
+                        if (cfg.Camera == null)
+                            cfg.Camera = new CameraConfig();
                         if (cfg.OperatorMapMenuAllowlist == null)
                             cfg.OperatorMapMenuAllowlist = new List<string>();
                         // files written before the HCDI GCS rename still carry the old default name
