@@ -135,9 +135,9 @@ namespace MissionPlanner.OpsGCS
 
         private void ParamSet(FleetRow r, string name, double? value)
         {
-            Action<bool, string, bool> reply = (ok, text, reboot) => _web.Post(new JObject
+            Action<bool, string, bool> reply = (ok, text, needsReboot) => _web.Post(new JObject
             {
-                ["type"] = "paramResult", ["name"] = name, ["ok"] = ok, ["text"] = text, ["reboot"] = reboot,
+                ["type"] = "paramResult", ["name"] = name, ["ok"] = ok, ["text"] = text, ["reboot"] = needsReboot,
                 ["value"] = r != null && name != null && r.Mav.param.ContainsKey(name) ? (double?)r.Mav.param[name].Value : null
             });
             if (_role != OpsRole.Engineer)
