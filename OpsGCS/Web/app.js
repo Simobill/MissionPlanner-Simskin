@@ -60,6 +60,8 @@
   }
   var lyrRoute = L.layerGroup().addTo(map);
   var lyrVeh = L.layerGroup().addTo(map);
+  var lyrLines = L.layerGroup().addTo(map);     // course / nav-bearing lines, turn circles (PREFERENCES)
+  var lyrTraffic = L.layerGroup().addTo(map);   // ADS-B traffic
   var lyrWx = L.layerGroup().addTo(map);
   var vsOverlay = null, camOverlay = null;
   map.on('dragstart', function () { if (S.follow) setFollow(false); });
@@ -212,7 +214,16 @@
   function afterLayout() { setTimeout(function () { map.invalidateSize(); if (S.st) onState(S.st); }, 0); }
   foldSections();
 
+  // MAP LAYERS starts closed (GIS-style button) unless it was left open
+  if (store('opsgcs.collapsed.layers') === null) store('opsgcs.collapsed.layers', '1');
+  if (store('opsgcs.collapsed.layers.plan') === null) store('opsgcs.collapsed.layers.plan', '1');
   collapsible('layers', 'layers-hd');
+  // the GIS layers button opens and closes MAP LAYERS (the panel header closes it too)
+  function syncLyr() { var open = !$('layers').classList.contains('collapsed'); $('lyr').classList.toggle('on', open); $('lyr').setAttribute('aria-pressed', open); }
+  $('lyr').onclick = function () { $('layers-hd').click(); };
+  $('layers-hd').addEventListener('click', function () { setTimeout(syncLyr, 0); });
+  screenHooks.push(syncLyr);
+  syncLyr();
   collapsible('wxcard', 'wx-hd');
 
   (function () {
@@ -229,8 +240,9 @@
   document.querySelectorAll('.nav-tab').forEach(function (b) {
     b.onclick = function () {
       if (b.disabled) return;
-      if (b.dataset.nav === 'PREFS') { if (Ops.prefs) Ops.prefs.open(); return; }
+      if (b.dataset.nav === 'PREFS') { if (Ops.params) Ops.params.close(); if (Ops.prefs) Ops.prefs.open(); return; }
       if (Ops.prefs) Ops.prefs.close();
+      if (Ops.params) Ops.params.close();
       setScreen(b.dataset.nav);
     };
   });
@@ -355,6 +367,8 @@
     var b = e.target.closest('button[data-eng]');
     if (!b) return;
     var eng = S.st && S.st.role === 'ENGINEER';
+    // CONFIG is the web PARAMETERS screen now: anyone reads, the PIN unlocks changes inside it
+    if (b.dataset.eng === 'CONFIG') { if (Ops.params) { if (Ops.params.isOpen()) Ops.params.close(); else Ops.params.open(); } return; }
     if (b.dataset.eng === 'SIM' && eng) { if (Ops.simToggle) Ops.simToggle(); return; }
     send({ type: 'engScreen', screen: b.dataset.eng });   // operator: the host asks for the PIN, then opens it
   });
@@ -559,6 +573,8 @@
       m.v = v;
       m.arrow.setLatLng([v.lat, v.lon]).setIcon(vehIcon(v));
       m.label.setLatLng([v.lat, v.lon]).setIcon(calloutIcon(v));
+      var dim = VL.fade && !v.active && (st.vehicles || []).length > 1;
+      m.arrow.setOpacity(dim ? 0.4 : 1); m.label.setOpacity(dim ? 0.4 : 1);
       if (v.home) {
         if (!m.home) m.home = L.circleMarker([v.home.lat, v.home.lon], { radius: 7, color: '#05080C', weight: 2, fillColor: '#3FB96E', fillOpacity: 1 }).addTo(lyrVeh);
         else m.home.setLatLng([v.home.lat, v.home.lon]);
@@ -571,9 +587,61 @@
         delete vehMarkers[k];
       }
     });
+    renderLines(st);
+    renderTraffic(st);
     var a = active(st);
     if (a && a.hasPos && S.follow) map.panTo([a.lat, a.lon], { animate: false });
     if (!S.fitted && a && a.hasPos) { S.fitted = true; fitAll(); }
+  }
+
+  // ---------------------------------------------------------------- vehicle lines (PREFERENCES · VEHICLES ON THE MAP)
+  var VL = { cog: true, nav: true, turn: false, sec: 60, fade: false };
+  try { var svl = JSON.parse(store('opsgcs.vlines') || 'null'); if (svl) Object.keys(VL).forEach(function (k) { if (svl[k] != null) VL[k] = svl[k]; }); } catch (e) { /* defaults */ }
+  function dest(lat, lon, brg, d) {
+    var R = 6371000, b = brg * Math.PI / 180, p1 = lat * Math.PI / 180, l1 = lon * Math.PI / 180, dr = d / R;
+    var p2 = Math.asin(Math.sin(p1) * Math.cos(dr) + Math.cos(p1) * Math.sin(dr) * Math.cos(b));
+    var l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(dr) * Math.cos(p1), Math.cos(dr) - Math.sin(p1) * Math.sin(p2));
+    return [p2 * 180 / Math.PI, l2 * 180 / Math.PI];
+  }
+  function renderLines(st) {
+    lyrLines.clearLayers();
+    (st.vehicles || []).forEach(function (v) {
+      if (!v.hasPos || !v.connected) return;
+      var dim = VL.fade && !v.active && (st.vehicles || []).length > 1, op = dim ? 0.35 : 0.9;
+      if (VL.cog && v.gs > 1) {
+        var L1 = Math.max(150, v.gs * VL.sec);
+        L.polyline([[v.lat, v.lon], dest(v.lat, v.lon, v.cog != null ? v.cog : v.hdg, L1)], { color: '#F4F6F8', weight: 1.6, opacity: op, dashArray: '2 6', interactive: false }).addTo(lyrLines);
+      }
+      var navModes = /AUTO|GUIDED|RTL|LOITER|CIRCLE|QRTL|SMART_RTL/i;
+      if (VL.nav && v.wpDist > 5 && v.navBrg != null && navModes.test(v.mode || ''))
+        L.polyline([[v.lat, v.lon], dest(v.lat, v.lon, v.navBrg, v.wpDist)], { color: '#E0A832', weight: 1.6, opacity: op, dashArray: '8 6', interactive: false }).addTo(lyrLines);
+      if (VL.turn && v.vclass !== 'Rover' && Math.abs(v.roll || 0) > 3 && v.gs > 3) {
+        var r = v.gs * v.gs / (9.81 * Math.tan(Math.abs(v.roll) * Math.PI / 180));
+        if (r < 20000) L.circle(dest(v.lat, v.lon, (v.cog != null ? v.cog : v.hdg) + (v.roll > 0 ? 90 : -90), r), { radius: r, color: '#8FD3FF', weight: 1.2, opacity: op * 0.8, fill: false, dashArray: '4 6', interactive: false }).addTo(lyrLines);
+      }
+    });
+  }
+  function setVlines(o) { VL = o; store('opsgcs.vlines', JSON.stringify(VL)); if (S.st) renderVehicles(S.st); }
+
+  // ---------------------------------------------------------------- ADS-B traffic (PREFERENCES · ADS-B TRAFFIC)
+  var trafMk = {};
+  function trafIcon(t) {
+    var col = t.thr >= 2 ? '#E5484D' : t.thr === 1 ? '#F2C46D' : '#DCE3EA';
+    var lbl = (t.cs || t.id) + ' · ' + (U.aL() === 'ft' ? 'FL' + String(Math.round(t.alt * 3.28084 / 100)).padStart(3, '0') : U.a(t.alt));
+    return L.divIcon({ className: '', iconSize: [0, 0], html:
+      '<div class="adsbmk"><svg width="20" height="20" viewBox="-10 -10 20 20" style="transform:rotate(' + ((t.hdg || 0) + bearing()) + 'deg)"><path d="M0 -9 L1.6 -3 L8 1 L8 3 L1.6 1 L1.2 6 L3.5 8 L3.5 9 L0 8 L-3.5 9 L-3.5 8 L-1.2 6 L-1.6 1 L-8 3 L-8 1 L-1.6 -3Z" fill="' + col + '" stroke="#05080C" stroke-width=".8"/></svg>' +
+      '<span>' + esc(lbl) + '</span></div>' });
+  }
+  function renderTraffic(st) {
+    var list = st.traffic || [], seen = {};
+    list.forEach(function (t) {
+      seen[t.id] = 1;
+      var mk = trafMk[t.id];
+      if (!mk) mk = trafMk[t.id] = L.marker([t.lat, t.lon], { interactive: false, keyboard: false, zIndexOffset: 500 }).addTo(lyrTraffic);
+      mk.setLatLng([t.lat, t.lon]).setIcon(trafIcon(t)).setOpacity(t.age > 20 ? 0.45 : 1);
+    });
+    Object.keys(trafMk).forEach(function (k) { if (!seen[k]) { lyrTraffic.removeLayer(trafMk[k]); delete trafMk[k]; } });
+    $('legend').classList.toggle('adsb', list.length > 0);
   }
 
   var routeSig = '';
@@ -788,6 +856,7 @@
   // the legend wraps instead of running under the mode bar
   function fitLegend() {
     var bar = $('modebar'), lg = $('legend'), mw = $('map').clientWidth;
+    if (lg.closest('.layers')) return;   // the legend sits in MAP LAYERS now
     lg.style.maxWidth = bar.hidden || $('app').classList.contains('plan') ? '' : Math.max(160, mw - 62 - bar.offsetWidth - 36) + 'px';
   }
   addEventListener('resize', fitLegend);
@@ -802,7 +871,7 @@
     if (on) {
       if (XY.on) setXY(false);
       var v = active(S.st);
-      toast('Click the map: ' + (v ? v.name : 'the vehicle') + ' goes there in GUIDED · Esc cancels', 4000);
+      toast('Click the map: ' + (v ? v.name : 'the vehicle') + ' goes there in GUIDED. Stays on for more points · GO TO again or Esc ends', 4500);
     }
   }
   $('modebar').addEventListener('click', function (e) {
@@ -811,7 +880,7 @@
   addEventListener('keydown', function (e) { if (e.key === 'Escape' && GO.on) gotoArm(false); });
   map.on('click', function (e) {
     if (!GO.on || S.screen !== 'FLY') return;
-    gotoArm(false);
+    // GO TO stays armed for the next point: GO TO again or Esc ends it
     var v = active(S.st);
     if (!v || !v.connected) return;
     var cls = v.vclass, alt = cls === 'Rover' ? 0 : Math.max(cls === 'Plane' ? 30 : 5, Math.round(v.alt));
@@ -879,16 +948,16 @@
   // terrain: projected ground contact / low clearance / possible impact, per vehicle (host checks every 2 s)
   var terrSig = '';
   function renderTerrain(vs) {
-    var rows = (vs || []).filter(function (v) { return v.terrain; });
-    var sig = rows.map(function (v) { return v.key + v.terrain.lvl + v.terrain.text; }).join('|');
+    var rows = (vs || []).filter(function (v) { return v.terrWarn; });
+    var sig = rows.map(function (v) { return v.key + v.terrWarn.lvl + v.terrWarn.text; }).join('|');
     if (sig === terrSig) return;
     terrSig = sig;
     var el = $('terrhit');
     el.hidden = !rows.length;
-    var worst = rows.some(function (v) { return v.terrain.lvl !== 'caution'; });
+    var worst = rows.some(function (v) { return v.terrWarn.lvl !== 'caution'; });
     el.className = 'terrhit ' + (worst ? 'warning' : 'caution');
     el.innerHTML = rows.map(function (v) {
-      return '<div><b>' + esc(v.name) + '</b> ' + esc(v.terrain.text) + '</div>';
+      return '<div><b>' + esc(v.name) + '</b> ' + esc(v.terrWarn.text) + '</div>';
     }).join('');
   }
 
@@ -1143,6 +1212,7 @@
   // shared with plan.js
   var Ops = window.Ops = {
     flyItem: flyItem, flyZone: flyZone,
+    vlines: function () { return JSON.parse(JSON.stringify(VL)); }, setVlines: function (o) { setVlines(o); },
     trailMin: function () { return TRAIL_MIN; }, setTrailMin: function (m) { setTrailMin(m); },
     map: map, bearing: bearing, vectorPane: vectorPane, uprightPane: uprightPane, send: send, $: $, esc: esc, setHtml: setHtml, toast: toast, store: store, fmtDist: fmtDist, fmtDur: fmtDur,
     state: function () { return S.st; }, active: function () { return S.st ? active(S.st) : null; },

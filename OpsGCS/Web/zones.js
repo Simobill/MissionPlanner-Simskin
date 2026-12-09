@@ -27,12 +27,15 @@
 
   var Z = {
     fence: [], shared: [], sel: null, tab: 'items', draw: null, menu: null,
-    show: false, cov: { on: false, alt: 120, cache: {}, req: 0, wait: {} },
+    show: false, cov: { on: false, alt: 120, live: false, liveName: '', cache: {}, req: 0, wait: {} },
     opt: { enable: true, altMax: '' }, sharedSig: '[]', status: {}
   };
   try { var o = JSON.parse(Ops.store('opsgcs.fence.opt') || 'null'); if (o) { Z.opt.enable = o.enable !== false; Z.opt.altMax = o.altMax != null ? o.altMax : ''; } } catch (e) { /* defaults */ }
   Z.show = Ops.store('opsgcs.zones.show') !== '0';   // on unless the operator turned it off
   try { var ca = parseFloat(Ops.store('opsgcs.zcov.alt')); if (isFinite(ca)) Z.cov.alt = ca; } catch (e) { /* default */ }
+  Z.cov.live = Ops.store('opsgcs.zcov.src') === 'live';
+  Z.cov.fixed = Z.cov.alt;
+  var LIVE_STEP = 25;   // live: follow the selected vehicle's height above ground in 25 m steps (each step recomputes)
 
   function uid() { return 'z' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   function all() { return Z.fence.concat(Z.shared); }
@@ -427,7 +430,7 @@
   function covStatus(extra) {
     var busy = Object.keys(Z.cov.wait).length;
     $('zcov-status').textContent = !Z.cov.on ? 'Where each threat can engage' :
-      extra || (busy ? 'Computing ' + busy + ' threat' + (busy > 1 ? 's' : '') + '…' : 'Aircraft at ' + U.a(Z.cov.alt) + ' above ground · SRTM terrain');
+      extra || (busy ? 'Computing ' + busy + ' threat' + (busy > 1 ? 's' : '') + '…' : (Z.cov.live ? (Z.cov.liveName || 'Selected vehicle') + ' live, ' : 'Aircraft at ') + U.a(Z.cov.alt) + ' above ground · SRTM terrain');
   }
 
   // ---------------------------------------------------------------- checks (called from PLAN checks)
@@ -833,6 +836,8 @@
     $('t-zcov').setAttribute('aria-pressed', Z.cov.on);
     $('zcov').classList.toggle('off', !Z.show);
     if (document.activeElement !== $('zcov-alt')) $('zcov-alt').value = hA(Z.cov.alt);
+    $('zcov-alt').disabled = Z.cov.live;
+    $('zcov-src').value = Z.cov.live ? 'live' : 'fixed';
     $('zcov-u').textContent = U.aL() + ' AGL';
     var n = all().length;
     $('zones-status').textContent = n ? Z.fence.length + ' fence · ' + Z.shared.filter(function (z) { return z.kind === 'nfz'; }).length + ' no-fly · ' +
@@ -843,8 +848,26 @@
   }
   $('t-zones').onclick = function () { setShow(!Z.show); if (!Z.show) { Ops.flyZone.close(); } render(); };
   $('t-zcov').onclick = function () { Z.cov.on = !Z.cov.on; if (Z.cov.on && !Z.show) setShow(true); render(); };
+  $('zcov-src').onchange = function () {
+    Z.cov.live = this.value === 'live';
+    Ops.store('opsgcs.zcov.src', Z.cov.live ? 'live' : 'fixed');
+    if (!Z.cov.live) Z.cov.alt = Z.cov.fixed;
+    liveCov(Ops.state(), true);
+    render();
+  };
+  // live: the selected vehicle's height above ground (host terrain check when armed, else height above home)
+  function liveCov(s, force) {
+    if (!Z.cov.live) return;
+    var v = (s && s.vehicles || []).filter(function (x) { return x.active; })[0];
+    if (!v || !v.connected) return;
+    var h = Math.max(0, v.agl != null ? v.agl : v.alt);
+    var q = Math.round(h / LIVE_STEP) * LIVE_STEP;
+    Z.cov.liveName = v.name;
+    if (force || Math.abs(q - Z.cov.alt) >= LIVE_STEP) { Z.cov.alt = q; covSig = ''; if (Z.cov.on) render(); }
+  }
   $('zcov-alt').onchange = function () {
     Z.cov.alt = Math.max(0, Math.round(U.aIn(num(this.value, U.aN(Z.cov.alt)))));
+    Z.cov.fixed = Z.cov.alt;
     Ops.store('opsgcs.zcov.alt', String(Z.cov.alt));
     render();
   };
@@ -1075,6 +1098,7 @@
 
   // ---------------------------------------------------------------- FLY: what the host reports per vehicle
   Ops.onState(function (s) {
+    liveCov(s);
     var hits = [];
     (s.vehicles || []).forEach(function (v) { (v.zones || []).forEach(function (t) { hits.push(v.name + ': ' + t); }); });
     var sig = hits.join('|');

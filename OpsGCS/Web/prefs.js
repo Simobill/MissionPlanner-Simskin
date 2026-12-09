@@ -14,6 +14,8 @@
   function open(on) {
     P.open = on;
     $('prefs').hidden = !on;
+    document.body.classList.toggle('ov-open', on || (Ops.params && Ops.params.isOpen()));
+    if (on && Ops.params) Ops.params.close();
     document.querySelectorAll('.nav-tab').forEach(function (b) {
       b.classList.toggle('active', on ? b.dataset.nav === 'PREFS' : b.dataset.nav === Ops.screen());
     });
@@ -95,13 +97,21 @@
       say((a.veh && a.veh !== 'GCS' ? a.veh + '. ' : '') + a.text);
     });
     if (V.terr) {
-      var hot = (st.vehicles || []).filter(function (v) { return v.terrain && v.terrain.lvl !== 'caution'; });
+      var hot = (st.vehicles || []).filter(function (v) { return v.terrWarn && v.terrWarn.lvl !== 'caution'; });
       if (hot.length && Date.now() - terrLast > 8000) {
         terrLast = Date.now();
         if (synth && !synth.speaking) say('Terrain. ' + hot.map(function (v) { return v.name; }).join(', '));
       }
     }
   });
+
+  // ---------------------------------------------------------------- vehicles on the map (page-side)
+  var VL = Ops.vlines ? Ops.vlines() : null;
+  if (VL) {
+    $('vl-cog').checked = VL.cog; $('vl-nav').checked = VL.nav; $('vl-turn').checked = VL.turn; $('vl-fade').checked = VL.fade; $('vl-sec').value = String(VL.sec);
+    ['cog', 'nav', 'turn', 'fade'].forEach(function (k) { $('vl-' + k).onchange = function () { VL[k] = this.checked; Ops.setVlines(VL); }; });
+    $('vl-sec').onchange = function () { VL.sec = +this.value; Ops.setVlines(VL); };
+  }
 
   // ---------------------------------------------------------------- host settings
   function val(id) { return $(id).value.trim(); }
@@ -124,16 +134,30 @@
     setv('tw-look', m.terrain.lookahead); setv('tw-warn', m.terrain.warn); setv('tw-clr', m.terrain.clearance);
     setv('lk-id', m.link.gcsId);
     ['attitude', 'position', 'status', 'rc', 'sensors'].forEach(function (k) { setv('rt-' + k, m.link.rates[k]); });
+    if (m.traffic) {
+      $('tr-on').checked = !!m.traffic.enabled;
+      setv('tr-server', m.traffic.server); setv('tr-port', m.traffic.port);
+      $('tr-port').disabled = /^https?:/i.test(m.traffic.server || '');
+      $('tr-tag').textContent = /^https?:/i.test(m.traffic.server || '') ? 'ONLINE source' : 'local receiver';
+    }
+    if (m.connect) { $('cn-wps').checked = !!m.connect.loadWps; $('cn-pbg').checked = !!m.connect.paramsBg; $('cn-reset').checked = !!m.connect.resetOnConnect; $('cn-slow').checked = !!m.connect.slow; }
+    if (m.files) $('lg-dir').value = m.files.logs || '';
     $('pf-foot').textContent = 'Camera and terrain settings are kept in ' + (m.files && m.files.prefs || 'opsgcs-prefs.json') +
       '; link, telemetry and map settings in Mission Planner\'s own settings. Units, trails and voice are kept on this PC\'s web view.';
   });
   Ops.on('prefsResult', function (m) { Ops.toast(m.text, m.ok ? 3500 : 6000); });
+  function trSend() { send({ type: 'prefsSet', section: 'traffic', values: { enabled: $('tr-on').checked, server: val('tr-server'), port: val('tr-port') } }); }
+  $('tr-on').onchange = trSend;
+  $('tr-save').onclick = trSend;
+  $('tr-server').oninput = function () { $('tr-port').disabled = /^https?:/i.test(this.value.trim()); };
+  $('lg-open').onclick = function () { send({ type: 'prefsSet', section: 'openLogs', values: {} }); };
   $('mp-mode').onchange = function () { send({ type: 'prefsSet', section: 'map', values: { mode: this.value } }); };
   document.querySelectorAll('[data-save]').forEach(function (b) {
     b.onclick = function () {
       var s = b.dataset.save, v;
       if (s === 'camera') v = { fov: num('cm-fov'), specs: $('cm-specs').checked, maxRange: num('cm-range') };
       if (s === 'terrain') v = { enabled: $('tw-on').checked, lookahead: num('tw-look'), warn: num('tw-warn'), clearance: num('tw-clr') };
+      if (s === 'connect') v = { loadWps: $('cn-wps').checked, paramsBg: $('cn-pbg').checked, resetOnConnect: $('cn-reset').checked, slow: $('cn-slow').checked };
       if (s === 'link') {
         v = { gcsId: num('lk-id'), rates: {} };
         ['attitude', 'position', 'status', 'rc', 'sensors'].forEach(function (k) { v.rates[k] = num('rt-' + k); });

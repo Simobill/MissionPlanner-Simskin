@@ -27,6 +27,7 @@ namespace MissionPlanner.OpsGCS
         {
             public TerrainLevel Level;
             public TerrainVerdict Last;
+            public double? Agl;   // height above SRTM ground at the last check (armed aircraft only)
             public DateTime LastAirborne = DateTime.MinValue;
             public int ImpactTicks;
         }
@@ -84,6 +85,7 @@ namespace MissionPlanner.OpsGCS
                         var st = _terrain.GetOrAdd(kv.Key, _ => new TerrainState());
                         kv.Value.WasAirborne = (DateTime.UtcNow - st.LastAirborne).TotalSeconds < 60;
                         var v = TerrainWarning.Evaluate(kv.Value, cfg, Terrain);
+                        st.Agl = kv.Value.Armed ? v.AglM : null;
                         if (v.AglM.HasValue && v.AglM.Value >= cfg.AirborneM && kv.Value.Armed)
                             st.LastAirborne = DateTime.UtcNow;
                         TerrainAlert(names[kv.Key], st, v);
@@ -133,9 +135,13 @@ namespace MissionPlanner.OpsGCS
         private void TerrainJson(FleetRow r, JObject vj)
         {
             TerrainState st;
-            if (!_terrain.TryGetValue(r.Mav.sysid + ":" + r.Mav.compid, out st) || st.Level == TerrainLevel.None || st.Last == null)
+            if (!_terrain.TryGetValue(r.Mav.sysid + ":" + r.Mav.compid, out st))
                 return;
-            vj["terrain"] = new JObject
+            if (st.Agl.HasValue)
+                vj["agl"] = Math.Round(st.Agl.Value);   // MAP LAYERS threat reach can follow the live height
+            if (st.Level == TerrainLevel.None || st.Last == null)
+                return;
+            vj["terrWarn"] = new JObject   // "terrain" carries the terrain-follow parameters
             {
                 ["lvl"] = st.Level == TerrainLevel.Caution ? "caution" : st.Level == TerrainLevel.Impact ? "impact" : "warning",
                 ["text"] = st.Last.Text,

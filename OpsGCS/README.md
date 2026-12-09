@@ -169,6 +169,15 @@ before anything changes.
     (`ZoneKind.AsAirThreat`): PLAN route exposure, FLY "Exposed to …" alerts and the threat-reach layer use it
     (magenta dotted ring). Friend, neutral and unknown units are drawn only.
 
+## PARAMETERS (top bar, replaces Mission Planner's CONFIG)
+
+The selected vehicle's parameters by subsystem (prefix groups in `Core/ParamGroups.cs`), with ArduPilot's
+display name, description, units, range, options, default and reboot flag. Search, "changed from default",
+Read from vehicle. The operator reads; the engineer edits (padlock → PIN), edits stay pending until **Write
+changes**, one 1.5 s hold names the vehicle, and the host checks each value against the documented range and
+options before writing it to that vehicle only. Mission Planner's own config (calibration, firmware, tuning pages)
+is still one link away, with its own top bar.
+
 ## PREFERENCES (top bar tab, operator mode)
 
 An overlay over FLY / PLAN. Every section is visible to the operator; sections marked **ENGINEER** are locked
@@ -177,6 +186,12 @@ An overlay over FLY / PLAN. Every section is visible to the operator; sections m
 - VOICE: speaks new alerts (warnings only, or warnings and cautions) and repeats "terrain" every 8 s during a
   terrain warning. Uses the Windows voices through the web view (offline); voices marked ONLINE send the text to a
   cloud service. A Greek voice needs the Windows Greek speech pack. Kept on this PC.
+- VEHICLES ON THE MAP: course line (ground track, 30 s–5 min of travel), line to the target waypoint, turn radius
+  circle while banking, fade the vehicles that are not selected. Kept on this PC.
+- ADS-B TRAFFIC: Mission Planner's ADS-B client: a local receiver (dump1090/readsb, SBS on 30003; offline) or an
+  http(s) API (online). Aircraft drawn with callsign and altitude; threat level colours them.
+- CONNECTION (engineer): read the mission on connect, parameters in the background, reset on USB connect, slow computer.
+- LOGS: the telemetry log folder, Open folder.
 - MAP TILES: ServerAndCache / CacheOnly (offline) / ServerOnly, Mission Planner's own mapCache setting.
 - CAMERA (engineer): field of view, "real figures" flag, footprint range.
 - TERRAIN WARNING (engineer): on/off, look-ahead, warning time, caution clearance.

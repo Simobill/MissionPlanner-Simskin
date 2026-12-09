@@ -28,7 +28,7 @@
     <button id="links" class="btn-links" aria-expanded="false" aria-controls="linkpanel">LINKS <b id="links-n" class="mono">0</b></button>
   </div>
   <nav class="engnav" id="engnav" aria-label="Engineer screens">
-    <button data-eng="CONFIG" title="Mission Planner config and tuning: parameters. Engineer PIN.">CONFIG</button>
+    <button data-eng="CONFIG" id="eng-params" title="PARAMETERS of the selected vehicle. Operator reads; changing them needs the engineer PIN.">PARAMETERS</button>
     <button data-eng="SIM" title="Simulator (SITL): start simulated vehicles on this map. Engineer PIN.">SIM</button>
   </nav>
   <button id="role" class="role" title="Ctrl+Shift+E">OPERATOR</button>
@@ -101,6 +101,7 @@
     <div id="map"></div>
 
     <div class="map-tools">
+      <button id="lyr" class="lyr" aria-pressed="false" aria-controls="layers" title="Map layers and legend"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M4.6 11.4 2.5 12.5 12 17.5l9.5-5-2.1-1.1"/><path d="M4.6 15.9 2.5 17 12 22l9.5-5-2.1-1.1"/></svg></button>
       <button id="zin" aria-label="Zoom in" title="Zoom in">+</button>
       <button id="zout" aria-label="Zoom out" title="Zoom out">−</button>
       <button id="fit" class="small" title="Fit vehicles, mission and overlays">FIT</button>
@@ -150,7 +151,7 @@
     </div>
     <div class="layers panel" id="layers">
       <button class="panel-hd" id="layers-hd" aria-expanded="true" aria-controls="layers-body">
-        <span class="sec-title">MAP LAYERS</span><span class="sum" id="layers-sum"></span><span class="chev" aria-hidden="true"></span>
+        <span class="sec-title">MAP LAYERS</span><span class="sum" id="layers-sum"></span><span class="lyr-x" aria-hidden="true">×</span>
       </button>
       <div class="panel-body" id="layers-body">
         <label class="basemap"><span class="lbl">BASEMAP</span><select id="basemap"></select></label>
@@ -175,7 +176,7 @@
         <div class="zcov" id="zcov">
           <button class="toggle" id="t-zcov"><span class="track"><span class="knob"></span></span>
             <span><b>Threat reach (terrain LOS)</b><br><small id="zcov-status">Where each threat can engage</small></span></button>
-          <label class="zcov-alt" title="Height of the aircraft above the ground used for the reach shading">AIRCRAFT<input id="zcov-alt" class="mono" inputmode="decimal" autocomplete="off"><span id="zcov-u">m AGL</span></label>
+          <label class="zcov-alt" title="Height of the aircraft above the ground used for the reach shading">AIRCRAFT<select id="zcov-src" title="Fixed height, or follow the selected vehicle's live height above ground"><option value="fixed">Fixed</option><option value="live">Live vehicle</option></select><input id="zcov-alt" class="mono" inputmode="decimal" autocomplete="off"><span id="zcov-u">m AGL</span></label>
         </div>
         <div class="plan-only losbox">
           <button class="toggle" id="t-los"><span class="track"><span class="knob"></span></span>
@@ -189,6 +190,21 @@
             <label class="full chkrow"><input type="checkbox" id="los-fres"> Keep 60 % of the Fresnel zone clear</label>
           </div>
         </div>
+        <div class="lg-title">LEGEND</div>
+        <div class="legend" id="legend">
+          <span><i class="sw route"></i>Route</span>
+          <span><i class="sw home"></i>Home</span>
+          <span class="vs-only"><i class="sw vis"></i>Visible</span>
+          <span class="vs-only"><i class="sw mask"></i>Masked by terrain</span>
+          <span class="cam-only"><i class="sw cam"></i><span id="cam-leg">Camera view</span></span>
+          <span class="adsb-only"><i class="sw adsb"></i>ADS-B traffic</span>
+          <span class="wx-only"><i class="sw rain"></i>Precipitation</span>
+          <span class="z-leg"><i class="sw zin"></i>Fence keep-in</span>
+          <span class="z-leg"><i class="sw zout"></i>Keep-out / no-fly</span>
+          <span class="z-leg"><i class="sw zthr"></i>Threat reach</span>
+          <span class="a6-leg"><i class="sw a6f"></i>Own (APP-6)</span>
+          <span class="a6-leg"><i class="sw a6h"></i>Hostile (APP-6)</span>
+        </div>
       </div>
     </div>
 
@@ -200,20 +216,28 @@
     </div>
 
     <div class="modebar fly-only" id="modebar" hidden aria-label="Flight modes: press and hold 1.5 s"></div>
-    <div class="legend" id="legend">
-      <span><i class="sw route"></i>Route</span>
-      <span><i class="sw home"></i>Home</span>
-      <span class="vs-only"><i class="sw vis"></i>Visible</span>
-      <span class="vs-only"><i class="sw mask"></i>Masked by terrain</span>
-      <span class="cam-only"><i class="sw cam"></i><span id="cam-leg">Camera view</span></span>
-      <span class="wx-only"><i class="sw rain"></i>Precipitation</span>
-      <span class="z-leg"><i class="sw zin"></i>Fence keep-in</span>
-      <span class="z-leg"><i class="sw zout"></i>Keep-out / no-fly</span>
-      <span class="z-leg"><i class="sw zthr"></i>Threat reach</span>
-      <span class="a6-leg"><i class="sw a6f"></i>Own (APP-6)</span>
-      <span class="a6-leg"><i class="sw a6h"></i>Hostile (APP-6)</span>
-    </div>
   </main>
+
+  <!-- PARAMETERS (replaces Mission Planner's CONFIG under the same top bar): operator reads, engineer writes -->
+  <section class="prefs params" id="params" hidden aria-label="Parameters">
+    <div class="pm-in">
+      <div class="pf-hd">
+        <h2>PARAMETERS</h2><span class="mono accent" id="pm-veh">no vehicle</span><span class="muted" id="pm-count"></span>
+        <span class="spacer"></span>
+        <input id="pm-q" class="pm-q" placeholder="Search name or description" autocomplete="off" spellcheck="false">
+        <label class="chk pm-chg"><input type="checkbox" id="pm-chg"> Changed from default</label>
+        <button class="pbtn" id="pm-refresh" title="Read every parameter from the vehicle again">Read from vehicle</button>
+        <button class="pbtn" id="pm-write" disabled>Write changes</button>
+        <button class="pbtn" id="pm-close">Close (Esc)</button>
+      </div>
+      <div class="pm-role" id="pm-role"></div>
+      <div class="pm-body">
+        <nav class="pm-groups" id="pm-groups" aria-label="Subsystems"></nav>
+        <div class="pm-list" id="pm-list"></div>
+      </div>
+      <div class="hint pm-foot">Calibration, firmware and Mission Planner's tuning pages: <button class="linkbtn" id="pm-native">open Mission Planner's own config</button> (engineer PIN; its own top bar).</div>
+    </div>
+  </section>
 
   <!-- PREFERENCES: an overlay over FLY / PLAN; engineer sections show to the operator, locked -->
   <section class="prefs" id="prefs" hidden aria-label="Preferences">
@@ -240,6 +264,24 @@
             <div class="hint" id="vo-note"></div>
           </div>
         </div>
+        <div class="pf-card"><div class="pf-t">VEHICLES ON THE MAP</div>
+          <div class="pf-rows">
+            <label class="chk"><input type="checkbox" id="vl-cog"> Course line (where it is going, over the ground)</label>
+            <label class="chk"><input type="checkbox" id="vl-nav"> Line to the target waypoint (nav bearing)</label>
+            <label class="chk"><input type="checkbox" id="vl-turn"> Turn radius circle while banking</label>
+            <label>Course line length<select id="vl-sec"><option value="30">30 s of travel</option><option value="60">60 s of travel</option><option value="120">2 min of travel</option><option value="300">5 min of travel</option></select></label>
+            <label class="chk"><input type="checkbox" id="vl-fade"> Fade the vehicles that are not selected</label>
+          </div>
+        </div>
+        <div class="pf-card"><div class="pf-t">ADS-B TRAFFIC <span class="pf-tag" id="tr-tag"></span></div>
+          <div class="pf-rows">
+            <label class="chk"><input type="checkbox" id="tr-on"> Show manned traffic on the map</label>
+            <label>Source<input id="tr-server" class="mono" autocomplete="off" spellcheck="false" placeholder="192.168.1.20 or https://api.adsb.lol"></label>
+            <label>Port<input id="tr-port" class="mono" inputmode="numeric" autocomplete="off" placeholder="30003"></label>
+            <div class="row"><button class="pbtn" id="tr-save">Apply</button></div>
+            <div class="hint">A local receiver (dump1090 / readsb, SBS on port 30003) works offline and tells nobody where you are. An http(s) address is an online service: it learns the area you look at. ADS-B reports from the vehicles themselves show too.</div>
+          </div>
+        </div>
         <div class="pf-card"><div class="pf-t">MAP TILES</div>
           <div class="pf-rows">
             <label>Tile source<select id="mp-mode"></select></label>
@@ -261,6 +303,22 @@
             <label>Warning within s<input id="tw-warn" class="mono" inputmode="decimal" autocomplete="off"></label>
             <label>Caution below m above ground<input id="tw-clr" class="mono" inputmode="decimal" autocomplete="off"></label>
             <div class="row"><button class="pbtn" data-save="terrain">Save</button></div>
+          </div>
+        </div>
+        <div class="pf-card eng"><div class="pf-t">CONNECTION <span class="pf-lock">ENGINEER</span></div>
+          <div class="pf-rows">
+            <label class="chk"><input type="checkbox" id="cn-wps"> Read the mission from the vehicle on connect</label>
+            <label class="chk"><input type="checkbox" id="cn-pbg"> Load parameters in the background on connect</label>
+            <label class="chk"><input type="checkbox" id="cn-reset"> Reset the board on USB connect (DTR)</label>
+            <label class="chk"><input type="checkbox" id="cn-slow"> Slow computer: lower map and display refresh (next start)</label>
+            <div class="row"><button class="pbtn" data-save="connect">Save</button></div>
+          </div>
+        </div>
+        <div class="pf-card"><div class="pf-t">LOGS</div>
+          <div class="pf-rows">
+            <label>Telemetry logs<input id="lg-dir" class="mono" readonly></label>
+            <div class="row"><button class="pbtn" id="lg-open">Open folder</button></div>
+            <div class="hint">One .tlog per link, named after the link. Change the folder in Mission Planner's own settings.</div>
           </div>
         </div>
         <div class="pf-card eng"><div class="pf-t">LINK &amp; TELEMETRY <span class="pf-lock">ENGINEER</span></div>
@@ -435,5 +493,6 @@
 <script src="plan.js"></script>
 <script src="zones.js"></script>
 <script src="prefs.js"></script>
+<script src="params.js"></script>
 </body>
 </html>

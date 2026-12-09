@@ -34,11 +34,11 @@ window.OpsDemo = (function () {
     var t = (Date.now() - t0) / 1000;
     var vs = [
       veh('1:1', 'FW-1', 'ArduPlane', 'Auto', true, 38.052 - 0.002 * Math.sin(t / 20), 23.788 + 0.003 * Math.cos(t / 20), 320, 22.2, 117, 62, 96,
-        [H('LINK', 1, '96%', 'GCS packet reception'), H('BATT', 1, '62%', '23.9 V, 14.2 A', '23.9 V'), H('GPS', 1, '3D', '17 sats, HDOP 0.8', '17 sats'), H('EKF', 1, '0.12', 'Max EKF variance ratio'), H('VIBE', 1, '14', 'X 8 Y 9 Z 14 m/s²')], 3),
+        [H('LINK', 1, '96%', 'GCS packet reception'), H('BATT', 1, '62%', '23.9 V, 14.2 A', '23.9 V · 14.2 A'), H('GPS', 1, '3D', '17 sats, HDOP 0.8', '17 sats · HDOP 0.8'), H('EKF', 1, '0.12', 'Max EKF variance ratio'), H('VIBE', 1, '14', 'X 8 Y 9 Z 14 m/s²', 'X 8 Y 9 Z 14')], 3),
       veh('2:1', 'MR-2', 'ArduCopter2', 'Loiter', true, 38.015, 23.690, 180, 0.4, 40, 31, 74,
-        [H('LINK', 2, '74%', 'GCS packet reception'), H('BATT', 2, '31%', '22.1 V, 18.0 A', '22.1 V'), H('GPS', 1, '3D', '14 sats, HDOP 0.9', '14 sats'), H('EKF', 1, '0.21', 'Max EKF variance ratio'), H('VIBE', 1, '22', 'X 12 Y 15 Z 22 m/s²')], 0),
+        [H('LINK', 2, '74%', 'GCS packet reception'), H('BATT', 2, '31%', '22.1 V, 18.0 A', '22.1 V · 18.0 A'), H('GPS', 1, '3D', '14 sats, HDOP 0.9', '14 sats · HDOP 0.9'), H('EKF', 1, '0.21', 'Max EKF variance ratio'), H('VIBE', 1, '22', 'X 12 Y 15 Z 22 m/s²', 'X 12 Y 15 Z 22')], 0),
       veh('3:1', 'UGV-3', 'ArduRover', 'RTL', true, 37.985, 23.660, 0, 2.1, 250, 18, 45,
-        [H('LINK', 3, '45%', 'GCS packet reception'), H('BATT', 3, '18%', '21.2 V, 6.0 A', '21.2 V'), H('GPS', 1, '3D', '12 sats, HDOP 1.1', '12 sats'), H('EKF', 1, '0.30', 'Max EKF variance ratio'), H('VIBE', 1, '9', 'X 4 Y 6 Z 9 m/s²')], 0)
+        [H('LINK', 3, '45%', 'GCS packet reception'), H('BATT', 3, '18%', '21.2 V, 6.0 A', '21.2 V · 6.0 A'), H('GPS', 1, '3D', '12 sats, HDOP 1.1', '12 sats · HDOP 1.1'), H('EKF', 1, '0.30', 'Max EKF variance ratio'), H('VIBE', 1, '9', 'X 4 Y 6 Z 9 m/s²', 'X 4 Y 6 Z 9')], 0)
     ];
     vs[1].zones = ['Exposed to MANPADS 1 · 2.4 km, line of sight'];
     vs.forEach(function (v) {
@@ -54,7 +54,10 @@ window.OpsDemo = (function () {
     for (var r = 0; r < 6; r++) for (var c = 0; c < 6; c++)
       grid.push({ lat: 38.13 - r * 0.036, lon: 23.58 + c * 0.0455, windDir: 285 + r * 3, windKt: 10 + c * 2 + r, precip: (r < 2 && c < 3) ? 1.4 + r : 0 });
     return {
-      type: 'state', product: 'HCDI GCS', role: role, sim: sim, simLog: simLog.splice(0), planDefaults: { minClearance: 60, defaultAlt: 120, defaultFrame: 'REL' }, links: demoLinks(),
+      type: 'state', product: 'HCDI GCS', role: role,
+      traffic: window.__demoPrefs && window.__demoPrefs.traffic.enabled ? [
+        { id: '4691d2', lat: 37.99 + Math.sin(t / 90) * 0.05, lon: 23.55 + t * 0.0004 % 0.3, alt: 3350, hdg: 78, spd: 120, cs: 'AEE602', sq: 2301, thr: 0, age: 1 },
+        { id: '468a13', lat: 38.06, lon: 23.70 - t * 0.0003 % 0.2, alt: 610, hdg: 265, spd: 55, cs: 'SXHAN', sq: 7000, thr: 1, age: 2 }] : [], sim: sim, simLog: simLog.splice(0), planDefaults: { minClearance: 60, defaultAlt: 120, defaultFrame: 'REL' }, links: demoLinks(),
       link: { connected: true, port: 'COM6', baud: '57600', ports: ['COM6', 'UDP', 'TCP', 'AUTO'], bauds: ['57600', '115200'] },
       vehicles: vs,
       commands: [{ label: 'Loiter here', mode: 'Loiter' }, { label: 'Return (RTL)', mode: 'RTL', caution: true }, { label: 'Resume mission', mode: 'Auto' }],
@@ -236,13 +239,43 @@ window.OpsDemo = (function () {
     return { type: 'zonesImportResult', ok: true, file: file, title: val(doc.documentElement.children[0], 'name'), items: items,
       skipped: Object.keys(skipped).map(function (k) { return skipped[k] + ' ' + k; }), warnings: [] };
   }
+  var dparams = null;
+  function paramsMsg(m) {
+    if (!dparams) {
+      dparams = [
+        ['ARMING_CHECK', 1, 'Arming and failsafe', 'Arm Checks to Perform (bitmask)', 'Checks prior to arming motor.', '', '', '', 1],
+        ['BATT_CAPACITY', 22000, 'Battery and power', 'Battery capacity', 'Capacity of the battery in mAh when full', 'mAh', '', '', 3300],
+        ['FS_LONG_TIMEOUT', 5, 'Arming and failsafe', 'Long failsafe timeout', 'The time in seconds that a failsafe condition has to persist before a long failsafe event will occur.', 's', '1 300', '', 5],
+        ['FS_LONG_ACTN', 1, 'Arming and failsafe', 'Long failsafe action', 'The action to take on a long (FS_LONG_TIMEOUT seconds) failsafe event.', '', '', '0:Continue,1:ReturnToLaunch,2:Glide,3:Deploy Parachute', 0],
+        ['RTL_ALTITUDE', 100, 'Navigation and mission', 'RTL altitude', 'Target altitude above home for RTL mode.', 'm', '-1 1000', '', 100],
+        ['AIRSPEED_CRUISE', 22, 'Fixed-wing control', 'Target cruise airspeed', 'Target cruise airspeed in m/s in automatic throttle modes.', 'm/s', '5 100', '', 15],
+        ['Q_ENABLE', 1, 'VTOL (QuadPlane)', 'Enable QuadPlane', 'This enables QuadPlane functionality, assuming multicopter motors start on output 5.', '', '', '0:Disable,1:Enable,2:Enable VTOL AUTO', 0, 1],
+        ['SYSID_THISMAV', 1, 'Serial ports and telemetry', 'MAVLink system ID of this vehicle', 'Allows setting an individual MAVLink system id for this vehicle.', '', '1 255', '', 1],
+        ['SERIAL1_BAUD', 57, 'Serial ports and telemetry', 'Telem1 Baud Rate', 'The baud rate used on the Telem1 port.', '', '', '1:1200,2:2400,4:4800,9:9600,19:19200,38:38400,57:57600,111:111100,115:115200', 57],
+        ['LOG_BITMASK', 65535, 'Logging', 'Log bitmask', 'Bitmap of what log types to enable in on-board logging.', '', '', '', 65535]
+      ].map(function (r) { return { n: r[0], v: r[1], g: r[2], dn: r[3], d: r[4], u: r[5] || undefined, r: r[6] || undefined, o: r[7] || undefined, def: r[8], rb: r[9] ? true : undefined }; });
+    }
+    if (m.type === 'paramsGet' || m.type === 'paramsRefresh') {
+      if (m.type === 'paramsRefresh') later(20, { type: 'paramsProgress', text: 'Reading parameters (demo)…' });
+      return later(m.type === 'paramsRefresh' ? 600 : 60, { type: 'paramsData', key: active, name: 'FW-1', fw: 'ArduPlane', count: dparams.length, total: dparams.length, engineer: role === 'ENGINEER', params: JSON.parse(JSON.stringify(dparams)) });
+    }
+    if (m.type === 'paramSet') {
+      if (role !== 'ENGINEER') return later(30, { type: 'paramResult', name: m.name, ok: false, text: 'Not written: engineer only (unlock with the engineer PIN)' });
+      var p = dparams.filter(function (x) { return x.n === m.name; })[0];
+      if (p && p.r) { var lh = p.r.split(' '); if (m.value < +lh[0] || m.value > +lh[1]) return later(30, { type: 'paramResult', name: m.name, ok: false, text: 'Not written: ' + m.name + ' ' + m.value + ' is outside the documented range ' + lh[0] + ' to ' + lh[1], value: p.v }); }
+      if (p) p.v = m.value;
+      return later(120, { type: 'paramResult', name: m.name, ok: true, text: 'FW-1: ' + m.name + ' = ' + m.value + (p && p.rb ? ' · takes effect after a reboot' : ''), value: m.value, reboot: !!(p && p.rb) });
+    }
+  }
   function prefs(m) {
     if (m.type === 'prefsGet' || m.type === 'prefsSet') {
       var dp = window.__demoPrefs = window.__demoPrefs || { camera: { fov: 60, specs: false, maxRange: 15000 }, terrain: { enabled: true, lookahead: 30, warn: 15, clearance: 30 },
-        link: { gcsId: 255, rates: { attitude: 4, position: 2, status: 2, rc: 2, sensors: 2 } }, map: { mode: 'ServerAndCache', modes: ['ServerOnly', 'ServerAndCache', 'CacheOnly'] } };
+        link: { gcsId: 255, rates: { attitude: 4, position: 2, status: 2, rc: 2, sensors: 2 } }, map: { mode: 'ServerAndCache', modes: ['ServerOnly', 'ServerAndCache', 'CacheOnly'] },
+        traffic: { enabled: false, server: '192.168.1.20', port: '30003' }, connect: { loadWps: true, paramsBg: true, resetOnConnect: false, slow: false } };
       var res = null;
       if (m.type === 'prefsSet') {
-        if (m.section !== 'map' && role !== 'ENGINEER') res = { type: 'prefsResult', section: m.section, ok: false, text: 'Not saved: engineer only: unlock with the engineer PIN first' };
+        if (m.section === 'openLogs') res = { type: 'prefsResult', section: m.section, ok: true, text: 'Opened the log folder (demo)' };
+        else if (m.section !== 'map' && m.section !== 'traffic' && role !== 'ENGINEER') res = { type: 'prefsResult', section: m.section, ok: false, text: 'Not saved: engineer only: unlock with the engineer PIN first' };
         else {
           if (m.section === 'map') dp.map.mode = m.values.mode;
           else if (m.section === 'link') { dp.link.gcsId = m.values.gcsId; Object.keys(m.values.rates).forEach(function (k) { if (m.values.rates[k] != null) dp.link.rates[k] = m.values.rates[k]; }); }
@@ -251,7 +284,7 @@ window.OpsDemo = (function () {
         }
       }
       if (res) later(30, res);
-      return later(40, Object.assign({ type: 'prefsData', engineer: role === 'ENGINEER', files: { prefs: 'Documents\\Mission Planner\\opsgcs-prefs.json' } }, JSON.parse(JSON.stringify(dp))));
+      return later(40, Object.assign({ type: 'prefsData', engineer: role === 'ENGINEER', files: { prefs: 'Documents\\Mission Planner\\opsgcs-prefs.json', logs: 'Documents\\Mission Planner\\logs' } }, JSON.parse(JSON.stringify(dp))));
     }
     if (m.type === 'engScreen' && role !== 'ENGINEER') { role = 'ENGINEER'; if (m.screen === 'SIM') return later(40, { type: 'engOpen', screen: 'SIM' }); return; }
   }
@@ -336,6 +369,7 @@ window.OpsDemo = (function () {
       if (/^plan/.test(m.type)) return plan(m);
       if (/^zone/.test(m.type)) return zones(m);
       if (/^prefs/.test(m.type) || m.type === 'engScreen') return prefs(m);
+      if (/^param/.test(m.type)) return paramsMsg(m);
       if (/^link/.test(m.type)) return linkMsg(m);
       if (/^mission/.test(m.type)) return libMsg(m);
       if (m.type === 'layers') { if (m.viewshed != null) layers.viewshed = m.viewshed; if (m.weather != null) layers.weather = m.weather; if (m.source) layers.source = m.source; }

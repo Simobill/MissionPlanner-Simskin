@@ -66,7 +66,24 @@ namespace MissionPlanner.OpsGCS
                     ["mode"] = GMap.NET.GMaps.Instance.Mode.ToString(),
                     ["modes"] = new JArray(Enum.GetNames(typeof(GMap.NET.AccessMode)))
                 },
-                ["files"] = new JObject { ["prefs"] = System.IO.Path.Combine(Settings.GetUserDataDirectory(), OpsPrefs.FileName) }
+                ["traffic"] = new JObject
+                {
+                    ["enabled"] = MainV2.instance.EnableADSB,
+                    ["server"] = Settings.Instance["adsbserver"] ?? "https://api.adsb.lol",
+                    ["port"] = Settings.Instance["adsbport"] ?? "30003"
+                },
+                ["connect"] = new JObject
+                {
+                    ["loadWps"] = Settings.Instance.GetBoolean("loadwpsonconnect"),
+                    ["paramsBg"] = Settings.Instance.GetBoolean("Params_BG"),
+                    ["resetOnConnect"] = Settings.Instance.GetBoolean("CHK_resetapmonconnect"),
+                    ["slow"] = Settings.Instance.GetBoolean("SlowMachine")
+                },
+                ["files"] = new JObject
+                {
+                    ["prefs"] = System.IO.Path.Combine(Settings.GetUserDataDirectory(), OpsPrefs.FileName),
+                    ["logs"] = Settings.Instance.LogDir
+                }
             };
         }
 
@@ -86,7 +103,12 @@ namespace MissionPlanner.OpsGCS
             string why = null, done = null;
             try
             {
-                if (section != "map" && _role != OpsRole.Engineer)
+                if (section == "openLogs")
+                {
+                    System.Diagnostics.Process.Start("explorer.exe", "\"" + Settings.Instance.LogDir + "\"");
+                    done = "Opened the log folder";
+                }
+                else if (section != "map" && section != "traffic" && _role != OpsRole.Engineer)
                 {
                     why = "engineer only: unlock with the engineer PIN first";
                 }
@@ -136,6 +158,38 @@ namespace MissionPlanner.OpsGCS
                     Settings.Instance.Save();
                     done = "Link: GCS id " + MAVLinkInterface.gcssysid + "; stream rates sent to every vehicle";
                 }
+                else if (section == "traffic")
+                {
+                    // ADS-B through Mission Planner's own client: a local receiver (host + port, SBS on 30003) or an
+                    // http(s) API (online)
+                    var on = v.Value<bool?>("enabled") ?? MainV2.instance.EnableADSB;
+                    var server = ((string)v["server"] ?? Settings.Instance["adsbserver"] ?? "").Trim().TrimEnd('/');
+                    if (server.Length > 0)
+                        Settings.Instance["adsbserver"] = server;
+                    var port = ((string)v["port"] ?? "").Trim();
+                    int pn;
+                    if (port.Length > 0 && int.TryParse(port, out pn) && pn > 0 && pn < 65536)
+                        Settings.Instance["adsbport"] = pn.ToString();
+                    Settings.Instance["enableadsb"] = on.ToString();
+                    MainV2.instance.EnableADSB = false;   // restart with the new source
+                    MainV2.instance.adsbPlanes.Clear();
+                    if (on)
+                        MainV2.instance.EnableADSB = true;
+                    Settings.Instance.Save();
+                    done = on ? "ADS-B traffic from " + Settings.Instance["adsbserver"] + (server.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? " (online)" : ":" + Settings.Instance["adsbport"]) : "ADS-B traffic off";
+                }
+                else if (section == "connect")
+                {
+                    foreach (var kv in new[] { new[] { "loadWps", "loadwpsonconnect" }, new[] { "paramsBg", "Params_BG" }, new[] { "resetOnConnect", "CHK_resetapmonconnect" }, new[] { "slow", "SlowMachine" } })
+                    {
+                        var b = v.Value<bool?>(kv[0]);
+                        if (b.HasValue)
+                            Settings.Instance[kv[1]] = b.Value.ToString();
+                    }
+
+                    Settings.Instance.Save();
+                    done = "Connection options saved (slow computer applies at the next start)";
+                }
                 else if (section == "map")
                 {
                     GMap.NET.AccessMode mode;
@@ -165,6 +219,35 @@ namespace MissionPlanner.OpsGCS
             _web.Post(new JObject { ["type"] = "prefsResult", ["section"] = section, ["ok"] = why == null, ["text"] = why == null ? done : "Not saved: " + why });
             _web.Post(PrefsJson());
             return true;
+        }
+
+        /// <summary>ADS-B aircraft Mission Planner knows of (local receiver, API, or ADSB_VEHICLE from a vehicle), newest 300.</summary>
+        private static JArray TrafficJson()
+        {
+            var arr = new JArray();
+            try
+            {
+                var now = DateTime.Now;
+                foreach (var kv in MainV2.instance.adsbPlanes.ToArray().OrderByDescending(p => p.Value.Time).Take(300))
+                {
+                    var p = kv.Value;
+                    var age = (now - p.Time).TotalSeconds;
+                    if (age > 60 || (p.Lat == 0 && p.Lng == 0))
+                        continue;
+                    arr.Add(new JObject
+                    {
+                        ["id"] = kv.Key, ["lat"] = p.Lat, ["lon"] = p.Lng, ["alt"] = Math.Round(p.Alt), ["hdg"] = Math.Round(p.Heading),
+                        ["spd"] = Math.Round(p.Speed, 1), ["cs"] = (p.CallSign ?? "").Trim(), ["sq"] = p.Squawk, ["thr"] = (int)p.ThreatLevel,
+                        ["age"] = Math.Round(age)
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Debug("OpsGCS traffic", ex);
+            }
+
+            return arr;
         }
 
         /// <summary>Stream rates (Hz) as Mission Planner's Planner page sets them, sent to every vehicle on every link.</summary>

@@ -301,10 +301,14 @@ namespace MissionPlanner.OpsGCS
             foreach (var h in r.Health ?? new List<HealthItem>())
             {
                 var o = new JObject { ["key"] = h.Key, ["level"] = (int)h.Level, ["value"] = h.Value, ["detail"] = h.Detail };
+                // the top strip carries the detail too, so one vehicle can be flown with the left panel folded
                 if (h.Key == "BATT" && s.Connected && s.BatteryVoltage > 0)
-                    o["extra"] = s.BatteryVoltage.ToString("0.0", CultureInfo.InvariantCulture) + " V";
+                    o["extra"] = s.BatteryVoltage.ToString("0.0", CultureInfo.InvariantCulture) + " V · " +
+                                 s.BatteryCurrentA.ToString("0.0", CultureInfo.InvariantCulture) + " A";
                 if (h.Key == "GPS" && s.Connected)
-                    o["extra"] = s.Satellites + " sats";
+                    o["extra"] = s.Satellites + " sats · HDOP " + s.Hdop.ToString("0.0", CultureInfo.InvariantCulture);
+                if (h.Key == "VIBE" && s.Connected)
+                    o["extra"] = string.Format(CultureInfo.InvariantCulture, "X {0:0} Y {1:0} Z {2:0}", s.VibeX, s.VibeY, s.VibeZ);
                 health.Add(o);
             }
 
@@ -332,6 +336,8 @@ namespace MissionPlanner.OpsGCS
                 ["as"] = Math.Round(s.AirspeedMs, 2),
                 ["vs"] = Math.Round(s.ClimbMs, 2),
                 ["hdg"] = Math.Round(s.Heading, 1),
+                ["cog"] = Math.Round(r.Mav.cs.groundcourse, 1),
+                ["navBrg"] = Math.Round(r.Mav.cs.nav_bearing, 1),
                 ["roll"] = Math.Round(s.Roll, 1),
                 ["pitch"] = Math.Round(s.Pitch, 1),
                 ["battPct"] = s.BatteryRemainingPct,
@@ -506,6 +512,9 @@ namespace MissionPlanner.OpsGCS
                 _vsDirty = false;
             }
 
+            if (MainV2.instance.EnableADSB)
+                st["traffic"] = TrafficJson();
+
             if (_camDirty && _camJson != null)
             {
                 st["camView"] = _camJson;
@@ -608,7 +617,7 @@ namespace MissionPlanner.OpsGCS
                     break;
 
                 default:
-                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m))
+                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m) && !HandleParamsMessage(type, m))
                         HandlePlanMessage(type, m);
                     break;
             }
