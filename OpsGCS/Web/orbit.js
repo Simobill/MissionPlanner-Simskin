@@ -144,11 +144,12 @@
     menu.style.top = Math.max(8, tgAt.y - menu.offsetHeight - 8) + 'px';
   });
 
-  // ---------------------------------------------------------------- ORBIT mode from the mode bar: camera on the centre
+  // ---------------------------------------------------------------- circling modes from the mode bar: camera on the centre
+  // Plane LOITER (the hold) and Copter CIRCLE circle a point, so the camera is put on it. Hover holds leave it alone.
   Ops.onModeSent = function (label, mode, key) {
-    if (label !== 'ORBIT') return;
     var v = veh();
     if (!v || v.key !== key) return;
+    if (!(label === 'CIRCLE' || (label === 'LOITER' && v.vclass === 'Plane' && /^loiter$/i.test(mode)))) return;
     var c = L.latLng(v.lat, v.lon);
     if (/circle/i.test(mode)) {
       // Copter CIRCLE centres CIRCLE_RADIUS ahead of the nose

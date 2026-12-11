@@ -237,6 +237,7 @@ namespace MissionPlanner.OpsGCS
             {
                 var vj = VehicleJson(r);
                 AddFleetFields(vj, (int)r.Mav.sysid);
+                vj["distTrav"] = Math.Round(Travelled(r));
                 ZoneJson(r, vj);
                 TerrainJson(r, vj);
                 vehicles.Add(vj);
@@ -358,6 +359,60 @@ namespace MissionPlanner.OpsGCS
             };
             v["home"] = s.HasHome ? new JObject { ["lat"] = s.HomeLat, ["lon"] = s.HomeLon, ["alt"] = Math.Round(s.HomeAltAmsl, 1) } : null;
             return v;
+        }
+
+        private class TravelLog
+        {
+            public double Lat = double.NaN, Lon, Metres;
+            public bool Armed;
+        }
+
+        private readonly Dictionary<string, TravelLog> _travel = new Dictionary<string, TravelLog>();
+
+        /// <summary>
+        /// Ground distance flown this sortie, metres: counts from arming, kept after disarming until the next arm.
+        /// Points closer than 3 m to the last counted one are skipped, so GPS wander while hovering or parked adds
+        /// nothing (a tight curve is cut by at most that much).
+        /// </summary>
+        private double Travelled(FleetRow r)
+        {
+            var key = r.Mav.sysid + ":" + r.Mav.compid;
+            var s = r.Snapshot;
+            TravelLog t;
+            if (!_travel.TryGetValue(key, out t))
+                _travel[key] = t = new TravelLog();
+            if (s == null || !s.Connected)
+                return t.Metres;
+            if (s.Armed && !t.Armed)
+            {
+                t.Metres = 0; // new sortie
+                t.Lat = double.NaN;
+            }
+
+            t.Armed = s.Armed;
+            if (!s.Armed || !s.HasPosition)
+                return t.Metres;
+            if (double.IsNaN(t.Lat))
+            {
+                t.Lat = s.Lat;
+                t.Lon = s.Lon;
+                return t.Metres;
+            }
+
+            var d = Viewshed.DistanceM(t.Lat, t.Lon, s.Lat, s.Lon);
+            if (d >= 3 && d < 5000) // a jump of kilometres is a GPS glitch or a relink, not flight
+            {
+                t.Metres += d;
+                t.Lat = s.Lat;
+                t.Lon = s.Lon;
+            }
+            else if (d >= 5000)
+            {
+                t.Lat = s.Lat;
+                t.Lon = s.Lon;
+            }
+
+            return t.Metres;
         }
 
         private JObject WeatherJson(VehicleSnapshot veh)

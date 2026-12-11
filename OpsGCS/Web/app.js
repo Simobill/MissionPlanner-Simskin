@@ -871,31 +871,57 @@
 
   // ---------------------------------------------------------------- mode bar (FLY map, bottom right)
   // Main modes by vehicle class, by operator name. Press and hold 1.5 s on the button itself; release early cancels.
-  // Copter LOITER holds position, so there it is HOVER and ORBIT is CIRCLE. Only modes the vehicle offers appear.
+  // LOITER is the standby / hold button: "stay where you are now", whatever the vehicle. The flight mode sent for it
+  // is the one that really holds the present position (holdMode). MISSION afterwards resumes at the current waypoint.
+  // Only modes the vehicle offers appear.
   var MODEBAR = {
-    Plane: [['MISSION', 'AUTO'], ['ORBIT', 'LOITER'], ['RETURN', 'RTL', 1], ['LAND', 'QLAND', 1]],
-    Copter: [['MISSION', 'AUTO'], ['HOVER', 'LOITER'], ['ORBIT', 'CIRCLE'], ['RETURN', 'RTL', 1], ['LAND', 'LAND', 1]],
-    Rover: [['MISSION', 'AUTO'], ['HOLD', 'HOLD'], ['ORBIT', 'LOITER'], ['RETURN', 'RTL', 1]]
+    Plane: [['MISSION', 'AUTO'], ['LOITER', 'HOLD'], ['RETURN', 'RTL', 1], ['LAND', 'QLAND', 1]],
+    Copter: [['MISSION', 'AUTO'], ['LOITER', 'HOLD'], ['CIRCLE', 'CIRCLE'], ['RETURN', 'RTL', 1], ['LAND', 'LAND', 1]],
+    Rover: [['MISSION', 'AUTO'], ['LOITER', 'HOLD'], ['RETURN', 'RTL', 1]]
   };
+  /* The mode that holds this vehicle at its present position:
+     Plane: LOITER circles the point where it was entered, at the present altitude, radius WP_LOITER_RAD.
+       Hovering in a Q mode: QLOITER (LOITER would start a transition to forward flight).
+     Copter: BRAKE stops and holds position and altitude and ignores the sticks. LOITER would follow any stick
+       that is off centre (a low throttle stick descends), so it is not a hands-off hold.
+     Rover: HOLD stops. A boat drifts in HOLD, so a boat (MAV_TYPE 11) gets LOITER, which keeps station. */
+  function holdMode(v, avail) {
+    var cur = String(v.mode || '').toUpperCase();
+    if (v.vclass === 'Plane') return /^Q/.test(cur) && avail.QLOITER ? 'QLOITER' : 'LOITER';
+    if (v.vclass === 'Copter') return avail.BRAKE ? 'BRAKE' : 'LOITER';
+    if (v.vclass === 'Rover') return v.mavType === 11 && avail.LOITER ? 'LOITER' : 'HOLD';
+    return 'LOITER';
+  }
+  function holdText(v, mode) {
+    if (mode === 'LOITER' && v.vclass === 'Plane') return 'circles this point at ' + U.a(v.alt) + (v.settings && v.settings.orbitRadius ? ', radius ' + fmtDist(v.settings.orbitRadius) : '');
+    if (mode === 'QLOITER') return 'hovers here (QLOITER: centre the sticks if a transmitter is on)';
+    if (mode === 'BRAKE') return 'stops and holds this position and ' + U.a(v.alt) + ', sticks ignored';
+    if (mode === 'LOITER' && v.vclass === 'Copter') return 'holds here (LOITER: centre the sticks if a transmitter is on)';
+    if (mode === 'LOITER') return 'keeps station on this point';
+    if (mode === 'HOLD') return 'stops here';
+    return 'holds here';
+  }
   var mbSig = '', mbHold = null;
   function renderModeBar(s, v) {
     var bar = $('modebar');
     var list = v && v.connected && MODEBAR[v.vclass];
     var avail = {};
     ((s && s.modes) || []).forEach(function (n) { avail[String(n).toUpperCase()] = n; });
-    var items = (list || []).filter(function (m) { return avail[m[1]]; });
+    var items = (list || []).map(function (m) { return m[1] === 'HOLD' && m[0] === 'LOITER' ? [m[0], holdMode(v, avail), 0, 1] : m; })
+      .filter(function (m) { return avail[m[1]]; });
     bar.hidden = !items.length;
     if (!items.length) { mbSig = ''; return; }
     var cur = String(v.mode || '').toUpperCase();
-    var sig = v.key + '|' + items.map(function (m) { return m[1]; }).join(',') + '|' + cur + '|' + GO.on;
+    var sig = v.key + '|' + items.map(function (m) { return m[1]; }).join(',') + '|' + cur + '|' + GO.on + '|' + Math.round((v.alt || 0) / 10);
     fitLegend();
     if (sig === mbSig) return;
     if (mbHold) return;                  // do not rebuild under a finger
     mbSig = sig;
     bar.innerHTML = '<div class="who">MODE<b>' + esc(v.name) + '</b></div>' + items.map(function (m) {
       var on = cur === m[1] && !GO.on;   // one highlighted button: GO TO armed takes it over until the point is sent or Esc
-      return '<button data-mode="' + esc(avail[m[1]]) + '" data-label="' + m[0] + '" class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' +
-        ' title="' + (on ? 'Current mode' : 'Press and hold 1.5 s: ' + m[0] + ' (' + m[1] + ') on ' + esc(v.name)) + '">' +
+      var tip = on ? 'Current mode' : 'Press and hold 1.5 s: ' + m[0] + ' (' + m[1] + ') on ' + esc(v.name) + (m[3] ? '. Standby: ' + esc(holdText(v, m[1])) + '. MISSION resumes at the current waypoint' : '');
+      return '<button data-mode="' + esc(avail[m[1]]) + '" data-label="' + m[0] + '"' + (m[3] ? ' data-hold="1"' : '') + ' class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' +
+        ' title="' + tip + '">' +
         m[0] + '<small>' + m[1] + '</small><i></i></button>';
     }).join('') + (v.vclass !== 'Rover' && avail.GUIDED ? '<button class="goto" id="mb-target" title="Orbit or point the camera at a zone object within sensor range">TARGET<small>orbit · camera</small></button>' : '') + (avail.GUIDED ? '<button class="goto' + (GO.on ? ' on' : '') + (cur === 'GUIDED' ? ' cur' : '') + '" id="mb-goto" title="Click, then click the map: ' + esc(v.name) + ' flies there in GUIDED (confirm with a 1.5 s hold)">GO TO<small>GUIDED · click map</small></button>' : '');
     fitLegend();
@@ -975,7 +1001,7 @@
       var now = active(S.st);
       if (!now || now.key !== key) { toast('Selected vehicle changed: ' + label + ' not sent', 4000); return; }
       send({ type: 'setMode', key: key, mode: mode });
-      toast(label + ' (' + mode + ') sent to ' + name, 3000);
+      toast(label + ' (' + mode + ') sent to ' + name + (b.dataset.hold ? ': ' + holdText(now, mode.toUpperCase()) : ''), b.dataset.hold ? 5000 : 3000);
       if (Ops.onModeSent) Ops.onModeSent(label, mode, key);
     }, 30) };
   });
@@ -1095,6 +1121,7 @@
     $('m-eta').textContent = v && v.wpDist > 0 && v.gs > 0.5 ? fmtDur(v.wpDist / v.gs) : '--:--';
     $('m-home').textContent = v ? fmtDist(v.distHome) : '--';
     $('m-air').textContent = v ? fmtDur(v.timeInAir) : '--:--';
+    $('m-trav').textContent = v && v.distTrav >= 0 ? fmtDist(v.distTrav) : '--';
     $('m-gs').textContent = v ? U.s(v.gs, 1) : '--';
 
     var prof = m && m.profile || [];
