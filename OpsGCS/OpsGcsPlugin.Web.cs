@@ -236,6 +236,7 @@ namespace MissionPlanner.OpsGCS
             foreach (var r in rows)
             {
                 var vj = VehicleJson(r);
+                AddFleetFields(vj, (int)r.Mav.sysid);
                 ZoneJson(r, vj);
                 TerrainJson(r, vj);
                 vehicles.Add(vj);
@@ -356,7 +357,6 @@ namespace MissionPlanner.OpsGCS
                 ["worst"] = (int)HealthEvaluator.Worst(r.Health ?? new List<HealthItem>())
             };
             v["home"] = s.HasHome ? new JObject { ["lat"] = s.HomeLat, ["lon"] = s.HomeLon, ["alt"] = Math.Round(s.HomeAltAmsl, 1) } : null;
-            AddFleetFields(v, (int)r.Mav.sysid);
             return v;
         }
 
