@@ -38,6 +38,7 @@
     }
   }
   Ops.simToggle = function () { open($('simpanel').hidden); };
+  Ops.simOpen = function () { open(true); };
   $('sim-x').onclick = function () { open(false); };
 
   // ---------------------------------------------------------------- vehicle

@@ -260,7 +260,28 @@
   }
   $('connect').onclick = function () { send({ type: 'connect', port: $('port').value, baud: $('baud').value }); };
   $('port').onchange = $('baud').onchange = function () { S.userPicked = true; };
-  $('role').onclick = function () { send({ type: 'engineer' }); };
+  // the role is a sign only: padlocked buttons ask for the PIN (pin dialog below)
+  var PIN = { mode: 'enter', timer: null };
+  var PIN_FOR = { CONFIG: 'open Mission Planner\'s own config', SIM: 'open the simulator', PREFS: 'change engineer preferences' };
+  function pinClose() { $('pinmodal').hidden = true; $('pin-1').value = $('pin-2').value = ''; clearInterval(PIN.timer); }
+  function pinWait(sec) {
+    clearInterval(PIN.timer);
+    var end = Date.now() + sec * 1000;
+    var tick = function () {
+      var left = Math.ceil((end - Date.now()) / 1000);
+      $('pin-ok').disabled = left > 0;
+      $('pin-err').textContent = left > 0 ? 'Too many wrong PINs: try again in ' + left + ' s' : '';
+      if (left <= 0) { clearInterval(PIN.timer); $('pin-1').focus(); }
+    };
+    tick(); PIN.timer = setInterval(tick, 500);
+  }
+  $('pin-form').onsubmit = function (e) {
+    e.preventDefault();
+    if (!$('pin-1').value) { $('pin-1').focus(); return; }
+    send({ type: 'pinTry', pin: $('pin-1').value, pin2: PIN.mode === 'set' ? $('pin-2').value : undefined });
+  };
+  $('pin-cancel').onclick = pinClose;
+  $('pinmodal').addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); pinClose(); } });
 
   // ---------------------------------------------------------------- links (several MAVLink links at once)
   var LP = { open: false, formSig: '' };
@@ -369,7 +390,14 @@
     var eng = S.st && S.st.role === 'ENGINEER';
     // CONFIG is the web PARAMETERS screen now: anyone reads, the PIN unlocks changes inside it
     if (b.dataset.eng === 'CONFIG') { if (Ops.params) { if (Ops.params.isOpen()) Ops.params.close(); else Ops.params.open(); } return; }
-    if (b.dataset.eng === 'SIM' && eng) { if (Ops.simToggle) Ops.simToggle(); return; }
+    if (b.dataset.eng === 'SIM') {
+      // the simulator lives on PLAN: from PARAMETERS or PREFERENCES go there first
+      var fromOv = (Ops.params && Ops.params.isOpen()) || (Ops.prefs && Ops.prefs.isOpen());
+      if (Ops.params) Ops.params.close();
+      if (Ops.prefs) Ops.prefs.close();
+      if (fromOv || S.screen !== 'PLAN') setScreen('PLAN');
+      if (eng) { if (fromOv && Ops.simOpen) Ops.simOpen(); else if (Ops.simToggle) Ops.simToggle(); return; }
+    }
     send({ type: 'engScreen', screen: b.dataset.eng });   // operator: the host asks for the PIN, then opens it
   });
 
@@ -461,7 +489,7 @@
     var hs = (v && v.health) || keys.map(function (k) { return { key: k, level: 0, value: '--', detail: '' }; });
     $('s-health').innerHTML = hs.map(function (h) {
       var lv = LV[h.level] || 'unknown';
-      return '<div class="cell bl-' + lv + '" title="' + esc(h.detail) + '"><div class="lbl">' + esc(h.key) +
+      return '<div class="cell k-' + esc(h.key) + ' bl-' + lv + '" title="' + esc(h.detail) + '"><div class="lbl">' + esc(h.key) +
         '</div><div class="val mono lv-' + lv + '">' + esc(h.value) + (h.extra ? ' <small>' + esc(h.extra) + '</small>' : '') + '</div></div>';
     }).join('');
   }
@@ -1238,7 +1266,33 @@
 
   Ops.on('linkResult', function (m) { toast(m.text, m.ok ? 3000 : 7000); });
   // engineer screen opened from operator mode: the host took the PIN, now open the page-side one
-  Ops.on('engOpen', function (m) { if (m.screen === 'SIM' && Ops.simToggle) Ops.simToggle(); });
+  Ops.on('pinAsk', function (m) {
+    PIN.mode = m.mode;
+    var set = m.mode === 'set';
+    $('pin-title').textContent = set ? 'Choose an engineer PIN' : 'Enter the engineer PIN';
+    $('pin-why').textContent = set ? 'No engineer PIN is set on this GCS yet. Choose one (4 or more characters) and type it twice.'
+      : 'Needed to ' + (PIN_FOR[m.for] || 'change engineer settings and parameters') + '. Engineer mode locks again after 10 min without input.';
+    $('pin-2').hidden = !set;
+    $('pin-ok').firstChild.textContent = set ? 'Set PIN' : 'Unlock';
+    $('pin-err').textContent = '';
+    $('pinmodal').hidden = false;
+    $('pin-ok').disabled = false;
+    if (m.lockSec > 0) pinWait(m.lockSec); else setTimeout(function () { $('pin-1').focus(); }, 30);
+  });
+  Ops.on('pinResult', function (m) {
+    if (m.ok) { pinClose(); toast(m.text, 3500); return; }
+    $('pin-err').textContent = m.text;
+    $('pin-1').value = $('pin-2').value = '';
+    var w = /again in (\d+) s|Locked for (\d+) s/.exec(m.text);
+    if (w) pinWait(+(w[1] || w[2])); else $('pin-1').focus();
+  });
+  Ops.on('engOpen', function (m) {
+    if (m.screen !== 'SIM') return;
+    if (Ops.params) Ops.params.close();
+    if (Ops.prefs) Ops.prefs.close();
+    if (S.screen !== 'PLAN') setScreen('PLAN');
+    if (Ops.simOpen) Ops.simOpen();
+  });
 
   // ---------------------------------------------------------------- coordinate cursor
   // Thin cross across the whole visible map with WGS84, EPSG:2100 and MGRS readouts. A click on the

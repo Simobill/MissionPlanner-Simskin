@@ -609,7 +609,11 @@ namespace MissionPlanner.OpsGCS
                     break;
 
                 case "engineer":
-                    ToggleRole();
+                    RequestEngineer((string)m["for"]);   // a padlock: PIN in the web dialog, then carry on
+                    break;
+
+                case "pinTry":
+                    PinTry(m);
                     break;
 
                 case "engScreen":
@@ -711,15 +715,15 @@ namespace MissionPlanner.OpsGCS
         {
             if (_role != OpsRole.Engineer)
             {
-                ToggleRole();
-                if (_role != OpsRole.Engineer)
-                    return;
-                if (screen == "SIM" || screen == "PREFS")
-                {
-                    // page-side panels: tell the page to open it now that the role allows
-                    _web.Post(new JObject { ["type"] = "engOpen", ["screen"] = screen });
-                    return;
-                }
+                // the PIN dialog on the page; once accepted EngineerThen opens the screen
+                RequestEngineer(screen);
+                return;
+            }
+
+            if (screen == "SIM" || screen == "PREFS")
+            {
+                _web.Post(new JObject { ["type"] = "engOpen", ["screen"] = screen });
+                return;
             }
 
             var main = MainV2.instance;

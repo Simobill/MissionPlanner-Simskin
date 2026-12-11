@@ -242,6 +242,9 @@ namespace MissionPlanner.OpsGCS.Core
             }
         }
 
+        /// <summary>Engineer mode locks again after this many minutes without mouse or keyboard input; 0 = never.</summary>
+        public int EngineerRelockMin { get; set; } = 10;
+
         public bool EngineerModeAvailable
         {
             get { return !string.IsNullOrWhiteSpace(EngineerPinSha256); }

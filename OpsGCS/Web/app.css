@@ -37,7 +37,7 @@ button,select{font:inherit;color:inherit}
 #port{width:120px}#baud{width:96px}
 .btn-connect{height:30px;padding:0 14px;border:1px solid var(--accent);border-radius:4px;background:#2A2312;color:var(--accent);font-weight:700;letter-spacing:.04em;cursor:pointer}
 .btn-connect.on{border-color:var(--ok);color:var(--ok);background:var(--raised)}
-.role{padding:4px 10px;border:1px solid var(--border);border-radius:4px;background:none;font-weight:600;letter-spacing:.06em;cursor:pointer}
+.role{padding:4px 10px;border:1px solid var(--border);border-radius:4px;background:none;font-weight:600;letter-spacing:.06em;cursor:default;user-select:none}
 .role.eng{border-color:var(--caution);color:var(--caution)}
 .clock{color:var(--text)}
 
@@ -47,6 +47,8 @@ button,select{font:inherit;color:inherit}
 .w120{width:120px}.w150{width:150px}
 .cells{flex:1;display:flex;gap:6px;min-width:0}
 .cells .cell{flex:1;border-left:4px solid var(--unknown)}
+/* cells sized by what they carry: GPS (sats, HDOP) and BATT (V, A) wide, LINK and EKF narrow */
+.cells .cell.k-LINK{flex:.7}.cells .cell.k-EKF{flex:.55}.cells .cell.k-BATT{flex:1.35}.cells .cell.k-GPS{flex:1.6}.cells .cell.k-VIBE{flex:1.1}
 .lbl{font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.02em}
 .val{font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .val small{font-size:12px;color:var(--muted);font-weight:500}
@@ -202,8 +204,14 @@ button,select{font:inherit;color:inherit}
 .facts{display:grid;grid-template-columns:1fr 1fr;row-gap:10px;column-gap:16px;font-size:13px}
 .facts .k{color:var(--muted)}
 .dlg-btns{display:flex;gap:10px;margin-top:12px}
+.dialog.pin{width:420px}
+.pinbox{display:block;width:100%;box-sizing:border-box;height:52px;margin-top:8px;background:var(--raised);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:26px;letter-spacing:.4em;text-align:center}
+.pinbox[hidden]{display:none}
+.pinbox::placeholder{letter-spacing:.05em;font-size:14px}
+.pinbox:focus{outline:none;border-color:var(--caution)}
+.pin-err{min-height:20px;margin-top:8px;color:var(--warning);font-size:13px;font-weight:600}
 .dlg-btns button{height:52px;font-size:15px;font-weight:700;cursor:pointer}
-#dlg-cancel{flex:1;background:var(--raised);border:1px solid var(--border);color:var(--text)}
+#dlg-cancel,#pin-cancel{flex:1;background:var(--raised);border:1px solid var(--border);color:var(--text)}
 .hold{flex:2;position:relative;overflow:hidden;background:#2A2312;border:1px solid var(--caution);color:var(--caution)}
 .hold .fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#E8B32E40}
 .hold span:last-child{position:relative}
@@ -676,7 +684,7 @@ body.ov-open .maptoast{position:fixed;z-index:2100;bottom:24px}
 svg .ax-u{font-size:9px;fill:var(--muted)}
 
 /* mode bar: bottom right of the FLY map; press and hold 1.5 s */
-.modebar{position:absolute;right:12px;bottom:12px;z-index:520;display:flex;align-items:stretch;gap:0;background:#0B1017E6;border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.modebar{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;z-index:520;display:flex;align-items:stretch;gap:0;background:#0B1017E6;border:1px solid var(--border);border-radius:6px;overflow:hidden}
 .modebar[hidden]{display:none}
 .modebar .who{display:flex;flex-direction:column;justify-content:center;padding:0 12px;border-right:1px solid var(--border);font-size:10px;color:var(--muted);letter-spacing:.06em}
 .modebar .who b{font:700 12px 'JetBrains Mono',monospace;color:var(--accent)}

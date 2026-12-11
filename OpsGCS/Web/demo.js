@@ -239,7 +239,7 @@ window.OpsDemo = (function () {
     return { type: 'zonesImportResult', ok: true, file: file, title: val(doc.documentElement.children[0], 'name'), items: items,
       skipped: Object.keys(skipped).map(function (k) { return skipped[k] + ' ' + k; }), warnings: [] };
   }
-  var dparams = null;
+  var dparams = null, pinFor = null;
   function paramsMsg(m) {
     if (!dparams) {
       dparams = [
@@ -286,7 +286,8 @@ window.OpsDemo = (function () {
       if (res) later(30, res);
       return later(40, Object.assign({ type: 'prefsData', engineer: role === 'ENGINEER', files: { prefs: 'Documents\\Mission Planner\\opsgcs-prefs.json', logs: 'Documents\\Mission Planner\\logs' } }, JSON.parse(JSON.stringify(dp))));
     }
-    if (m.type === 'engScreen' && role !== 'ENGINEER') { role = 'ENGINEER'; if (m.screen === 'SIM') return later(40, { type: 'engOpen', screen: 'SIM' }); return; }
+    if (m.type === 'engScreen' && role !== 'ENGINEER') { pinFor = m.screen; return later(30, { type: 'pinAsk', mode: 'enter', for: m.screen, lockSec: 0 }); }
+    if (m.type === 'engScreen' && m.screen === 'SIM') return later(30, { type: 'engOpen', screen: 'SIM' });
   }
   function zones(m) {
     if (m.type === 'zonesImport') return later(150, parseKml(demoKml(), 'sample-airspace.kml'));
@@ -374,7 +375,16 @@ window.OpsDemo = (function () {
       if (/^mission/.test(m.type)) return libMsg(m);
       if (m.type === 'layers') { if (m.viewshed != null) layers.viewshed = m.viewshed; if (m.weather != null) layers.weather = m.weather; if (m.source) layers.source = m.source; }
       if (m.type === 'select') active = m.key;
-      if (m.type === 'engineer') role = role === 'ENGINEER' ? 'OPERATOR' : 'ENGINEER';
+      // demo PIN: 1234
+      if (m.type === 'engineer') { if (role !== 'ENGINEER') { pinFor = m.for || null; later(30, { type: 'pinAsk', mode: 'enter', for: pinFor, lockSec: 0 }); } return; }
+      if (m.type === 'pinTry') {
+        if (m.pin !== '1234') return later(80, { type: 'pinResult', ok: false, text: 'Wrong PIN (demo PIN is 1234)' });
+        role = 'ENGINEER';
+        later(60, { type: 'pinResult', ok: true, text: 'Engineer mode on · locks again after 10 min idle' });
+        if (pinFor === 'SIM') later(90, { type: 'engOpen', screen: 'SIM' });
+        pinFor = null;
+        return;
+      }
       if (m.type === 'simStart') simStart(m);
       if (m.type === 'targets') setTimeout(function () {
         reply({ type: 'targetsData', key: m.key, rangeM: 5000, items: [

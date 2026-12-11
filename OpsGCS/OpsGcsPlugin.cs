@@ -538,7 +538,7 @@ namespace MissionPlanner.OpsGCS
         {
             if (key == RoleToggleKey)
             {
-                MainV2.instance.BeginInvokeIfRequired(ToggleRole);
+                MainV2.instance.BeginInvokeIfRequired(() => { if (WebPin) RoleShortcut(); else ToggleRole(); });
                 return true;
             }
 
@@ -847,6 +847,7 @@ namespace MissionPlanner.OpsGCS
                 }
                 ZonesObserve(rows);
                 TerrainObserve(rows);
+                RelockObserve();
                 CameraObserve(rows.FirstOrDefault(r => r.Active));
                 var activeRow = rows.FirstOrDefault(r => r.Active);
                 if (activeRow != null)

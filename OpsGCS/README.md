@@ -200,8 +200,11 @@ An overlay over FLY / PLAN. Every section is visible to the operator; sections m
 Camera and terrain figures go to `Documents\Mission Planner\opsgcs-prefs.json` (survives a new build) and are
 applied over opsgcs.json at start.
 
-Engineer screens (CONFIG, SIM) stay in the top bar in operator mode with a padlock: a click asks for the PIN and
-opens the screen once it is accepted.
+Engineer screens (PARAMETERS, SIM) stay in the top bar in operator mode with a padlock. The role in the top bar is a
+sign, not a button: every padlock asks for the PIN in an HCDI-style dialog on the page (the host checks it) and then
+carries on with what was clicked. Five wrong PINs lock the prompt for 60 s. Engineer mode locks again after
+`EngineerRelockMin` (opsgcs.json, default 10) minutes without mouse or keyboard input; Ctrl+Shift+E locks at once.
+SIM opens on PLAN, from any screen.
 
 ## ROI (PLAN → ZONES → + ROI)
 

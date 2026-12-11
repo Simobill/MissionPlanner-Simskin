@@ -31,7 +31,7 @@
     <button data-eng="CONFIG" id="eng-params" title="PARAMETERS of the selected vehicle. Operator reads; changing them needs the engineer PIN.">PARAMETERS</button>
     <button data-eng="SIM" title="Simulator (SITL): start simulated vehicles on this map. Engineer PIN.">SIM</button>
   </nav>
-  <button id="role" class="role" title="Ctrl+Shift+E">OPERATOR</button>
+  <span id="role" class="role" role="status" title="Current role. Padlocked buttons ask for the engineer PIN; engineer mode locks again after 10 min without input (Ctrl+Shift+E locks now).">OPERATOR</span>
   <div class="clock mono" id="clock">--:--:--Z</div>
 </header>
 
@@ -471,6 +471,24 @@
       <button id="dlg-cancel">Cancel</button>
       <button id="dlg-hold" class="hold"><span class="fill" id="dlg-fill"></span><span id="dlg-holdtxt">Hold to send</span></button>
     </div>
+  </div>
+</div>
+
+<!-- engineer PIN: the HCDI dialog style; the host checks the PIN -->
+<div class="modal" id="pinmodal" hidden>
+  <div class="dialog pin" role="dialog" aria-labelledby="pin-title" aria-modal="true">
+    <div class="lbl">ENGINEER MODE</div>
+    <h1 id="pin-title">Enter the engineer PIN</h1>
+    <p class="muted" id="pin-why"></p>
+    <form id="pin-form" autocomplete="off">
+      <input type="password" id="pin-1" class="mono pinbox" inputmode="numeric" autocomplete="off" aria-label="PIN">
+      <input type="password" id="pin-2" class="mono pinbox" inputmode="numeric" autocomplete="off" aria-label="PIN again" placeholder="again" hidden>
+      <div class="pin-err" id="pin-err" role="alert"></div>
+      <div class="dlg-btns">
+        <button type="button" id="pin-cancel">Cancel</button>
+        <button type="submit" id="pin-ok" class="hold"><span>Unlock</span></button>
+      </div>
+    </form>
   </div>
 </div>
 
