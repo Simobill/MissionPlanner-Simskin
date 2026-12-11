@@ -67,7 +67,7 @@ namespace MissionPlanner.OpsGCS
         {
             try
             {
-                return Fleet().CallsignOf(mav.sysid) ?? fallback;
+                return Fleet().CallsignOf((int)mav.sysid) ?? fallback;
             }
             catch
             {
@@ -148,7 +148,7 @@ namespace MissionPlanner.OpsGCS
             var veh = new JArray();
             foreach (var r in BuildRows())
             {
-                var b = f.BindingOf(r.Mav.sysid);
+                var b = f.BindingOf((int)r.Mav.sysid);
                 veh.Add(new JObject
                 {
                     ["key"] = r.Mav.sysid + ":" + r.Mav.compid, ["sysid"] = r.Mav.sysid, ["name"] = r.Name,

@@ -200,7 +200,7 @@ namespace MissionPlanner.OpsGCS
 
             // a vehicle bound to a FLEET role uses that role's sensor field of view
             var cfg = _cfg.Camera;
-            var roleFov = Fleet().CameraFovOf(active.Mav.sysid);
+            var roleFov = Fleet().CameraFovOf((int)active.Mav.sysid);
             if (roleFov.HasValue)
                 cfg = new CameraConfig { FovDeg = roleFov.Value, SpecsEntered = true, MaxRangeM = cfg.MaxRangeM, RecomputeMoveM = cfg.RecomputeMoveM };
             var sig = key + "|" + p.Lat.ToString("R") + "|" + p.Lon.ToString("R") + "|" + cfg.FovDeg.ToString("R");

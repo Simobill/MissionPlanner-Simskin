@@ -356,7 +356,7 @@ namespace MissionPlanner.OpsGCS
                 ["worst"] = (int)HealthEvaluator.Worst(r.Health ?? new List<HealthItem>())
             };
             v["home"] = s.HasHome ? new JObject { ["lat"] = s.HomeLat, ["lon"] = s.HomeLon, ["alt"] = Math.Round(s.HomeAltAmsl, 1) } : null;
-            AddFleetFields(v, r.Mav.sysid);
+            AddFleetFields(v, (int)r.Mav.sysid);
             return v;
         }
 
