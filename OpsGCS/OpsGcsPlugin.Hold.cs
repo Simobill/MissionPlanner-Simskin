@@ -236,7 +236,7 @@ namespace MissionPlanner.OpsGCS
                     }
                     else
                     {
-                        var hm = HoldLogic.HoldMode(cls, mode, (int)mav.aptype, Common.getModesList(mav.cs.firmware).Select(x => x.Value));
+                        var hm = HoldLogic.HoldMode(cls, mode, (int)mav.aptype, MissionPlanner.ArduPilot.Common.getModesList(mav.cs.firmware).Select(x => x.Value));
                         if (hm == null)
                         {
                             why = "pause refused and no hold mode on this firmware";
