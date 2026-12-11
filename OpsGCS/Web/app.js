@@ -522,7 +522,12 @@
       var s = stateText(v);
       var worst = LV[v.worst] || 'unknown';
       var bl = lvOf(v, 'BATT'), ll = lvOf(v, 'LINK');
-      return '<button class="veh' + (v.active ? ' active' : '') + '" data-key="' + esc(v.key) + '" style="border-left-color:var(--' + (worst === 'unknown' ? 'unknown' : worst) + ')">' +
+      // returning home: a flashing RETURNING strip; the phase comes from the clock so the 4/s redraw does not restart it
+      var rtl = /^(RTL|QRTL|SMART_RTL|SMARTRTL|AUTO_RTL)$/i.test(v.mode || '');
+      var flash = rtl ? ' style="animation-delay:-' + (Date.now() % 1000) + 'ms"' : '';
+      return '<button class="veh' + (v.active ? ' active' : '') + (rtl ? ' rtl' : '') + '" data-key="' + esc(v.key) + '" style="border-left-color:var(--' + (rtl ? 'warning' : worst === 'unknown' ? 'unknown' : worst) + ')">' +
+        (rtl ? '<div class="rtlbar"' + flash + '>RETURNING HOME' + (v.distHome > 0 ? ' · ' + fmtDist(v.distHome) : '') + '</div>' : '') +
+        (v.paused ? '<div class="pausebar">PAUSED · ' + fmtDur(v.paused.min * 60) + '</div>' : '') +
         '<div class="top"><span class="name mono">' + esc(v.name) + (v.roleTag ? ' <i class="rtag" title="' + esc(v.roleName || '') + '">' + esc(v.roleTag) + '</i>' : '') + '</span><span class="st lv-' + s[1] + '">' + s[0] + ' · ' + esc((v.mode || '--').toUpperCase()) + '</span></div>' +
         '<div class="nums mono"><span class="' + (bl >= 2 ? 'lv-' + LV[bl] : '') + '">BATT ' + (v.battPct >= 0 ? v.battPct + '%' : v.battV.toFixed(1) + 'V') + '</span>' +
         '<span class="' + (ll >= 2 ? 'lv-' + LV[ll] : '') + '">LINK ' + v.linkPct + '%</span>' +
@@ -1125,6 +1130,33 @@
   });
 
   // terrain: projected ground contact / low clearance / possible impact, per vehicle (host checks every 2 s)
+  // ---------------------------------------------------------------- map alerts toggle (caution triangle in the toolbox)
+  // Off hides the zone and terrain banners on the map; the triangle keeps the count and flashes while something is
+  // hidden. A terrain WARNING (impact predicted) is never hidden. Alerts in the right panel are not affected.
+  S.mapAlerts = store('opsgcs.mapAlerts') !== 'off';
+  function mapAlertsApply() {
+    var zh = $('zonehits'), th = $('terrhit');
+    var nz = zh.children.length, nt = th.children.length, red = th.classList.contains('warning') && nt > 0;
+    document.body.classList.toggle('malerts-off', !S.mapAlerts);
+    var b = $('malerts'), n = (zh.hidden ? 0 : nz) + (th.hidden ? 0 : nt);
+    b.classList.toggle('on', S.mapAlerts);
+    b.classList.toggle('hidden-hits', !S.mapAlerts && n > 0);
+    b.classList.toggle('red', red);
+    b.setAttribute('aria-pressed', S.mapAlerts ? 'true' : 'false');
+    $('malerts-n').textContent = n ? n : '';
+    b.title = (S.mapAlerts ? 'Map alerts shown' : 'Map alerts hidden' + (n ? ' (' + n + ' active)' : '')) + '. Click to ' + (S.mapAlerts ? 'hide' : 'show') +
+      ' the zone and terrain banners. A terrain impact warning always shows.';
+  }
+  $('malerts').onclick = function () {
+    S.mapAlerts = !S.mapAlerts;
+    store('opsgcs.mapAlerts', S.mapAlerts ? 'on' : 'off');
+    mapAlertsApply();
+    toast(S.mapAlerts ? 'Map alerts shown' : 'Map alerts hidden: the triangle flashes while any are active. A terrain impact warning still shows.', 3500);
+  };
+  new MutationObserver(mapAlertsApply).observe($('zonehits'), { childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+  new MutationObserver(mapAlertsApply).observe($('terrhit'), { childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+  setTimeout(mapAlertsApply, 0);
+
   var terrSig = '';
   function renderTerrain(vs) {
     var rows = (vs || []).filter(function (v) { return v.terrWarn; });

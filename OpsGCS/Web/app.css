@@ -844,3 +844,21 @@ img.gmask{image-rendering:pixelated}
 .modebar button{min-width:74px;padding:0 10px;white-space:nowrap}
 .modebar button small{white-space:nowrap}
 .gmnote{bottom:auto;top:60px}
+
+/* map alerts toggle */
+.map-tools button.malerts{position:relative;color:var(--muted)}
+.map-tools button.malerts.on{color:var(--caution,#E0A832)}
+.map-tools button.malerts.red{color:var(--warning)}
+.map-tools button.malerts.hidden-hits{animation:maflash 1s steps(2,end) infinite;color:var(--caution,#E0A832)}
+.map-tools button.malerts.hidden-hits.red{color:var(--warning)}
+@keyframes maflash{50%{background:#3A2A08;border-color:var(--caution,#E0A832)}}
+.mabadge{position:absolute;right:-6px;top:-6px;min-width:16px;height:16px;border-radius:8px;background:var(--warning);color:#fff;font:700 10px/16px 'JetBrains Mono',monospace;padding:0 3px}
+.mabadge:empty{display:none}
+body.malerts-off #zonehits,body.malerts-off #terrhit.caution{display:none !important}
+
+/* fleet card: returning / paused */
+.veh .rtlbar{margin:-2px 0 6px;padding:2px 8px;border-radius:3px;background:var(--warning);color:#fff;font:700 11px 'JetBrains Mono',monospace;letter-spacing:.06em;animation:rtlflash 1s steps(2,end) infinite}
+@keyframes rtlflash{50%{background:transparent;color:var(--warning);box-shadow:inset 0 0 0 1px var(--warning)}}
+.veh.rtl{box-shadow:inset 0 0 0 1px var(--warning)}
+.veh .pausebar{margin:-2px 0 6px;padding:2px 8px;border-radius:3px;background:#10202C;color:#8FD3FF;font:700 11px 'JetBrains Mono',monospace;letter-spacing:.06em;box-shadow:inset 0 0 0 1px #8FD3FF66}
+.veh .rtlbar,.veh .pausebar{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
