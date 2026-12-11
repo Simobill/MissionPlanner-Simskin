@@ -8,11 +8,11 @@
   if (!Ops) return;
   var $ = Ops.$, esc = Ops.esc, map = Ops.map, send = Ops.send;
 
-  var COL = { 'fence-in': '#4FA3F7', 'fence-out': '#F0883E', 'fence-return': '#4FA3F7', nfz: '#E5484D', threat: '#E05BB5', unit: '#8A96A8', roi: '#2FD3C1' };
+  var COL = { 'fence-in': '#4FA3F7', 'fence-out': '#F0883E', 'fence-return': '#4FA3F7', nfz: '#E5484D', threat: '#E05BB5', unit: '#8A96A8', roi: '#2FD3C1', rally: '#6FCF97' };
   // unit rings take the APP-6 identity colour (darker than the symbol fill, to read on imagery)
   var IDCOL = { friend: '#3FA9F5', hostile: '#FF4D4D', suspect: '#F5B342', neutral: '#3FD27A', unknown: '#F2D14B' };
   var IDENTS = [['hostile', 'Hostile'], ['suspect', 'Suspect'], ['unknown', 'Unknown'], ['neutral', 'Neutral'], ['friend', 'Friend']];
-  var KIND = { 'fence-in': 'Fence keep-in', 'fence-out': 'Fence keep-out', 'fence-return': 'Fence return point', nfz: 'No-fly zone', threat: 'Threat', unit: 'Unit', roi: 'ROI' };
+  var KIND = { 'fence-in': 'Fence keep-in', 'fence-out': 'Fence keep-out', 'fence-return': 'Fence return point', nfz: 'No-fly zone', threat: 'Threat', unit: 'Unit', roi: 'ROI', rally: 'Rally point' };
   // Generic, notional defaults only: set real figures from the current intelligence picture.
   var PRESETS = [
     { id: 'gun', n: 'Gun / AAA', range: 3000, ceil: 1500 },
@@ -57,7 +57,8 @@
   function norm(z) {
     z = clone(z || {});
     z.id = z.id || uid();
-    z.shape = z.shape || (z.kind === 'fence-return' || z.kind === 'roi' ? 'point' : 'circle');
+    z.shape = z.shape || (z.kind === 'fence-return' || z.kind === 'roi' || z.kind === 'rally' ? 'point' : 'circle');
+    if (z.kind === 'rally' && !isFinite(z.alt)) z.alt = 100;
     z.name = z.name || KIND[z.kind] || 'Zone';
     if (z.points) z.points = z.points.map(function (p) { return [+p[0], +p[1]]; });
     return z;
@@ -217,6 +218,7 @@
     else if (d.kind === 'fence-in') z.name = 'Keep-in ' + count;
     else if (d.kind === 'fence-out') z.name = 'Keep-out ' + count;
     else if (d.kind === 'roi') z.name = 'ROI ' + count;
+    else if (d.kind === 'rally') z.name = 'Rally ' + count;
     else z.name = 'Fence return';
     cancelDraw(true);
     edit(function () {
@@ -295,7 +297,7 @@
       else if (z.shape === 'polygon') shape = L.polygon(z.points, Object.assign({ interactive: ed }, style(z, sel)));
       else {
         shape = L.marker([z.lat, z.lon], { pane: 'zoneHandles', interactive: ed, keyboard: false,
-          icon: L.divIcon({ className: '', iconSize: [0, 0], html: z.kind === 'roi' ? '<div class="zroi' + (sel ? ' sel' : '') + '"></div>' : '<div class="zret">R</div>' }) });
+          icon: L.divIcon({ className: '', iconSize: [0, 0], html: z.kind === 'roi' ? '<div class="zroi' + (sel ? ' sel' : '') + '"></div>' : z.kind === 'rally' ? '<div class="zret zral">RP</div>' : '<div class="zret">R</div>' }) });
       }
       shape.addTo(lyr);
       shapes[z.id] = shape;
@@ -506,8 +508,10 @@
     } else if (thr.length && legs.length) {
       add('pending', 'Threat reach waits for the terrain profile');
     }
-    var nf = Z.fence.filter(function (z) { return z.kind !== 'fence-return'; }).length + nfz.filter(function (z) { return z.enforce; }).length;
+    var nf = Z.fence.filter(function (z) { return z.shape !== 'point'; }).length + nfz.filter(function (z) { return z.enforce; }).length;
     if (nf) add('ok', 'Fence: ' + nf + ' zone' + (nf > 1 ? 's' : '') + ' written with the mission' + (Z.opt.enable ? ' and enabled' : ' (left disabled)'));
+    var nr = Z.fence.filter(function (z) { return z.kind === 'rally'; }).length;
+    if (nr) add('ok', nr + ' rally point' + (nr > 1 ? 's' : '') + ' written with the mission (RTL goes to the nearest of these or home)');
     var ok = 0;
     all().forEach(function (z) { if (z.kind !== 'fence-return' && !st[z.id]) ok++; });
     if (ok && legs.length && !fails) add('ok', 'Route clear of ' + ok + ' zone' + (ok > 1 ? 's' : ''));
@@ -523,16 +527,18 @@
 
   // ---------------------------------------------------------------- what goes to the vehicle
   function writeFence() {
-    var zones = Z.fence.map(clone);
+    var zones = Z.fence.filter(function (z) { return z.kind !== 'rally'; }).map(clone);
+    var rally = Z.fence.filter(function (z) { return z.kind === 'rally'; }).map(function (z) { return { lat: z.lat, lon: z.lon, alt: z.alt, name: z.name }; });
     Z.shared.filter(function (z) { return z.kind === 'nfz' && z.enforce; }).forEach(function (z) {
       var f = clone(z); f.kind = 'fence-out'; f.name = 'No-fly ' + z.name; zones.push(f);
     });
-    if (!zones.length) return null;
+    if (!zones.length && !rally.length) return null;
     var areas = zones.filter(function (z) { return z.kind !== 'fence-return'; }).length;
     var altMax = parseFloat(Z.opt.altMax);
     return {
-      msg: { zones: zones, enable: !!Z.opt.enable, altMax: isFinite(altMax) && altMax > 0 ? altMax : null },
+      msg: { zones: zones, rally: rally, enable: !!Z.opt.enable, altMax: isFinite(altMax) && altMax > 0 ? altMax : null },
       summary: areas + ' zone' + (areas === 1 ? '' : 's') + (zones.some(function (z) { return z.kind === 'fence-return'; }) ? ' + return point' : '') +
+        (rally.length ? ' + ' + rally.length + ' rally point' + (rally.length > 1 ? 's' : '') : '') +
         (Z.opt.enable ? ' · enabled' : ' · not enabled') + (isFinite(altMax) && altMax > 0 ? ' · ceiling ' + U.a(altMax) : '')
     };
   }
@@ -560,7 +566,7 @@
 
   var MENUS = {
     fence: [['fence-in', 'polygon', 'Keep-in polygon'], ['fence-in', 'circle', 'Keep-in circle'], ['fence-out', 'polygon', 'Keep-out polygon'],
-      ['fence-out', 'circle', 'Keep-out circle'], ['fence-return', 'point', 'Return point']],
+      ['fence-out', 'circle', 'Keep-out circle'], ['fence-return', 'point', 'Return point'], ['rally', 'point', 'Rally point']],
     nfz: [['nfz', 'polygon', 'Polygon'], ['nfz', 'circle', 'Circle']],
     threat: PRESETS.map(function (p) { return ['threat', 'circle', p.n + ' · ' + Ops.fmtDist(p.range), p.id]; }),
     unit: (Ops.app6 ? Ops.app6.UNITS : []).map(function (u) { return ['unit', 'circle', u.n, u.id]; })
@@ -603,6 +609,7 @@
       d.kind === 'threat' ? 'Click the threat site. Range ' + Ops.fmtDist(preset(d.preset).range) + ', change it after.' :
       d.kind === 'unit' ? 'Click the unit\'s position.' :
       d.kind === 'roi' ? 'Click the point of interest.' :
+      d.kind === 'rally' ? 'Click the rally point: a place the vehicle may return to instead of home (RTL picks the nearest).' :
       d.shape === 'circle' ? (d.center ? 'Click the edge to set the radius.' : 'Click the centre.') : 'Click where the vehicle should go on a fence breach.';
     bar.innerHTML = '<b>' + esc(what) + '</b><span>' + esc(how) + '</span><div class="row">' +
       (d.shape === 'polygon' ? '<button class="pbtn" id="zd-done"' + (d.pts.length < 3 ? ' disabled' : '') + '>Finish</button>' : '') +
@@ -715,6 +722,8 @@
         '<label class="full chkrow"><input type="checkbox" id="ze-hq"' + (z.hq ? ' checked' : '') + '> Headquarters</label>';
     }
     if (z.shape !== 'polygon') h += fld('LAT', 'ze-lat', z.lat.toFixed(7)) + fld('LON', 'ze-lon', z.lon.toFixed(7));
+    if (z.kind === 'rally') h += fld('ALTITUDE ' + U.aL() + ' above home', 'ze-ralt', hA(z.alt), 'full') +
+      '<div class="hint">Written with the mission (rally points). On RTL the vehicle goes to the nearest rally point or home, and loiters there at this altitude.</div>';
     if (z.shape === 'circle') h += fld((z.kind === 'threat' ? 'RANGE ' : z.kind === 'unit' ? 'GROUND WEZ ' : 'RADIUS ') + U.dL(), 'ze-rad', hD(z.radius), z.kind === 'unit' ? '' : 'full');
     if (z.kind === 'unit') {
       var ut = A6() ? A6().unitType(z.utype) : null;
@@ -781,6 +790,7 @@
     set('ze-hq', function (v) { z.hq = !!v; });
     set('ze-air', function (v) { z.airR = v === '' ? 0 : Math.max(0, Math.round(U.dIn(num(v, 0)))); });
     set('ze-lat', function (v) { z.lat = Math.max(-90, Math.min(90, num(v, z.lat))); });
+    set('ze-ralt', function (v) { z.alt = Math.max(0, Math.round(U.aIn(num(v, U.aN(z.alt))))); });
     set('ze-lon', function (v) { z.lon = Math.max(-180, Math.min(180, num(v, z.lon))); });
     set('ze-rad', function (v) { z.radius = Math.max(z.kind === 'unit' ? 50 : 20, Math.round(U.dIn(num(v, U.dN(z.radius))))); });
     set('ze-floor', function (v) { z.floor = v === '' ? null : Math.round(U.aIn(num(v, null)) * 10) / 10; });
@@ -877,13 +887,20 @@
 
   // ---------------------------------------------------------------- KML / KMZ import
   // The host parses the file (KMZ is a zip) and returns shapes; the page decides what each becomes.
+  // threats carry their type in the kind ('threat:manpads'), so a point or circle can be any threat type
+  var THR = PRESETS.map(function (p) { return 'threat:' + p.id; });
   var IMP_KINDS = {
     polygon: ['nfz', 'fence-in', 'fence-out'],
-    circle: ['nfz', 'fence-in', 'fence-out', 'threat'],
-    point: ['threat', 'fence-return']
+    circle: ['nfz', 'fence-in', 'fence-out'].concat(THR),
+    point: ['roi', 'wp', 'land', 'rally', 'fence-return'].concat(THR)
   };
   var IMP_AS = [['nfz', 'No-fly zones (shared)'], ['fence-in', 'Fence keep-in (this mission)'], ['fence-out', 'Fence keep-out (this mission)'], ['threat', 'Threats (shared)']];
-  var IMP_LBL = { nfz: 'No-fly', 'fence-in': 'Keep-in', 'fence-out': 'Keep-out', threat: 'Threat', 'fence-return': 'Return point' };
+  var IMP_PT = [['roi', 'ROI (shared)'], ['wp', 'Mission waypoint'], ['land', 'Mission LAND'], ['rally', 'Rally point (this mission)'], ['fence-return', 'Fence return point']]
+    .concat(PRESETS.map(function (p) { return ['threat:' + p.id, 'Threat · ' + p.n + ' · ' + Ops.fmtDist(p.range)]; }));
+  var IMP_LBL = { nfz: 'No-fly', 'fence-in': 'Keep-in', 'fence-out': 'Keep-out', 'fence-return': 'Return point', roi: 'ROI', wp: 'Waypoint', land: 'LAND', rally: 'Rally point' };
+  PRESETS.forEach(function (p) { IMP_LBL['threat:' + p.id] = 'Threat · ' + p.n; });
+  function kBase(k) { return k.indexOf('threat:') === 0 ? 'threat' : k; }
+  function kPreset(k) { return preset(k.indexOf('threat:') === 0 ? k.slice(7) : 'custom'); }
   var FENCE_SOFT_MAX = 100; // corners; vehicle fence storage varies by board and firmware
 
   function geoSig(z) {
@@ -893,7 +910,11 @@
     return 'x' + r(z.lat) + ',' + r(z.lon);
   }
   function impAllowed(it, kind) { return IMP_KINDS[it.shape].indexOf(kind) >= 0; }
-  function impDefault(it, as) { return impAllowed(it, as) ? as : IMP_KINDS[it.shape][0]; }
+  function impDefault(it, as) {
+    if (it.shape === 'point') return Z.impPt || 'roi';               // points take the POINTS AS choice
+    if (as === 'threat') as = 'threat:' + (Z.impPreset || 'custom');  // circles as threats: that type
+    return impAllowed(it, as) ? as : IMP_KINDS[it.shape][0];
+  }
 
   function openImport(m) {
     var have = {};
@@ -945,13 +966,13 @@
     lyrImp.clearLayers();
     if (!Z.imp) return;
     Z.imp.items.forEach(function (x) {
-      var it = x.src, c = x.on ? COL[x.kind] : '#8A96A8', o = { pane: 'zonePane', renderer: cv, color: c, weight: 2, dashArray: '6 5', opacity: x.on ? .95 : .5, fillColor: c, fillOpacity: x.on ? .1 : 0, interactive: true };
+      var it = x.src, c = x.on ? (COL[kBase(x.kind)] || (x.kind === 'wp' || x.kind === 'land' ? '#E0A832' : '#8A96A8')) : '#8A96A8', o = { pane: 'zonePane', renderer: cv, color: c, weight: 2, dashArray: '6 5', opacity: x.on ? .95 : .5, fillColor: c, fillOpacity: x.on ? .1 : 0, interactive: true };
       var sh;
       if (it.shape === 'polygon') sh = L.polygon(it.holes ? [it.points].concat(it.holes) : it.points, o);
       else if (it.shape === 'circle') sh = L.circle([it.lat, it.lon], Object.assign({ radius: it.radius }, o));
-      else if (x.kind === 'threat') sh = L.circle([it.lat, it.lon], Object.assign({ radius: preset(Z.imp.preset).range }, o));
+      else if (kBase(x.kind) === 'threat') sh = L.circle([it.lat, it.lon], Object.assign({ radius: kPreset(x.kind).range }, o));
       else sh = L.circleMarker([it.lat, it.lon], Object.assign({ radius: 6 }, o));
-      sh.bindTooltip(esc(it.name), { permanent: true, direction: 'center', className: 'ztip k-' + x.kind, interactive: false }).addTo(lyrImp);
+      sh.bindTooltip(esc(it.name), { permanent: true, direction: 'center', className: 'ztip k-' + kBase(x.kind), interactive: false }).addTo(lyrImp);
       sh.on('click', function (e) { L.DomEvent.stopPropagation(e); x.on = !x.on; edSig = ''; render(); });
     });
   }
@@ -961,17 +982,17 @@
     if (it.folder) d.push(it.folder);
     if (it.shape === 'polygon') d.push(it.points.length + ' corners · ' + (area(it) / 1e6).toFixed(area(it) < 1e7 ? 2 : 1) + ' km²');
     else if (it.shape === 'circle') d.push('circle r ' + Ops.fmtDist(it.radius));
-    else d.push(x.kind === 'threat' ? 'point → range ' + Ops.fmtDist(preset(Z.imp.preset).range) : 'point');
+    else d.push(kBase(x.kind) === 'threat' ? 'point → range ' + Ops.fmtDist(kPreset(x.kind).range) : x.kind === 'wp' || x.kind === 'land' ? 'point → mission item' : 'point');
     if (it.floor != null || it.ceiling != null) d.push(band(it));
     (it.notes || []).forEach(function (n) { d.push(n); });
     if (x.dup) w.push('already in the zones');
     if (it.selfX) w.push('edges cross each other: fix it in the source' + (x.kind.indexOf('fence') === 0 ? '; the vehicle may reject the fence' : ''));
     if (it.holes && it.holes.length) {
       if (x.kind === 'fence-in') d.push(it.holes.length + ' hole' + (it.holes.length > 1 ? 's' : '') + ' → keep-out zone' + (it.holes.length > 1 ? 's' : ''));
-      else if (x.kind !== 'threat') w.push(it.holes.length + ' hole' + (it.holes.length > 1 ? 's' : '') + ' ignored: the zone is treated as solid');
+      else if (kBase(x.kind) !== 'threat') w.push(it.holes.length + ' hole' + (it.holes.length > 1 ? 's' : '') + ' ignored: the zone is treated as solid');
     }
     if ((it.floor != null || it.ceiling != null) && x.kind.indexOf('fence') === 0) w.push('altitude band ignored: the vehicle fence is 2-D');
-    if ((it.floor != null || it.ceiling != null) && x.kind === 'threat') w.push('altitude band ignored: set the threat\'s engagement heights');
+    if ((it.floor != null || it.ceiling != null) && kBase(x.kind) === 'threat') w.push('altitude band ignored: set the threat\'s engagement heights');
     return esc(d.join(' · ')) + (w.length ? ' · <span class="w">' + esc(w.join(' · ')) + '</span>' : '');
   }
 
@@ -982,7 +1003,8 @@
     edSig = key;
     $('z-ed-title').textContent = 'IMPORT · ' + (I.file || 'KML').toUpperCase();
     var on = I.items.filter(function (x) { return x.on; });
-    var anyThreat = I.items.some(function (x) { return x.kind === 'threat'; });
+    var anyPoint = I.items.some(function (x) { return x.src.shape === 'point'; });
+    var anyCircle = I.items.some(function (x) { return x.src.shape === 'circle'; });
     var fenceCorners = Z.fence.reduce(function (a, z) { return a + (z.shape === 'polygon' ? z.points.length : z.shape === 'circle' ? 1 : 0); }, 0) +
       on.reduce(function (a, x) {
         if (x.kind !== 'fence-in' && x.kind !== 'fence-out') return a;
@@ -992,8 +1014,11 @@
       }, 0);
     var h = '<div class="zi-head"><label class="full">IMPORT ALL AS<select id="zi-as">' +
       IMP_AS.map(function (a) { return '<option value="' + a[0] + '"' + (a[0] === (Z.impAs || 'nfz') ? ' selected' : '') + '>' + esc(a[1]) + '</option>'; }).join('') + '</select></label>' +
-      (anyThreat ? '<label class="full">THREAT TYPE (points use its range)<select id="zi-preset">' + PRESETS.map(function (p) {
-        return '<option value="' + p.id + '"' + (p.id === I.preset ? ' selected' : '') + '>' + esc(p.n + ' · ' + Ops.fmtDist(p.range)) + '</option>';
+      (anyCircle && (Z.impAs || 'nfz') === 'threat' ? '<label class="full">CIRCLES AS THREAT TYPE<select id="zi-preset">' + PRESETS.map(function (p) {
+        return '<option value="' + p.id + '"' + (p.id === (Z.impPreset || 'custom') ? ' selected' : '') + '>' + esc(p.n) + '</option>';
+      }).join('') + '</select></label>' : '') +
+      (anyPoint ? '<label class="full">POINTS AS<select id="zi-pt">' + IMP_PT.map(function (a) {
+        return '<option value="' + a[0] + '"' + (a[0] === (Z.impPt || 'roi') ? ' selected' : '') + '>' + esc(a[1]) + '</option>';
       }).join('') + '</select></label>' : '') + '</div>';
     h += '<div class="zi-list">' + I.items.map(function (x) {
       var it = x.src;
@@ -1008,7 +1033,8 @@
     I.warnings.forEach(function (w) { warn.push(w); });
     if (fenceCorners > FENCE_SOFT_MAX) warn.push('The fence would have ' + fenceCorners + ' corners. Vehicle fence storage is limited (often around ' + FENCE_SOFT_MAX + '): the write may be refused. Simplify the polygons in the source.');
     if (on.filter(function (x) { return x.kind === 'fence-return'; }).length > 1) warn.push('A fence has one return point: only the last selected one is kept.');
-    if (on.some(function (x) { return x.kind === 'threat'; })) warn.push('Threat ranges and heights are notional until you set them from the intelligence picture.');
+    if (on.some(function (x) { return x.kind === 'wp' || x.kind === 'land'; }) && !(Ops.planHome && Ops.planHome())) warn.push('No mission home yet: the first point becomes Home.');
+    if (on.some(function (x) { return kBase(x.kind) === 'threat'; })) warn.push('Threat ranges and heights are notional until you set them from the intelligence picture.');
     h += '<div class="zi-sum">' + esc(sum.join(' · ')) + (warn.length ? '<br><span class="w">' + warn.map(esc).join('<br>') + '</span>' : '') + '</div>';
     h += '<div class="row z-edbtns"><button class="pbtn primary" id="zi-go"' + (on.length ? '' : ' disabled') + '>Import ' + on.length + '</button><button class="pbtn" id="zi-cancel">Cancel</button></div>' +
       '<div class="hint">Click a shape on the map or its tick box to leave it out. Shared kinds go into ' + esc(Z.file || 'zones.json') + ' for every mission; fence kinds stay with this mission.</div>';
@@ -1018,7 +1044,16 @@
       I.items.forEach(function (x) { x.kind = impDefault(x.src, Z.impAs); });
       edSig = ''; render();
     };
-    if ($('zi-preset')) $('zi-preset').onchange = function () { I.preset = Z.impPreset = this.value; edSig = ''; render(); };
+    if ($('zi-preset')) $('zi-preset').onchange = function () {
+      I.preset = Z.impPreset = this.value;
+      I.items.forEach(function (x) { if (x.src.shape === 'circle' && kBase(x.kind) === 'threat') x.kind = 'threat:' + Z.impPreset; });
+      edSig = ''; render();
+    };
+    if ($('zi-pt')) $('zi-pt').onchange = function () {
+      Z.impPt = this.value;
+      I.items.forEach(function (x) { if (x.src.shape === 'point') x.kind = Z.impPt; });
+      edSig = ''; render();
+    };
     ed.querySelectorAll('[data-on]').forEach(function (el) {
       el.onchange = function () { I.items[+el.dataset.on].on = el.checked; edSig = ''; render(); };
     });
@@ -1031,14 +1066,17 @@
   }
 
   function doImport() {
-    var I = Z.imp, made = [], p = preset(I.preset), nShared = 0, nFence = 0;
+    var I = Z.imp, made = [], nShared = 0, nFence = 0, items = [];
     I.items.filter(function (x) { return x.on; }).forEach(function (x) {
-      var it = x.src, z = { id: uid(), kind: x.kind, name: it.name };
-      if (x.kind === 'fence-return') { z.shape = 'point'; z.lat = it.lat; z.lon = it.lon; }
+      // mission items go to the PLAN draft, in file order, after the selected item
+      if (x.kind === 'wp' || x.kind === 'land') { items.push(x); return; }
+      var p = kPreset(x.kind), base = kBase(x.kind);
+      var it = x.src, z = { id: uid(), kind: base, name: it.name };
+      if (base === 'fence-return' || base === 'roi' || base === 'rally') { z.shape = 'point'; z.lat = it.lat; z.lon = it.lon; if (base === 'rally') z.alt = 100; }
       else if (it.shape === 'polygon') { z.shape = 'polygon'; z.points = it.points.map(function (q) { return [q[0], q[1]]; }); }
       else { z.shape = 'circle'; z.lat = it.lat; z.lon = it.lon; z.radius = it.shape === 'circle' ? Math.max(20, Math.round(it.radius)) : p.range; }
-      if (x.kind === 'nfz') { z.floor = it.floor != null ? it.floor : null; z.ceiling = it.ceiling != null ? it.ceiling : null; z.enforce = false; }
-      if (x.kind === 'threat') { z.preset = p.id; z.siteH = 2; z.effCeil = p.ceil; z.effFloor = 0; z.los = true; z.notes = 'Imported from ' + I.file; }
+      if (base === 'nfz') { z.floor = it.floor != null ? it.floor : null; z.ceiling = it.ceiling != null ? it.ceiling : null; z.enforce = false; }
+      if (base === 'threat') { z.preset = p.id; z.siteH = 2; z.effCeil = p.ceil; z.effFloor = 0; z.los = true; z.notes = 'Imported from ' + I.file; }
       made.push(z);
       if (x.kind === 'fence-in' && it.holes) it.holes.forEach(function (hole, k) {
         made.push({ id: uid(), kind: 'fence-out', shape: 'polygon', name: it.name + ' hole ' + (k + 1), points: hole.map(function (q) { return [q[0], q[1]]; }) });
@@ -1053,10 +1091,12 @@
       made.forEach(function (z) { if (isShared(z)) { Z.shared.push(z); nShared++; } else { Z.fence.push(z); nFence++; } });
       Z.sel = null;
     });
+    items.forEach(function (x) { if (Ops.planAddPoint) Ops.planAddPoint(x.src.lat, x.src.lon, x.kind === 'land' ? 'land' : 'wp'); });
     var b = null;
     made.forEach(function (z) { b = b ? b.extend(bounds(z)) : bounds(z); });
+    items.forEach(function (x) { var bb = L.latLngBounds([x.src.lat, x.src.lon], [x.src.lat, x.src.lon]); b = b ? b.extend(bb) : bb; });
     if (b) map.fitBounds(b.pad(0.2), { maxZoom: 16 });
-    Ops.toast('Imported ' + made.length + ' zone' + (made.length > 1 ? 's' : '') + ' from ' + file +
+    Ops.toast('Imported ' + made.length + ' zone' + (made.length === 1 ? '' : 's') + (items.length ? ' and ' + items.length + ' mission item' + (items.length > 1 ? 's' : '') : '') + ' from ' + file +
       (nShared ? ' · ' + nShared + ' shared' : '') + (nFence ? ' · ' + nFence + ' in this mission\'s fence' : '') + '. Ctrl+Z undoes it.', 5000);
   }
 

@@ -14,7 +14,8 @@
   function open(on) {
     P.open = on;
     $('prefs').hidden = !on;
-    document.body.classList.toggle('ov-open', on || (Ops.params && Ops.params.isOpen()));
+    if (on && Ops.fleet) Ops.fleet.close();
+    document.body.classList.toggle('ov-open', on || (Ops.params && Ops.params.isOpen()) || (Ops.fleet && Ops.fleet.isOpen()));
     if (on && Ops.params) Ops.params.close();
     document.querySelectorAll('.nav-tab').forEach(function (b) {
       b.classList.toggle('active', on ? b.dataset.nav === 'PREFS' : b.dataset.nav === Ops.screen());

@@ -22,6 +22,9 @@ namespace MissionPlanner.OpsGCS.Core
         /// </summary>
         public const string Roi = "roi";
 
+        /// <summary>A rally point (mission scope, shape "point", alt above home), written with the mission.</summary>
+        public const string Rally = "rally";
+
         public static bool IsShared(string kind)
         {
             return kind == NoFly || kind == Threat || kind == Unit || kind == Roi;

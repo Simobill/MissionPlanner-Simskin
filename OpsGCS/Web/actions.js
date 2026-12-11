@@ -35,9 +35,8 @@
     '<div class="actsub">IN FLIGHT · any mode, mission included</div>' +
     row('orbitRadius', 'ORBIT R', num('orbitRadius'), 'SET') +
     row('rtlAlt', 'RTL ALT', num('rtlAlt'), 'SET') +
-    '<div class="actrow" id="r-gimbal"><span class="k">GIMBAL</span><span class="in two">' +
-    '<button id="a-gimbalLock" data-act="gimbalLock" title="Hold the camera on its earth heading while the vehicle turns">LOCK</button>' +
-    '<button id="a-gimbalFollow" data-act="gimbalFollow" title="Camera turns with the vehicle">FOLLOW</button></span><span></span></div>' +
+    '<div class="actrow" id="r-gimbal"><span class="k">GIMBAL</span><span class="in">' +
+    '<button id="a-gimbal" class="gimtog" data-act="gimbalLock" aria-pressed="false">HEADING LOCK · OFF</button></span><span></span></div>' +
     '<div class="engacts" id="engacts" hidden><span class="lbl">ENGINEER</span>' +
     '<button id="a-forceArm" data-act="arm" data-force="1" class="danger">FORCE ARM</button>' +
     '<button id="a-forceDisarm" data-act="disarm" data-force="1" class="danger">FORCE DISARM</button>' +
@@ -137,7 +136,17 @@
     $('r-rtlAlt').hidden = !!(c && c.cls === 'Rover');
 
     setBtn($('a-missionStart'), 'missionStart', false, c);
-    ['setWp', 'takeoff', 'speed', 'alt', 'orbitRadius', 'rtlAlt', 'gimbalLock', 'gimbalFollow'].forEach(function (k) { setBtn($('a-' + k), k, false, c); });
+    ['setWp', 'takeoff', 'speed', 'alt', 'orbitRadius', 'rtlAlt'].forEach(function (k) { setBtn($('a-' + k), k, false, c); });
+    // one toggle: heading lock ON holds the camera's compass heading while the vehicle turns; OFF turns it with the nose.
+    // Pressing it releases a camera point (ROI) first, which otherwise keeps the gimbal on that location.
+    var gb = $('a-gimbal'), gl = !!(c && c.v.gimLock);
+    gb.dataset.act = gl ? 'gimbalFollow' : 'gimbalLock';
+    gb.textContent = 'HEADING LOCK · ' + (gl ? 'ON' : 'OFF');
+    gb.classList.toggle('on', gl);
+    gb.setAttribute('aria-pressed', gl ? 'true' : 'false');
+    setBtn(gb, gb.dataset.act, false, c);
+    if (!gb.disabled) gb.title = gl ? 'Camera holds its compass heading. Press to let it turn with the vehicle.'
+      : 'Camera turns with the vehicle. Press to hold its present compass heading (releases a camera point first).';
     // present values from the vehicle's parameters, beside the inputs
     var set = c && c.v.settings || {};
     [['orbitRadius', 'orbitRadius'], ['rtlAlt', 'rtlAlt']].forEach(function (x) {
@@ -188,8 +197,8 @@
       case 'calBaro': return 'Calibrate barometer';
       case 'orbitRadius': return 'Orbit radius ' + U.a(val);
       case 'rtlAlt': return 'Return altitude ' + U.a(val);
-      case 'gimbalLock': return 'Gimbal: lock heading';
-      case 'gimbalFollow': return 'Gimbal: follow vehicle';
+      case 'gimbalLock': return 'Gimbal: heading lock on';
+      case 'gimbalFollow': return 'Gimbal: heading lock off';
     }
     return act;
   }
@@ -212,7 +221,9 @@
       ['Applies to', c.cls === 'Plane' ? 'LOITER, RTL loiter and mission loiters without their own radius' : c.cls === 'Copter' ? 'CIRCLE (ORBIT) mode' : 'LOITER']);
     if (act === 'rtlAlt') facts.push(['Now', set.rtlAlt != null ? U.a(set.rtlAlt) + ' (' + set.rtlAltParam + ')' : 'not known yet'],
       ['Applies to', 'the next RETURN, and one already under way']);
-    if (act === 'gimbalLock' || act === 'gimbalFollow') facts.push(['Keeps', 'the present pitch and pointing']);
+    if (act === 'gimbalLock') facts.push(['Camera', 'holds its present compass heading while the vehicle turns']);
+    if (act === 'gimbalFollow') facts.push(['Camera', 'turns with the vehicle\'s nose']);
+    if ((act === 'gimbalLock' || act === 'gimbalFollow') && Ops.camPointOf && Ops.camPointOf(c.v.key)) facts.push(['Releases', 'the camera point (ROI) first']);
     Ops.confirmHold({
       kicker: force || act === 'reboot' || act === 'calBaro' ? 'CONFIRM · ENGINEER' : 'CONFIRM ACTION',
       title: label(act, val, force), veh: v.name, facts: facts,

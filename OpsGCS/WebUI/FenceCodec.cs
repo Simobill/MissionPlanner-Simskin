@@ -66,6 +66,52 @@ namespace MissionPlanner.OpsGCS.WebUI
             return list;
         }
 
+        /// <summary>Rally points from the page ({lat, lon, alt m above home}) as RALLY mission items.</summary>
+        public static List<Locationwp> BuildRally(JArray pts)
+        {
+            var list = new List<Locationwp>();
+            if (pts == null)
+                return list;
+            foreach (var t in pts)
+            {
+                var o = t as JObject;
+                if (o == null)
+                    continue;
+                var lat = Num(o, "lat");
+                var lon = Num(o, "lon");
+                if (double.IsNaN(lat) || double.IsNaN(lon) || Math.Abs(lat) > 90 || Math.Abs(lon) > 180)
+                    throw new ArgumentException("rally point " + ((string)o["name"] ?? "") + ": no position");
+                var alt = o.Value<double?>("alt") ?? 100;
+                list.Add(new Locationwp
+                {
+                    id = (ushort)MAVLink.MAV_CMD.RALLY_POINT, frame = (byte)MAVLink.MAV_FRAME.GLOBAL_RELATIVE_ALT,
+                    lat = lat, lng = lon, alt = (float)alt, Tag = (string)o["name"]
+                });
+            }
+
+            return list;
+        }
+
+        /// <summary>Rally items read from a vehicle, as page zones (kind rally).</summary>
+        public static JArray RallyToZones(IList<Locationwp> list)
+        {
+            var zones = new JArray();
+            var n = 0;
+            foreach (var it in list)
+            {
+                if (it.id != (ushort)MAVLink.MAV_CMD.RALLY_POINT)
+                    continue;
+                n++;
+                zones.Add(new JObject
+                {
+                    ["kind"] = ZoneKind.Rally, ["shape"] = "point", ["name"] = "Rally " + n,
+                    ["lat"] = Math.Round(it.lat, 7), ["lon"] = Math.Round(it.lng, 7), ["alt"] = Math.Round(it.alt, 1)
+                });
+            }
+
+            return zones;
+        }
+
         /// <summary>Fence items read from a vehicle, back to page zones.</summary>
         public static JArray ToZones(IList<Locationwp> list)
         {

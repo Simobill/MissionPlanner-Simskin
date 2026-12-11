@@ -14,7 +14,8 @@
     P.open = on;
     $('params').hidden = !on;
     $('eng-params').classList.toggle('on', on);
-    document.body.classList.toggle('ov-open', on || (Ops.prefs && Ops.prefs.isOpen()));
+    if (on && Ops.fleet) Ops.fleet.close();
+    document.body.classList.toggle('ov-open', on || (Ops.prefs && Ops.prefs.isOpen()) || (Ops.fleet && Ops.fleet.isOpen()));
     if (on) {
       if (Ops.prefs) Ops.prefs.close();
       document.querySelectorAll('.nav-tab').forEach(function (b) { b.classList.remove('active'); });
@@ -34,7 +35,12 @@
   });
   window.addEventListener('resize', function () { if (P.open) place(); });
 
-  function request() { var a = Ops.active(); send({ type: 'paramsGet', key: a ? a.key : null }); }
+  function loading(text) { $('pm-loading').hidden = !text; if (text) $('pm-load-txt').textContent = text; }
+  function request() {
+    var a = Ops.active();
+    if (a) loading('Loading the parameters of ' + a.name + '…');
+    send({ type: 'paramsGet', key: a ? a.key : null });
+  }
   // the selected vehicle changed or its parameters finished loading: read again
   var lastSig = '';
   Ops.onState(function (st) {
@@ -48,11 +54,16 @@
   Ops.on('paramsData', function (m) {
     P.data = m;
     P.key = m.key;
+    loading(m.key && m.total > m.count ? m.name + ' is still sending parameters: ' + m.count + ' of ' + m.total + '…' : null);
+    if (m.key && m.total > m.count) setTimeout(function () { if (P.open && P.data === m) request(); }, 2500);
     $('pm-veh').textContent = m.key ? m.name + ' · ' + m.fw : 'no vehicle';
     $('pm-count').textContent = m.key ? m.count + (m.total > m.count ? ' of ' + m.total + ' (still loading)' : '') + ' parameters' : '';
     render();
   });
-  Ops.on('paramsProgress', function (m) { Ops.toast(m.text, m.done ? 3000 : 8000); });
+  Ops.on('paramsProgress', function (m) {
+    if (m.loading) loading(m.text);
+    else { loading(null); Ops.toast(m.text, 3000); }
+  });
   Ops.on('paramResult', function (m) {
     if (m.ok) delete P.pend[m.name];
     if (P.data && m.value != null) P.data.params.forEach(function (p) { if (p.n === m.name) p.v = m.value; });

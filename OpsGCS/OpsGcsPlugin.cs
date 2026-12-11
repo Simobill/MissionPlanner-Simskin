@@ -120,6 +120,7 @@ namespace MissionPlanner.OpsGCS
             SimKillAll();
             if (_viewshed != null) _viewshed.Dispose();
             if (_weather != null) _weather.Dispose();
+            if (_fleetWatch != null) _fleetWatch.Dispose();
             MainV2.ShortcutFilter = null;
             MainV2.LayoutChanged -= OnLayoutChanged;
             return true;
@@ -789,7 +790,7 @@ namespace MissionPlanner.OpsGCS
                     {
                         Port = port,
                         Mav = mav,
-                        Name = ShortType(mav.aptype) + "-" + mav.sysid,
+                        Name = FleetName(mav, ShortType(mav.aptype) + "-" + mav.sysid),
                         Snapshot = snap,
                         Health = HealthEvaluator.Evaluate(snap, _cfg.Thresholds),
                         Active = port == active && mav.sysid == active.sysidcurrent && mav.compid == active.compidcurrent

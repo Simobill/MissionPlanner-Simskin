@@ -41,6 +41,11 @@ window.OpsDemo = (function () {
         [H('LINK', 3, '45%', 'GCS packet reception'), H('BATT', 3, '18%', '21.2 V, 6.0 A', '21.2 V · 6.0 A'), H('GPS', 1, '3D', '12 sats, HDOP 1.1', '12 sats · HDOP 1.1'), H('EKF', 1, '0.30', 'Max EKF variance ratio'), H('VIBE', 1, '9', 'X 4 Y 6 Z 9 m/s²', 'X 4 Y 6 Z 9')], 0)
     ];
     vs[1].zones = ['Exposed to MANPADS 1 · 2.4 km, line of sight'];
+    vs.forEach(function (v) { // FLEET bindings: callsign and role tag, as the host sends them
+      var b = fleet.bindings.filter(function (x) { return x.sysid === v.sysid; })[0];
+      var r = b && fleet.roles.filter(function (x) { return x.id === b.role; })[0];
+      if (r) { v.name = fleetName(b); v.fleetRole = r.id; v.roleName = r.name; v.roleTag = r.role; }
+    });
     vs.forEach(function (v) {
       var o = ovr[v.key] || {};
       for (var k in o) v[k] = o[k];
@@ -267,6 +272,38 @@ window.OpsDemo = (function () {
       return later(120, { type: 'paramResult', name: m.name, ok: true, text: 'FW-1: ' + m.name + ' = ' + m.value + (p && p.rb ? ' · takes effect after a reboot' : ''), value: m.value, reboot: !!(p && p.rb) });
     }
   }
+  // ---- FLEET (demo: roles kept in memory)
+  var fleet = { roles: [
+    { id: 'isr-fw', name: 'ISR fixed wing', role: 'ISR', class: 'FW', callsign: 'HAWK', istar: ['EO day imagery', 'IR night imagery', 'Target location', 'Wide-area search'], sensors: [{ type: 'EO/IR gimbal', hfovDeg: 60, zoom: '30x' }], payloads: ['EO/IR gimbal'], cargo: { kg: 0 }, cruiseMs: 22, enduranceMin: 120, linkRangeKm: 30, ceilingM: 3000, notes: 'notional' },
+    { id: 'relay-vtol', name: 'Relay VTOL', role: 'RELAY', class: 'VTOL', callsign: 'ECHO', istar: ['Communications relay', 'EO overwatch'], sensors: [{ type: 'EO', hfovDeg: 70 }], payloads: ['Mesh radio relay', 'EO camera'], cargo: { kg: 0 }, cruiseMs: 20, enduranceMin: 90, linkRangeKm: 25, ceilingM: 2500, notes: 'notional' },
+    { id: 'close-mr', name: 'Close-look multirotor', role: 'RECCE', class: 'MR', callsign: 'WASP', istar: ['EO zoom', 'Close inspection', 'Battle damage assessment'], sensors: [{ type: 'EO zoom', hfovDeg: 55, zoom: '10x' }], payloads: ['EO zoom camera'], cargo: { kg: 0 }, cruiseMs: 12, enduranceMin: 35, linkRangeKm: 8, ceilingM: 1500, notes: 'notional' },
+    { id: 'cargo-mr', name: 'Cargo multirotor', role: 'LOGISTICS', class: 'MR', callsign: 'MULE', istar: [], sensors: [{ type: 'FPV', hfovDeg: 90 }], payloads: ['Cargo hook', 'Winch'], cargo: { kg: 5, volumeL: 20, release: 'winch / drop' }, cruiseMs: 10, enduranceMin: 25, linkRangeKm: 8, ceilingM: 1000, notes: 'notional' },
+    { id: 'recce-ugv', name: 'Recce UGV', role: 'RECCE', class: 'ROVER', callsign: 'BADGER', istar: ['EO day imagery', 'CBRN sensing'], sensors: [{ type: 'EO pan-tilt', hfovDeg: 65 }], payloads: ['Pan-tilt camera', 'CBRN detector'], cargo: { kg: 30 }, cruiseMs: 3, enduranceMin: 240, linkRangeKm: 3, notes: 'notional' }
+  ], bindings: [] };
+  function fleetName(b) {
+    if (b.callsign) return b.callsign;
+    var r = fleet.roles.filter(function (x) { return x.id === b.role; })[0];
+    var same = fleet.bindings.filter(function (x) { return x.role === b.role; }).sort(function (a, c) { return a.sysid - c.sysid; });
+    return r.callsign + '-' + (same.indexOf(b) + 1);
+  }
+  function fleetMsg(m) {
+    var done = null;
+    if (m.type === 'fleetBind') {
+      fleet.bindings = fleet.bindings.filter(function (x) { return x.sysid !== m.sysid; });
+      var b = { sysid: m.sysid, role: m.role, callsign: m.callsign || '' };
+      fleet.bindings.push(b);
+      done = 'Vehicle ' + m.sysid + ' → ' + fleet.roles.filter(function (x) { return x.id === m.role; })[0].name + ' as ' + fleetName(b);
+    }
+    if (m.type === 'fleetUnbind') { fleet.bindings = fleet.bindings.filter(function (x) { return x.sysid !== m.sysid; }); done = 'Vehicle ' + m.sysid + ' released from its role'; }
+    if (m.type === 'fleetReload') done = 'Reloaded fleet.json';
+    if (m.type === 'fleetOpen') done = 'Demo: would open fleet.json';
+    var vs = state().vehicles.map(function (v) {
+      var b = fleet.bindings.filter(function (x) { return x.sysid === v.sysid; })[0];
+      return { key: v.key, sysid: v.sysid, name: v.name, type: ({ Plane: 'FW', Copter: 'MR', Rover: 'UGV' })[v.vclass] || '?', firmware: v.firmware, link: v.link, connected: true, role: b ? b.role : null, callsign: b ? b.callsign : '' };
+    });
+    later(40, { type: 'fleetData', path: 'C:\\Users\\demo\\Documents\\Mission Planner\\OpsGCS\\fleet.json', error: null, roles: fleet.roles,
+      bindings: fleet.bindings.map(function (b) { return { sysid: b.sysid, role: b.role, callsign: b.callsign, name: fleetName(b) }; }), vehicles: vs, done: done });
+  }
   function prefs(m) {
     if (m.type === 'prefsGet' || m.type === 'prefsSet') {
       var dp = window.__demoPrefs = window.__demoPrefs || { camera: { fov: 60, specs: false, maxRange: 15000 }, terrain: { enabled: true, lookahead: 30, warn: 15, clearance: 30 },
@@ -369,6 +406,7 @@ window.OpsDemo = (function () {
     handle: function (m) {
       if (/^plan/.test(m.type)) return plan(m);
       if (/^zone/.test(m.type)) return zones(m);
+      if (/^fleet/.test(m.type)) return fleetMsg(m);
       if (/^prefs/.test(m.type) || m.type === 'engScreen') return prefs(m);
       if (/^param/.test(m.type)) return paramsMsg(m);
       if (/^link/.test(m.type)) return linkMsg(m);

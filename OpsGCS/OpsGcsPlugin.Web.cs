@@ -356,6 +356,7 @@ namespace MissionPlanner.OpsGCS
                 ["worst"] = (int)HealthEvaluator.Worst(r.Health ?? new List<HealthItem>())
             };
             v["home"] = s.HasHome ? new JObject { ["lat"] = s.HomeLat, ["lon"] = s.HomeLon, ["alt"] = Math.Round(s.HomeAltAmsl, 1) } : null;
+            AddFleetFields(v, r.Mav.sysid);
             return v;
         }
 
@@ -621,7 +622,7 @@ namespace MissionPlanner.OpsGCS
                     break;
 
                 default:
-                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m) && !HandleParamsMessage(type, m))
+                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m) && !HandleParamsMessage(type, m) && !HandleFleetMessage(type, m))
                         HandlePlanMessage(type, m);
                     break;
             }

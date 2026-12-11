@@ -19,6 +19,34 @@ namespace MissionPlanner.OpsGCS
     {
         private volatile bool _paramsBusy;
 
+        // metadata looked up once per firmware and parameter: the XML lookups are what made the first open slow
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, JObject> _paramMeta =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, JObject>();
+
+        private JObject ParamMeta(string fw, string name)
+        {
+            return _paramMeta.GetOrAdd(fw + "|" + name, _ =>
+            {
+                string Meta(string k) => ParameterMetaDataRepository.GetParameterMetaData(name, k, fw) ?? "";
+                var o = new JObject();
+                var dn = Meta(ParameterMetaDataConstants.DisplayName);
+                var desc = Meta(ParameterMetaDataConstants.Description);
+                var units = Meta(ParameterMetaDataConstants.Units);
+                var range = Meta(ParameterMetaDataConstants.Range);
+                var opts = Meta(ParameterMetaDataConstants.Values);
+                var bits = Meta(ParameterMetaDataConstants.Bitmask);
+                if (dn != "") o["dn"] = dn;
+                if (desc != "") o["d"] = desc;
+                if (units != "") o["u"] = units;
+                if (range != "") o["r"] = range;
+                if (opts != "") o["o"] = opts;
+                if (bits != "") o["b"] = bits;
+                if (Meta(ParameterMetaDataConstants.ReadOnly).Equals("true", StringComparison.OrdinalIgnoreCase)) o["ro"] = true;
+                if (ParameterMetaDataRepository.GetParameterRebootRequired(name, fw)) o["rb"] = true;
+                return o;
+            });
+        }
+
         private FleetRow ParamRow(JObject m)
         {
             var key = (string)m["key"];
@@ -64,29 +92,22 @@ namespace MissionPlanner.OpsGCS
             Task.Run(() =>
             {
                 var arr = new JArray();
+                var first = !_paramMeta.Keys.Any(k => k.StartsWith(fw + "|", StringComparison.Ordinal));
+                if (first)
+                    MainV2.instance.BeginInvokeIfRequired(() => _web.Post(new JObject
+                    {
+                        ["type"] = "paramsProgress", ["loading"] = true,
+                        ["text"] = "Reading descriptions for " + list.Count + " " + fw + " parameters (first time only)…"
+                    }));
                 foreach (var p in list.OrderBy(x => x.Name, StringComparer.Ordinal))
                 {
-                    string Meta(string k) => ParameterMetaDataRepository.GetParameterMetaData(p.Name, k, fw) ?? "";
                     var o = new JObject
                     {
                         ["n"] = p.Name,
                         ["v"] = p.Value,
                         ["g"] = ParamGroups.Of(p.Name)
                     };
-                    var dn = Meta(ParameterMetaDataConstants.DisplayName);
-                    var desc = Meta(ParameterMetaDataConstants.Description);
-                    var units = Meta(ParameterMetaDataConstants.Units);
-                    var range = Meta(ParameterMetaDataConstants.Range);
-                    var opts = Meta(ParameterMetaDataConstants.Values);
-                    var bits = Meta(ParameterMetaDataConstants.Bitmask);
-                    if (dn != "") o["dn"] = dn;
-                    if (desc != "") o["d"] = desc;
-                    if (units != "") o["u"] = units;
-                    if (range != "") o["r"] = range;
-                    if (opts != "") o["o"] = opts;
-                    if (bits != "") o["b"] = bits;
-                    if (Meta(ParameterMetaDataConstants.ReadOnly).Equals("true", StringComparison.OrdinalIgnoreCase)) o["ro"] = true;
-                    if (ParameterMetaDataRepository.GetParameterRebootRequired(p.Name, fw)) o["rb"] = true;
+                    o.Merge(ParamMeta(fw, p.Name));
                     if (p.default_value.HasValue) o["def"] = p.default_value.Value;
                     arr.Add(o);
                 }
@@ -108,7 +129,7 @@ namespace MissionPlanner.OpsGCS
             var port = r.Port;
             uint sys = r.Mav.sysid;
             byte comp = r.Mav.compid;
-            _web.Post(new JObject { ["type"] = "paramsProgress", ["text"] = "Reading parameters from " + r.Name + "…" });
+            _web.Post(new JObject { ["type"] = "paramsProgress", ["loading"] = true, ["text"] = "Reading every parameter from " + r.Name + "…" });
             Task.Run(() =>
             {
                 string why = null;

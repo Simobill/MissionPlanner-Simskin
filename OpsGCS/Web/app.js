@@ -240,7 +240,9 @@
   document.querySelectorAll('.nav-tab').forEach(function (b) {
     b.onclick = function () {
       if (b.disabled) return;
-      if (b.dataset.nav === 'PREFS') { if (Ops.params) Ops.params.close(); if (Ops.prefs) Ops.prefs.open(); return; }
+      if (b.dataset.nav === 'PREFS') { if (Ops.params) Ops.params.close(); if (Ops.fleet) Ops.fleet.close(); if (Ops.prefs) Ops.prefs.open(); return; }
+      if (b.dataset.nav === 'FLEETS') { if (Ops.params) Ops.params.close(); if (Ops.prefs) Ops.prefs.close(); if (Ops.fleet) Ops.fleet.open(); return; }
+      if (Ops.fleet) Ops.fleet.close();
       if (Ops.prefs) Ops.prefs.close();
       if (Ops.params) Ops.params.close();
       setScreen(b.dataset.nav);
@@ -494,9 +496,20 @@
     }).join('');
   }
 
-  $('fleet').addEventListener('click', function (e) {
+  // select on press: the list is redrawn 4 times a second, and a click whose button was replaced between press and
+  // release never arrives (it looked like a first click that did nothing)
+  $('fleet').addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) return;
     var b = e.target.closest('.veh');
-    if (b) { send({ type: 'select', key: b.dataset.key }); setFollow(true); }
+    if (!b) return;
+    document.querySelectorAll('#fleet .veh').forEach(function (x) { x.classList.toggle('active', x === b); });
+    S.pendingSel = b.dataset.key;
+    send({ type: 'select', key: b.dataset.key });
+    setFollow(true);
+  });
+  $('fleet').addEventListener('keydown', function (e) {
+    var b = e.target.closest('.veh');
+    if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); send({ type: 'select', key: b.dataset.key }); setFollow(true); }
   });
 
   function renderFleet(st) {
@@ -509,7 +522,7 @@
       var worst = LV[v.worst] || 'unknown';
       var bl = lvOf(v, 'BATT'), ll = lvOf(v, 'LINK');
       return '<button class="veh' + (v.active ? ' active' : '') + '" data-key="' + esc(v.key) + '" style="border-left-color:var(--' + (worst === 'unknown' ? 'unknown' : worst) + ')">' +
-        '<div class="top"><span class="name mono">' + esc(v.name) + '</span><span class="st lv-' + s[1] + '">' + s[0] + ' · ' + esc((v.mode || '--').toUpperCase()) + '</span></div>' +
+        '<div class="top"><span class="name mono">' + esc(v.name) + (v.roleTag ? ' <i class="rtag" title="' + esc(v.roleName || '') + '">' + esc(v.roleTag) + '</i>' : '') + '</span><span class="st lv-' + s[1] + '">' + s[0] + ' · ' + esc((v.mode || '--').toUpperCase()) + '</span></div>' +
         '<div class="nums mono"><span class="' + (bl >= 2 ? 'lv-' + LV[bl] : '') + '">BATT ' + (v.battPct >= 0 ? v.battPct + '%' : v.battV.toFixed(1) + 'V') + '</span>' +
         '<span class="' + (ll >= 2 ? 'lv-' + LV[ll] : '') + '">LINK ' + v.linkPct + '%</span>' +
         '<span>' + U.a(v.alt) + '</span><span>' + (v.wpCount > 1 ? 'WP ' + v.wp + '/' + (v.wpCount - 1) : (v.mode || '').toUpperCase()) + '</span></div>' +
@@ -580,6 +593,11 @@
   }
   // PREFERENCES sets how far back trails reach
   function setTrailMin(m) { TRAIL_MIN = Math.max(1, Math.min(120, m)); TRAIL_MS = TRAIL_MIN * 60000; store('opsgcs.trail.min', String(TRAIL_MIN)); trailLabel(); if (S.st) renderTrails(S.st); }
+  $('trail-clear').onclick = function (e) {
+    e.stopPropagation();
+    Object.keys(trails).forEach(function (k) { trails[k].pts = []; trails[k].line.setLatLngs([]); });
+    toast('Trails cleared: they start again from now', 2500);
+  };
   $('t-trail').onclick = function () { S.trail = !S.trail; store('opsgcs.trail', S.trail ? '1' : '0'); if (S.st) renderTrails(S.st); };
 
   function renderVehicles(st) {
@@ -732,6 +750,7 @@
       S.camVer = s.camView.ver;
       if (camOverlay) { map.removeLayer(camOverlay); camOverlay = null; }
       var cv = s.camView;
+      S.camKey = cv.png ? cv.key : null;
       if (cv.png) {
         var cb = cv.bounds;
         camOverlay = L.imageOverlay('data:image/png;base64,' + cv.png, [[cb.s, cb.w], [cb.n, cb.e]], { className: 'vs camvs', interactive: false }).addTo(map);
@@ -868,13 +887,13 @@
     bar.hidden = !items.length;
     if (!items.length) { mbSig = ''; return; }
     var cur = String(v.mode || '').toUpperCase();
-    var sig = v.key + '|' + items.map(function (m) { return m[1]; }).join(',') + '|' + cur;
+    var sig = v.key + '|' + items.map(function (m) { return m[1]; }).join(',') + '|' + cur + '|' + GO.on;
     fitLegend();
     if (sig === mbSig) return;
     if (mbHold) return;                  // do not rebuild under a finger
     mbSig = sig;
     bar.innerHTML = '<div class="who">MODE<b>' + esc(v.name) + '</b></div>' + items.map(function (m) {
-      var on = cur === m[1];
+      var on = cur === m[1] && !GO.on;   // one highlighted button: GO TO armed takes it over until the point is sent or Esc
       return '<button data-mode="' + esc(avail[m[1]]) + '" data-label="' + m[0] + '" class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' +
         ' title="' + (on ? 'Current mode' : 'Press and hold 1.5 s: ' + m[0] + ' (' + m[1] + ') on ' + esc(v.name)) + '">' +
         m[0] + '<small>' + m[1] + '</small><i></i></button>';
@@ -896,6 +915,8 @@
     $('map').classList.toggle('gotopick', on);
     var b = $('mb-goto');
     if (b) b.classList.toggle('on', on);
+    mbSig = '';                          // redraw the bar: GO TO armed is the one highlighted button
+    if (S.st) renderModeBar(S.st, active(S.st));
     if (on) {
       if (XY.on) setXY(false);
       var v = active(S.st);
@@ -1240,6 +1261,7 @@
   // shared with plan.js
   var Ops = window.Ops = {
     flyItem: flyItem, flyZone: flyZone,
+    camPointOf: function (key) { return S.camKey === key; },
     vlines: function () { return JSON.parse(JSON.stringify(VL)); }, setVlines: function (o) { setVlines(o); },
     trailMin: function () { return TRAIL_MIN; }, setTrailMin: function (m) { setTrailMin(m); },
     map: map, bearing: bearing, vectorPane: vectorPane, uprightPane: uprightPane, send: send, $: $, esc: esc, setHtml: setHtml, toast: toast, store: store, fmtDist: fmtDist, fmtDur: fmtDur,

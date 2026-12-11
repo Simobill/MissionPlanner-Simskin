@@ -92,7 +92,7 @@ namespace MissionPlanner.OpsGCS
                         : act == FlightActions.OrbitRadius || act == FlightActions.RtlAlt
                         ? SendSetting(port, mav, cls, act, value, out fail)
                         : act == FlightActions.GimbalLock || act == FlightActions.GimbalFollow
-                            ? SendGimbal(port, mav, act == FlightActions.GimbalLock)
+                            ? SendGimbal(key, port, mav, act == FlightActions.GimbalLock, out fail)
                             : SendAction(port, sysid, compid, cls, act, value, force, lat, lon);
                     if (!ok && fail == null)
                         fail = "rejected by the vehicle (see MESSAGES / the vehicle's STATUSTEXT for why)";
@@ -395,18 +395,53 @@ namespace MissionPlanner.OpsGCS
             MainV2.instance.BeginInvokeIfRequired(() => PostActionResult(key, FlightActions.Orbit, fail == null, fail));
         }
 
+        /// <summary>Gimbal heading lock per vehicle as last commanded from here (true lock, false follow).</summary>
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _gimLock =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+
         /// <summary>
-        /// Gimbal yaw LOCK (holds its earth-frame heading while the vehicle turns) or FOLLOW (turns with the
-        /// vehicle), keeping the present pitch and pointing: DO_GIMBAL_MANAGER_PITCHYAW with the YAW_LOCK flag.
+        /// Gimbal heading lock ON: the camera holds its compass heading while the vehicle turns. OFF: the camera turns
+        /// with the vehicle's nose. Keeps the present pitch and pointing. A camera point (ROI) holds the gimbal on a
+        /// location and overrides both, so it is released first (DO_SET_ROI_NONE). Then DO_GIMBAL_MANAGER_PITCHYAW
+        /// with or without the YAW_LOCK flag; a mount without the gimbal-manager command gets DO_MOUNT_CONTROL in
+        /// MAVLink targeting, which can only turn with the vehicle.
         /// </summary>
-        private static bool SendGimbal(MAVLinkInterface port, MAVState mav, bool yawLock)
+        private bool SendGimbal(string key, MAVLinkInterface port, MAVState mav, bool yawLock, out string fail)
         {
+            fail = null;
+            var sys = (byte)mav.sysid;
+            var comp = mav.compid;
             var pitch = mav.cs.campointa;
             var yawBody = mav.cs.campointc;
+            CamPoint cp;
+            if (_camPoints.TryGetValue(key, out cp))
+            {
+                port.doCommand(sys, comp, MAVLink.MAV_CMD.DO_SET_ROI_NONE, 0, 0, 0, 0, 0, 0, 0);
+                CameraPointClear(key);
+                // pointing at the old ROI is the place to start from
+                yawBody = mav.cs.campointc;
+                pitch = mav.cs.campointa;
+            }
+
             var yaw = yawLock ? (float)(((mav.cs.yaw + yawBody) % 360 + 540) % 360 - 180) : yawBody;
             const float YawLockFlag = 16; // GIMBAL_MANAGER_FLAGS_YAW_LOCK
-            return port.doCommand((byte)mav.sysid, mav.compid, MAVLink.MAV_CMD.DO_GIMBAL_MANAGER_PITCHYAW,
-                pitch, yaw, float.NaN, float.NaN, yawLock ? YawLockFlag : 0, 0, 0);
+            if (port.doCommand(sys, comp, MAVLink.MAV_CMD.DO_GIMBAL_MANAGER_PITCHYAW, pitch, yaw, float.NaN, float.NaN, yawLock ? YawLockFlag : 0, 0, 0))
+            {
+                _gimLock[key] = yawLock;
+                return true;
+            }
+
+            // older mounts: DO_MOUNT_CONTROL (pitch, roll, yaw in body frame; mode 2 = MAVLink targeting)
+            if (port.doCommand(sys, comp, MAVLink.MAV_CMD.DO_MOUNT_CONTROL, pitch, 0, yawBody, 0, 0, 0, 2))
+            {
+                _gimLock[key] = false;
+                if (yawLock)
+                    fail = "this gimbal takes only body-frame commands: it now turns with the vehicle (heading lock not supported)";
+                return fail == null;
+            }
+
+            fail = "rejected by the vehicle: no gimbal configured (MNT1_TYPE) or it does not accept MAVLink pointing";
+            return false;
         }
 
         private void PostActionResult(string key, string act, bool ok, string why)

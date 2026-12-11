@@ -513,6 +513,7 @@ button,select{font:inherit;color:inherit}
 .zroi::after{top:7px;left:-7px;height:2px;width:28px}
 .zroi.sel{border-color:#E0A832;box-shadow:0 0 0 2px #E0A83266}
 .zsw.k-roi{border-color:#2FD3C1;border-radius:50%;background:#2FD3C133}
+.zret.zral{border-color:#6FCF97;color:#A8E6C0;font-size:9px;letter-spacing:-.02em}
 .zret{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:#0B1017;border:2px solid #4FA3F7;color:#9CCBFB;font:700 11px/16px Inter,sans-serif;text-align:center}
 .zcov{padding-left:24px}
 .zcov.off{display:none}
@@ -675,6 +676,11 @@ body.ov-open .maptoast{position:fixed;z-index:2100;bottom:24px}
 .pm-list .rb{color:var(--caution);font-size:10px;font-weight:700;margin-left:6px}
 .pm-list .empty{padding:24px;color:var(--muted)}
 .pm-foot{margin-top:8px}
+.pm-body{position:relative}
+.pm-loading[hidden]{display:none}
+.pm-loading{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:14px;padding:18px 24px;background:var(--ground);border:1px solid var(--border);border-top:4px solid var(--caution);box-shadow:0 18px 50px #000A;font-size:14px;color:var(--text);z-index:3;max-width:420px}
+.spin{width:22px;height:22px;border:3px solid var(--border);border-top-color:var(--caution);border-radius:50%;animation:spin 0.9s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
 .linkbtn{background:none;border:0;color:var(--accent);cursor:pointer;padding:0;font:inherit;text-decoration:underline}
 .pf-rows input[type=range]{accent-color:var(--accent)}
 .pf-rates label{min-height:28px;justify-content:flex-end}
@@ -735,6 +741,10 @@ svg .ax-u{font-size:9px;fill:var(--muted)}
 .legend{flex-wrap:wrap;row-gap:4px}
 /* MAP LAYERS opens from the GIS layers button at the top of the map tools; the legend lives inside it */
 .layers.collapsed{display:none}
+.lyr-sub{display:flex;justify-content:flex-end;margin:-4px 0 6px}
+.gimtog{width:100%}
+.gimtog.on{border-color:var(--accent)!important;color:var(--accent)!important;background:#2A2312!important}
+.pbtn.small{height:24px;padding:0 10px;font-size:11px}
 .map-tools button.lyr{display:flex;align-items:center;justify-content:center;padding:0}
 .map-tools button.lyr.on{border-color:var(--accent);color:var(--accent)}
 .layers .lyr-x{margin-left:auto;font-size:18px;line-height:1;color:var(--muted)}
@@ -763,3 +773,44 @@ svg .ax-u{font-size:9px;fill:var(--muted)}
 .gridlbl.e span{transform:translate(-50%,-50%)}
 .gridlbl.n span{transform:translate(0,-50%)}
 .engnav button.on{border-color:var(--accent)!important;color:var(--accent)!important}
+
+/* ---------------------------------------------------------------- FLEET (roles from fleet.json) */
+.fleetov .pf-in{max-width:1500px}
+.fl-err{border:1px solid var(--warning);color:var(--warning);border-radius:4px;padding:8px 12px;margin-bottom:12px;font-size:13px}
+.fl-body{display:grid;grid-template-columns:300px 1fr;gap:16px;align-items:start}
+.fl-veh{background:var(--deep);border:1px solid var(--border);border-radius:6px;padding:14px 12px;position:sticky;top:0}
+#fl-vlist{display:flex;flex-direction:column;gap:8px}
+.fl-v{background:var(--raised);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:5px;padding:8px 10px;cursor:grab;user-select:none}
+.fl-v.off{border-left-color:var(--unknown);opacity:.75}
+.fl-v.dragging{opacity:.45}
+.fl-vt{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.fl-vt b{font-size:14px;color:var(--text)}
+.fl-vt span,.fl-vs{font-size:11px}
+.fl-vr{display:grid;grid-template-columns:40px 1fr;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--muted);font-weight:700;letter-spacing:.06em}
+.fl-vr select{height:26px;background:var(--deep);color:var(--text);border:1px solid var(--border);border-radius:4px;font:12px 'JetBrains Mono',monospace}
+.fl-vrole{font-size:11px;color:var(--accent);margin-top:4px;letter-spacing:.06em}
+.fl-roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:14px}
+.fl-role{background:var(--deep);border:1px solid var(--border);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;transition:border-color .12s,box-shadow .12s}
+body.fl-dragging .fl-role{border-style:dashed}
+.fl-role.over{border-color:var(--accent);box-shadow:0 0 0 2px rgba(224,168,50,.35)}
+.fl-rh{display:flex;align-items:center;gap:10px}
+.fl-rh b{font-size:15px;color:var(--text)}
+.fl-rh .spacer{flex:1}
+.fl-rh .muted{font-size:12px}
+.fl-tag{border:1px solid var(--accent);color:var(--accent);border-radius:3px;padding:1px 7px;font-size:11px;font-weight:700;letter-spacing:.08em}
+.fl-grid{display:grid;grid-template-columns:96px 1fr;gap:6px 10px;align-items:start;font-size:12px;color:var(--soft)}
+.fl-grid .k{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--muted);padding-top:3px}
+.fl-chip{display:inline-block;border:1px solid var(--border);background:var(--raised);border-radius:10px;padding:1px 8px;margin:0 4px 4px 0;font-size:11px;color:var(--text)}
+.fl-chip small{color:var(--muted)}
+.fl-chip.ist{border-color:#4a6fa5}
+.fl-chip.sen{border-color:#5f8f6a}
+.fl-chip.pay{border-color:#8a6d3b}
+.fl-drop{min-height:40px;border:1px dashed var(--border);border-radius:5px;padding:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}
+.fl-bound{display:inline-flex;align-items:center;gap:6px;background:var(--raised);border:1px solid var(--accent);border-radius:4px;padding:3px 4px 3px 8px}
+.fl-bound.off{border-color:var(--unknown);opacity:.7}
+.fl-bound b{color:var(--text);font-size:13px}
+.fl-bound small{color:var(--muted);font-size:10px}
+.fl-x{background:none;border:0;color:var(--muted);font-size:15px;cursor:pointer;padding:0 4px;line-height:1}
+.fl-x:hover{color:var(--warning)}
+.fl-foot{margin-top:16px;font-size:12px}
+.veh .rtag{font-style:normal;font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:0 4px;margin-left:4px;vertical-align:1px}

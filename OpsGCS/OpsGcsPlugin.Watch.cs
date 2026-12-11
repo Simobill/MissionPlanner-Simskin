@@ -134,6 +134,9 @@ namespace MissionPlanner.OpsGCS
 
         private void TerrainJson(FleetRow r, JObject vj)
         {
+            bool gl;
+            if (_gimLock.TryGetValue(r.Mav.sysid + ":" + r.Mav.compid, out gl))
+                vj["gimLock"] = gl;   // the ACTIONS gimbal toggle shows what was last commanded
             TerrainState st;
             if (!_terrain.TryGetValue(r.Mav.sysid + ":" + r.Mav.compid, out st))
                 return;
@@ -195,7 +198,11 @@ namespace MissionPlanner.OpsGCS
                 return;
             }
 
+            // a vehicle bound to a FLEET role uses that role's sensor field of view
             var cfg = _cfg.Camera;
+            var roleFov = Fleet().CameraFovOf(active.Mav.sysid);
+            if (roleFov.HasValue)
+                cfg = new CameraConfig { FovDeg = roleFov.Value, SpecsEntered = true, MaxRangeM = cfg.MaxRangeM, RecomputeMoveM = cfg.RecomputeMoveM };
             var sig = key + "|" + p.Lat.ToString("R") + "|" + p.Lon.ToString("R") + "|" + cfg.FovDeg.ToString("R");
             var moved = double.IsNaN(_camLat) || Viewshed.DistanceM(_camLat, _camLon, s.Lat, s.Lon) > cfg.RecomputeMoveM ||
                         Math.Abs(_camAlt - s.AltAmsl) > cfg.RecomputeMoveM / 2;

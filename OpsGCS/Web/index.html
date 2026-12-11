@@ -16,6 +16,7 @@
     <button class="nav-tab active" data-nav="FLY">FLY</button>
     <button class="nav-tab" data-nav="PLAN">PLAN</button>
     <button class="nav-tab" data-nav="ANALYZE" disabled title="Not built yet">ANALYZE</button>
+    <button class="nav-tab" data-nav="FLEETS" title="Roles and capabilities: drag connected vehicles onto roles (fleet.json)">FLEET</button>
     <button class="nav-tab" data-nav="PREFS" title="Units, voice, map, and (engineer) camera, terrain warning, link">PREFERENCES</button>
   </nav>
   <div class="spacer"></div>
@@ -169,6 +170,7 @@
           <span><b>EGSA87 grid (GGRS87)</b><br><small id="grid-status">Greek Grid, labels in metres</small></span></button>
         <button class="toggle" id="t-trail"><span class="track"><span class="knob"></span></span>
           <span><b>Vehicle trails</b><br><small id="trail-status">Last 15 min of each track</small></span></button>
+        <div class="lyr-sub"><button class="pbtn small" id="trail-clear" title="Drop the trails drawn so far; live vehicles start new ones from now">Clear trails</button></div>
         <button class="toggle" id="t-wx"><span class="track"><span class="knob"></span></span>
           <span><b>Weather</b><br><small>Wind barbs · precipitation</small></span></button>
         <button class="toggle" id="t-zones"><span class="track"><span class="knob"></span></span>
@@ -218,6 +220,23 @@
     <div class="modebar fly-only" id="modebar" hidden aria-label="Flight modes: press and hold 1.5 s"></div>
   </main>
 
+  <!-- FLEET: role profiles from fleet.json and which connected vehicle fills each role -->
+  <section class="prefs fleetov" id="fleetov" hidden aria-label="Fleet roles">
+    <div class="pf-in">
+      <div class="pf-hd"><h2>FLEET</h2><span class="muted" id="fl-sum"></span><span class="spacer"></span>
+        <button class="pbtn" id="fl-edit" title="Open fleet.json in Notepad: roles, capabilities, sensors, payloads, cargo">Edit fleet.json</button>
+        <button class="pbtn" id="fl-folder" title="Show fleet.json in Explorer">Show file</button>
+        <button class="pbtn" id="fl-reload" title="Read fleet.json again (it also reloads by itself when saved)">Reload</button>
+        <button class="pbtn" id="fl-close">Close (Esc)</button></div>
+      <div class="fl-err" id="fl-err" hidden></div>
+      <div class="fl-body">
+        <aside class="fl-veh"><div class="pf-t">CONNECTED VEHICLES <span class="pf-tag">drag onto a role</span></div><div id="fl-vlist"></div></aside>
+        <div class="fl-roles" id="fl-roles"></div>
+      </div>
+      <div class="fl-foot muted" id="fl-path"></div>
+    </div>
+  </section>
+
   <!-- PARAMETERS (replaces Mission Planner's CONFIG under the same top bar): operator reads, engineer writes -->
   <section class="prefs params" id="params" hidden aria-label="Parameters">
     <div class="pm-in">
@@ -234,6 +253,7 @@
       <div class="pm-body">
         <nav class="pm-groups" id="pm-groups" aria-label="Subsystems"></nav>
         <div class="pm-list" id="pm-list"></div>
+        <div class="pm-loading" id="pm-loading" hidden role="status"><span class="spin" aria-hidden="true"></span><span id="pm-load-txt">Loading parameters…</span></div>
       </div>
       <div class="hint pm-foot">Calibration, firmware and Mission Planner's tuning pages: <button class="linkbtn" id="pm-native">open Mission Planner's own config</button> (engineer PIN; its own top bar).</div>
     </div>
@@ -512,5 +532,6 @@
 <script src="zones.js"></script>
 <script src="prefs.js"></script>
 <script src="params.js"></script>
+<script src="fleet.js"></script>
 </body>
 </html>

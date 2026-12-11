@@ -1207,10 +1207,11 @@
       addAt({ lat: lat, lng: lon });
       return 'No home yet: this point is now Home. Pin the next point to add a waypoint.';
     }
-    var it = newItem(kind === 'target' ? 201 : 16, lat, lon);
+    var it = newItem(kind === 'target' ? 201 : kind === 'land' ? 21 : 16, lat, lon);
     if (kind === 'target') { it.frame = 10; it.alt = 0; }
+    if (kind === 'land') { it.frame = 3; it.alt = 0; }
     insertAfterSel(it);
-    return (kind === 'target' ? 'Target (ROI) added as item ' : 'Waypoint added as item ') + (P.sel + 1) +
+    return (kind === 'target' ? 'Target (ROI) added as item ' : kind === 'land' ? 'LAND added as item ' : 'Waypoint added as item ') + (P.sel + 1) +
       (Ops.screen() === 'PLAN' ? '.' : ' of the PLAN draft.');
   };
   Ops.planHome = function () { return P.home ? { lat: P.home.lat, lon: P.home.lon } : null; };

@@ -133,6 +133,21 @@ namespace MissionPlanner.OpsGCS
                                 .ConfigureAwait(false);
                             fence = FenceCodec.ToZones(fl);
                             fenceNote = fence.Count > 0 ? " and " + fence.Count + " fence zones" : ", no fence";
+                            try
+                            {
+                                var rl = await mav_mission.download(port, sysid, compid, MAVLink.MAV_MISSION_TYPE.RALLY,
+                                    (pct, text) => PostPlan(new JObject { ["type"] = "planProgress", ["op"] = "read", ["pct"] = pct, ["text"] = "Rally: " + text }))
+                                    .ConfigureAwait(false);
+                                var rz = FenceCodec.RallyToZones(rl);
+                                foreach (var z in rz)
+                                    fence.Add(z);
+                                if (rz.Count > 0)
+                                    fenceNote += ", " + rz.Count + " rally point" + (rz.Count > 1 ? "s" : "");
+                            }
+                            catch (Exception rex)
+                            {
+                                log.Info("OpsGCS rally read: " + (rex.InnerException ?? rex).Message);
+                            }
                         }
                         catch (Exception fex)
                         {
@@ -382,7 +397,7 @@ namespace MissionPlanner.OpsGCS
             }
 
             // fence: written after the mission when the page sends zones, or cleared on request
-            System.Collections.Generic.List<Locationwp> fenceList = null;
+            System.Collections.Generic.List<Locationwp> fenceList = null, rallyList = null;
             var fence = m["fence"] as JObject;
             var fenceOn = false;
             double? fenceAlt = null;
@@ -391,6 +406,9 @@ namespace MissionPlanner.OpsGCS
                 try
                 {
                     fenceList = FenceCodec.Build(fence["zones"] as JArray);
+                    rallyList = FenceCodec.BuildRally(fence["rally"] as JArray);
+                    if (rallyList.Count == 0)
+                        rallyList = null;
                 }
                 catch (ArgumentException ex)
                 {
@@ -447,6 +465,25 @@ namespace MissionPlanner.OpsGCS
                             var why = (fex.InnerException ?? fex).Message;
                             MainV2.instance.BeginInvokeIfRequired(() => _alerts.Add(name, HealthLevel.Warning, "Fence write failed: " + why));
                             PlanResult("write", false, "Mission written to " + name + ", but the fence failed: " + why);
+                            return;
+                        }
+                    }
+
+                    if (rallyList != null)
+                    {
+                        try
+                        {
+                            await mav_mission.upload(port, sysid, compid, MAVLink.MAV_MISSION_TYPE.RALLY, rallyList,
+                                (pct, text) => PostPlan(new JObject { ["type"] = "planProgress", ["op"] = "write", ["pct"] = pct, ["text"] = "Rally: " + text }))
+                                .ConfigureAwait(false);
+                            fenceNote += "; " + rallyList.Count + " rally point" + (rallyList.Count > 1 ? "s" : "") + " written";
+                        }
+                        catch (Exception rex)
+                        {
+                            log.Error("OpsGCS rally write", rex);
+                            var why = (rex.InnerException ?? rex).Message;
+                            MainV2.instance.BeginInvokeIfRequired(() => _alerts.Add(name, HealthLevel.Warning, "Rally write failed: " + why));
+                            PlanResult("write", false, "Mission written to " + name + ", but the rally points failed: " + why);
                             return;
                         }
                     }
