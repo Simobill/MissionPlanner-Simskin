@@ -41,6 +41,7 @@ window.OpsDemo = (function () {
         [H('LINK', 3, '45%', 'GCS packet reception'), H('BATT', 3, '18%', '21.2 V, 6.0 A', '21.2 V · 6.0 A'), H('GPS', 1, '3D', '12 sats, HDOP 1.1', '12 sats · HDOP 1.1'), H('EKF', 1, '0.30', 'Max EKF variance ratio'), H('VIBE', 1, '9', 'X 4 Y 6 Z 9 m/s²', 'X 4 Y 6 Z 9')], 0)
     ];
     vs[1].zones = ['Exposed to MANPADS 1 · 2.4 km, line of sight'];
+    vs.forEach(function (v) { if (paused[v.key]) v.paused = { how: 'pause command, still AUTO', prev: 'AUTO', min: (Date.now() - paused[v.key]) / 60000 }; });
     vs.forEach(function (v) { // FLEET bindings: callsign and role tag, as the host sends them
       var b = fleet.bindings.filter(function (x) { return x.sysid === v.sysid; })[0];
       var r = b && fleet.roles.filter(function (x) { return x.id === b.role; })[0];
@@ -272,6 +273,27 @@ window.OpsDemo = (function () {
       return later(120, { type: 'paramResult', name: m.name, ok: true, text: 'FW-1: ' + m.name + ' = ' + m.value + (p && p.rb ? ' · takes effect after a reboot' : ''), value: m.value, reboot: !!(p && p.rb) });
     }
   }
+  // ---- PAUSE / HOLD ALL / GO TO terrain mask (demo)
+  var paused = {};
+  function holdMsg(m) {
+    if (m.type === 'pause') { paused[m.key] = Date.now(); later(200, { type: 'actionResult', key: m.key, act: 'pause', ok: true }); }
+    if (m.type === 'resume') { delete paused[m.key]; later(200, { type: 'actionResult', key: m.key, act: 'resume', ok: true }); }
+    if (m.type === 'holdAll') {
+      var held = [], left = [];
+      state().vehicles.forEach(function (v) { if (!v.armed) return; if (/^(auto|guided)$/i.test(v.mode)) { paused[v.key] = Date.now(); held.push(v.name); } else left.push(v.name + ' ' + v.mode.toUpperCase()); });
+      later(300, { type: 'holdAllResult', held: held.length, text: 'HOLD ALL: held ' + (held.join(', ') || 'nothing') + (left.length ? ' · left as they are: ' + left.join('; ') : '') });
+    }
+    if (m.type === 'gotoMask') {
+      // demo terrain: a ridge running north-south 40 % across the view, higher than the vehicle
+      var g = '';
+      for (var r = 0; r < m.ny; r++) for (var c = 0; c < m.nx; c++) {
+        var x = c / m.nx, ridge = x > 0.62 && x < 0.70 && r > m.ny * 0.15;
+        g += ridge ? '2' : (x >= 0.70 && r > m.ny * 0.3 && r < m.ny * 0.85 ? '1' : '0');
+      }
+      later(150, { type: 'gotoMask', key: m.key, seq: m.seq, s: m.s, w: m.w, n: m.n, e: m.e, nx: m.nx, ny: m.ny, grid: g, alt: 420, clr: 30 });
+    }
+  }
+
   // ---- FLEET (demo: roles kept in memory)
   var fleet = { roles: [
     { id: 'isr-fw', name: 'ISR fixed wing', role: 'ISR', class: 'FW', callsign: 'HAWK', istar: ['EO day imagery', 'IR night imagery', 'Target location', 'Wide-area search'], sensors: [{ type: 'EO/IR gimbal', hfovDeg: 60, zoom: '30x' }], payloads: ['EO/IR gimbal'], cargo: { kg: 0 }, cruiseMs: 22, enduranceMin: 120, linkRangeKm: 30, ceilingM: 3000, notes: 'notional' },
@@ -407,6 +429,7 @@ window.OpsDemo = (function () {
       if (/^plan/.test(m.type)) return plan(m);
       if (/^zone/.test(m.type)) return zones(m);
       if (/^fleet/.test(m.type)) return fleetMsg(m);
+      if (/^(pause|resume|holdAll|holdPrefs|holdExtend|gotoMask)$/.test(m.type)) return holdMsg(m);
       if (/^prefs/.test(m.type) || m.type === 'engScreen') return prefs(m);
       if (/^param/.test(m.type)) return paramsMsg(m);
       if (/^link/.test(m.type)) return linkMsg(m);

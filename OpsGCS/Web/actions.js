@@ -27,7 +27,6 @@
       '<span class="u" id="au-' + id + '">' + unitOf(id) + '</span>';
   }
   $('acts').innerHTML =
-    '<button class="actwide" id="a-missionStart" data-act="missionStart">START MISSION</button>' +
     row('setWp', 'WP', '<select id="i-setWp"></select>', 'SET') +
     row('takeoff', 'TAKEOFF', num('takeoff'), 'GO') +
     row('speed', 'SPEED', num('speed'), 'SET') +
@@ -135,7 +134,6 @@
     $('r-alt').hidden = !!(c && c.cls === 'Rover');
     $('r-rtlAlt').hidden = !!(c && c.cls === 'Rover');
 
-    setBtn($('a-missionStart'), 'missionStart', false, c);
     ['setWp', 'takeoff', 'speed', 'alt', 'orbitRadius', 'rtlAlt'].forEach(function (k) { setBtn($('a-' + k), k, false, c); });
     // one toggle: heading lock ON holds the camera's compass heading while the vehicle turns; OFF turns it with the nose.
     // Pressing it releases a camera point (ROI) first, which otherwise keeps the gimbal on that location.

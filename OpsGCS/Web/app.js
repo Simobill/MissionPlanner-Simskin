@@ -3,6 +3,7 @@
    on built-in demo data so the layout can be reviewed. */
 (function () {
   'use strict';
+  var listeners = {};   // host message listeners (Ops.on); declared first so any section can register
   var bridge = window.chrome && window.chrome.webview;
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
@@ -554,8 +555,15 @@
     // APP-6 symbols carry callsign, altitude, speed and mode in their own text fields
     if (Ops.app6 && Ops.app6.on()) return L.divIcon({ className: '', iconSize: [0, 0], html: '' });
     var w = v.worst >= 3 ? ' warning' : v.worst === 2 ? ' caution' : '';
-    var txt = '<b>' + esc(v.name) + '</b> ' + U.a(v.alt) + ' · ' + U.s(v.gs || 0) + (v.active ? '' : ' · ' + esc((v.mode || '').toUpperCase()));
+    var txt = '<b>' + esc(v.name) + '</b>';   // name only; speed, heading, altitude and mode in the hover box
     return L.divIcon({ className: '', iconSize: null, iconAnchor: [-16, 12], html: '<div class="callout' + w + '">' + txt + '</div>' });
+  }
+
+  function vehTip(v) {
+    var r = [['MODE', esc((v.mode || '--').toUpperCase()) + (v.paused ? ' · PAUSED' : '')], ['ALT', U.a(v.alt) + ' rel'], ['SPEED', U.s(v.gs || 0)],
+      ['HEADING', pad3(v.hdg) + '°'], ['STATE', v.armed ? 'ARMED' : 'DISARMED']];
+    return '<b>' + esc(v.name) + '</b>' + (v.roleName ? ' <span class="muted">' + esc(v.roleName) + '</span>' : '') +
+      '<div class="vtg">' + r.map(function (x) { return '<i>' + x[0] + '</i><span class="mono">' + x[1] + '</span>'; }).join('') + '</div>';
   }
 
   // ---------------------------------------------------------------- vehicle trails (page-side, from the 4 Hz state)
@@ -614,10 +622,12 @@
           label: L.marker([v.lat, v.lon], { icon: calloutIcon(v), interactive: false, zIndexOffset: 900 }).addTo(lyrVeh),
           home: null
         };
+        m.arrow.bindTooltip('', { direction: 'top', offset: [0, -14], className: 'vtip', opacity: 1 });
         m.arrow.on('click', function () { send({ type: 'select', key: v.key }); });
       }
       m.v = v;
       m.arrow.setLatLng([v.lat, v.lon]).setIcon(vehIcon(v));
+      m.arrow.setTooltipContent(vehTip(v));
       m.label.setLatLng([v.lat, v.lon]).setIcon(calloutIcon(v));
       var dim = VL.fade && !v.active && (st.vehicles || []).length > 1;
       m.arrow.setOpacity(dim ? 0.4 : 1); m.label.setOpacity(dim ? 0.4 : 1);
@@ -845,7 +855,22 @@
     $('h-gs').textContent = 'GS ' + (v ? U.sN(v.gs).toFixed(1) : '--') + ' ' + U.sL();
     $('h-alt').textContent = 'ALT ' + (v ? U.aR(v.alt) : '--') + ' ' + U.aL();
     $('h-hdg').textContent = 'HDG ' + (v ? pad3(v.hdg) + '°' : '--');
+    hdgTape(v ? v.hdg : null);
     $('h-vs').textContent = 'VS ' + (v ? U.vs(v.vs) : '--') + ' ' + U.vsL();
+  }
+
+  // heading tape across the top of the HUD: 2 px per degree, ticks every 10°, numbers every 30°, N/E/S/W
+  function hdgTape(h) {
+    var g = $('htape');
+    if (h === null || h === undefined) { g.innerHTML = ''; $('h-hbox').textContent = '---'; return; }
+    var out = '', c = 136, k = 2;
+    for (var d = Math.floor((h - 34) / 10) * 10; d <= h + 34; d += 10) {
+      var x = c + (d - h) * k, n = ((d % 360) + 360) % 360, big = n % 30 === 0;
+      out += '<line x1="' + x.toFixed(1) + '" y1="' + (big ? 30 : 33) + '" x2="' + x.toFixed(1) + '" y2="38"/>';
+      if (big && Math.abs(d - h) > 9) out += '<text x="' + x.toFixed(1) + '" y="27" text-anchor="middle">' + ({ 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[n] || String(n / 10).padStart(2, '0')) + '</text>';
+    }
+    g.innerHTML = out;
+    $('h-hbox').textContent = pad3(h) + '°';
   }
 
   var cmdSig = '';
@@ -871,35 +896,19 @@
 
   // ---------------------------------------------------------------- mode bar (FLY map, bottom right)
   // Main modes by vehicle class, by operator name. Press and hold 1.5 s on the button itself; release early cancels.
-  // LOITER is the standby / hold button: "stay where you are now", whatever the vehicle. The flight mode sent for it
-  // is the one that really holds the present position (holdMode). MISSION afterwards resumes at the current waypoint.
-  // Only modes the vehicle offers appear.
+  // PAUSE stops the selected vehicle's mission (AUTO) or GO TO (GUIDED) where it is; RESUME carries on from there.
+  // The host sends DO_PAUSE_CONTINUE, or, if the autopilot refuses it, a hold mode (see HoldLogic). HOLD ALL pauses
+  // every armed vehicle that is in a mission or a GO TO. Only modes the vehicle offers appear.
   var MODEBAR = {
-    Plane: [['MISSION', 'AUTO'], ['LOITER', 'HOLD'], ['RETURN', 'RTL', 1], ['LAND', 'QLAND', 1]],
-    Copter: [['MISSION', 'AUTO'], ['LOITER', 'HOLD'], ['CIRCLE', 'CIRCLE'], ['RETURN', 'RTL', 1], ['LAND', 'LAND', 1]],
-    Rover: [['MISSION', 'AUTO'], ['LOITER', 'HOLD'], ['RETURN', 'RTL', 1]]
+    Plane: [['MISSION', 'AUTO'], ['RETURN', 'RTL', 1], ['LAND', 'QLAND', 1]],
+    Copter: [['MISSION', 'AUTO'], ['CIRCLE', 'CIRCLE'], ['RETURN', 'RTL', 1], ['LAND', 'LAND', 1]],
+    Rover: [['MISSION', 'AUTO'], ['RETURN', 'RTL', 1]]
   };
-  /* The mode that holds this vehicle at its present position:
-     Plane: LOITER circles the point where it was entered, at the present altitude, radius WP_LOITER_RAD.
-       Hovering in a Q mode: QLOITER (LOITER would start a transition to forward flight).
-     Copter: BRAKE stops and holds position and altitude and ignores the sticks. LOITER would follow any stick
-       that is off centre (a low throttle stick descends), so it is not a hands-off hold.
-     Rover: HOLD stops. A boat drifts in HOLD, so a boat (MAV_TYPE 11) gets LOITER, which keeps station. */
-  function holdMode(v, avail) {
+  function pauseBtn(v) {
     var cur = String(v.mode || '').toUpperCase();
-    if (v.vclass === 'Plane') return /^Q/.test(cur) && avail.QLOITER ? 'QLOITER' : 'LOITER';
-    if (v.vclass === 'Copter') return avail.BRAKE ? 'BRAKE' : 'LOITER';
-    if (v.vclass === 'Rover') return v.mavType === 11 && avail.LOITER ? 'LOITER' : 'HOLD';
-    return 'LOITER';
-  }
-  function holdText(v, mode) {
-    if (mode === 'LOITER' && v.vclass === 'Plane') return 'circles this point at ' + U.a(v.alt) + (v.settings && v.settings.orbitRadius ? ', radius ' + fmtDist(v.settings.orbitRadius) : '');
-    if (mode === 'QLOITER') return 'hovers here (QLOITER: centre the sticks if a transmitter is on)';
-    if (mode === 'BRAKE') return 'stops and holds this position and ' + U.a(v.alt) + ', sticks ignored';
-    if (mode === 'LOITER' && v.vclass === 'Copter') return 'holds here (LOITER: centre the sticks if a transmitter is on)';
-    if (mode === 'LOITER') return 'keeps station on this point';
-    if (mode === 'HOLD') return 'stops here';
-    return 'holds here';
+    if (v.paused) return '<button data-cmd="resume" data-label="RESUME" class="pause on" title="Press and hold 1.5 s: ' + esc(v.name) + ' carries on with the ' + (v.paused.prev === 'AUTO' ? 'mission' : 'GO TO') + '. Held by ' + esc(v.paused.how) + '">RESUME<small>paused ' + fmtDur(v.paused.min * 60) + '</small><i></i></button>';
+    if (!v.armed || (cur !== 'AUTO' && cur !== 'GUIDED')) return '<button class="pause" disabled title="PAUSE works in MISSION (AUTO) or GO TO (GUIDED)">PAUSE<small>mission · go to</small><i></i></button>';
+    return '<button data-cmd="pause" data-label="PAUSE" class="pause" title="Press and hold 1.5 s: ' + esc(v.name) + ' stops its ' + (cur === 'AUTO' ? 'mission' : 'GO TO') + ' and holds here. RESUME carries on">PAUSE<small>' + (cur === 'AUTO' ? 'mission' : 'go to') + '</small><i></i></button>';
   }
   var mbSig = '', mbHold = null;
   function renderModeBar(s, v) {
@@ -907,23 +916,23 @@
     var list = v && v.connected && MODEBAR[v.vclass];
     var avail = {};
     ((s && s.modes) || []).forEach(function (n) { avail[String(n).toUpperCase()] = n; });
-    var items = (list || []).map(function (m) { return m[1] === 'HOLD' && m[0] === 'LOITER' ? [m[0], holdMode(v, avail), 0, 1] : m; })
-      .filter(function (m) { return avail[m[1]]; });
+    var items = (list || []).filter(function (m) { return avail[m[1]]; });
     bar.hidden = !items.length;
     if (!items.length) { mbSig = ''; return; }
     var cur = String(v.mode || '').toUpperCase();
-    var sig = v.key + '|' + items.map(function (m) { return m[1]; }).join(',') + '|' + cur + '|' + GO.on + '|' + Math.round((v.alt || 0) / 10);
+    var sig = v.key + '|' + items.map(function (m) { return m[1]; }).join(',') + '|' + cur + '|' + GO.on + '|' + v.armed + '|' + (v.paused ? Math.floor(v.paused.min) : '-') + '|' + (s.vehicles || []).length;
     fitLegend();
     if (sig === mbSig) return;
     if (mbHold) return;                  // do not rebuild under a finger
     mbSig = sig;
     bar.innerHTML = '<div class="who">MODE<b>' + esc(v.name) + '</b></div>' + items.map(function (m) {
       var on = cur === m[1] && !GO.on;   // one highlighted button: GO TO armed takes it over until the point is sent or Esc
-      var tip = on ? 'Current mode' : 'Press and hold 1.5 s: ' + m[0] + ' (' + m[1] + ') on ' + esc(v.name) + (m[3] ? '. Standby: ' + esc(holdText(v, m[1])) + '. MISSION resumes at the current waypoint' : '');
-      return '<button data-mode="' + esc(avail[m[1]]) + '" data-label="' + m[0] + '"' + (m[3] ? ' data-hold="1"' : '') + ' class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' +
+      var tip = on ? 'Current mode' : 'Press and hold 1.5 s: ' + m[0] + ' (' + m[1] + ') on ' + esc(v.name);
+      return (m[0] === 'MISSION' ? '' : '') + '<button data-mode="' + esc(avail[m[1]]) + '" data-label="' + m[0] + '" class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' +
         ' title="' + tip + '">' +
-        m[0] + '<small>' + m[1] + '</small><i></i></button>';
-    }).join('') + (v.vclass !== 'Rover' && avail.GUIDED ? '<button class="goto" id="mb-target" title="Orbit or point the camera at a zone object within sensor range">TARGET<small>orbit · camera</small></button>' : '') + (avail.GUIDED ? '<button class="goto' + (GO.on ? ' on' : '') + (cur === 'GUIDED' ? ' cur' : '') + '" id="mb-goto" title="Click, then click the map: ' + esc(v.name) + ' flies there in GUIDED (confirm with a 1.5 s hold)">GO TO<small>GUIDED · click map</small></button>' : '');
+        m[0] + '<small>' + m[1] + '</small><i></i></button>' + (m[0] === 'MISSION' ? pauseBtn(v) : '');
+    }).join('') + (v.vclass !== 'Rover' && avail.GUIDED ? '<button class="goto" id="mb-target" title="Orbit or point the camera at a zone object within sensor range">TARGET<small>orbit · camera</small></button>' : '') + (avail.GUIDED ? '<button class="goto' + (GO.on ? ' on' : '') + (cur === 'GUIDED' ? ' cur' : '') + '" id="mb-goto" title="Click, then press and hold a map point 1.5 s: ' + esc(v.name) + ' flies there in GUIDED. Red areas: ground too high at its present altitude">GO TO<small>GUIDED · hold on map</small></button>' : '') +
+      '<button data-cmd="holdAll" data-label="HOLD ALL" class="holdall" title="Press and hold 1.5 s: every armed vehicle in a mission or a GO TO pauses where it is. Vehicles in other modes (RETURN, LAND, ...) are left as they are">HOLD ALL<small>' + (s.vehicles || []).length + ' vehicles</small><i></i></button>';
     fitLegend();
   }
   // the legend wraps instead of running under the mode bar
@@ -946,36 +955,108 @@
     if (on) {
       if (XY.on) setXY(false);
       var v = active(S.st);
-      toast('Click the map: ' + (v ? v.name : 'the vehicle') + ' goes there in GUIDED. Stays on for more points · GO TO again or Esc ends', 4500);
+      toast('Press and hold a point on the map 1.5 s: ' + (v ? v.name : 'the vehicle') + ' goes there in GUIDED. Stays on for more points · GO TO again or Esc ends', 5000);
+      gmRequest();
+    } else {
+      gpCancel(); gmClear(); $('gm-note').hidden = true;
     }
   }
   $('modebar').addEventListener('click', function (e) {
     if (e.target.closest('#mb-goto')) gotoArm(!GO.on);
   });
   addEventListener('keydown', function (e) { if (e.key === 'Escape' && GO.on) gotoArm(false); });
-  map.on('click', function (e) {
-    if (!GO.on || S.screen !== 'FLY') return;
-    // GO TO stays armed for the next point: GO TO again or Esc ends it
+  // GO TO: press and hold 1.5 s on the map (a click or a drag does nothing). A ring fills while holding.
+  var gp = null;
+  function gpCancel() {
+    if (!gp) return;
+    clearInterval(gp.t);
+    map.removeLayer(gp.mk);
+    gp = null;
+  }
+  map.on('mousedown', function (e) {
+    if (!GO.on || S.screen !== 'FLY' || (e.originalEvent && e.originalEvent.button > 0)) return;
     var v = active(S.st);
     if (!v || !v.connected) return;
-    var cls = v.vclass, alt = cls === 'Rover' ? 0 : Math.max(cls === 'Plane' ? 30 : 5, Math.round(v.alt));
-    var d = map.distance([v.lat, v.lon], e.latlng);
-    var brg = (Math.atan2((e.latlng.lng - v.lon) * Math.cos(v.lat * Math.PI / 180), e.latlng.lat - v.lat) * 180 / Math.PI + 360) % 360;
-    var mk = L.circleMarker(e.latlng, { radius: 9, color: '#8FD3FF', weight: 2, fillOpacity: .15, interactive: false }).addTo(map);
-    var facts = [['Target', e.latlng.lat.toFixed(6) + ', ' + e.latlng.lng.toFixed(6)], ['Distance', fmtDist(d) + ' · bearing ' + Math.round(brg) + '°'],
-      ['Mode', (v.mode || '?').toUpperCase() + '  →  GUIDED']];
-    if (cls !== 'Rover') facts.push(['Altitude', U.a(alt) + ' rel (present height; change with ALT)']);
-    if (cls === 'Plane') facts.push(['On arrival', 'circles the point at the orbit radius']);
-    confirmHold({
-      title: 'Go to this point', veh: v.name, facts: facts, hold: 'Hold to send GO TO',
-      vdet: esc(v.firmware) + ' · sysid ' + esc(v.sysid) + '<br><span class="muted">Only this vehicle receives the command.</span>',
-      onConfirm: function () {
-        send({ type: 'action', key: v.key, act: 'goto', lat: e.latlng.lat, lon: e.latlng.lng, value: alt });
-        setTimeout(function () { map.removeLayer(mk); }, 8000);
-      },
-      onCancel: function () { map.removeLayer(mk); }
-    });
+    gpCancel();
+    var t0 = performance.now();
+    var mk = L.marker(e.latlng, { interactive: false, zIndexOffset: 2000, icon: L.divIcon({ className: '', iconSize: [44, 44], iconAnchor: [22, 22],
+      html: '<svg class="gpring" width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="18" class="bg"/><circle cx="22" cy="22" r="18" class="fg" stroke-dasharray="0 200"/><circle cx="22" cy="22" r="3" class="dot"/></svg>' }) }).addTo(map);
+    gp = { mk: mk, ll: e.latlng, pt: e.containerPoint, key: v.key, t: setInterval(function () {
+      var p = Math.min(1, (performance.now() - t0) / 1500);
+      var c = mk.getElement() && mk.getElement().querySelector('.fg');
+      if (c) c.setAttribute('stroke-dasharray', (p * 113.1).toFixed(1) + ' 200');
+      if (p >= 1) { var g = gp; clearInterval(g.t); gp = null; GO.sentAt = Date.now(); gotoSend(g); }
+    }, 30) };
   });
+  map.on('mousemove', function (e) { if (gp && e.containerPoint.distanceTo(gp.pt) > 8) gpCancel(); });
+  map.on('mouseup dragstart zoomstart', gpCancel);
+  $('map').addEventListener('contextmenu', function (e) { if (GO.on) e.preventDefault(); }, true);
+  map.on('click', function () {
+    if (GO.on && S.screen === 'FLY' && !gp && Date.now() - (GO.sentAt || 0) > 800) toast('GO TO: press and hold the point for 1.5 s', 2000);
+  });
+
+  function gotoSend(g) {
+    var v = active(S.st);
+    var mk = g.mk;
+    if (!v || v.key !== g.key) { map.removeLayer(mk); toast('Selected vehicle changed: GO TO not sent', 4000); return; }
+    var code = GM.codeAt(g.ll);
+    if (code === '2' || code === '1') {
+      map.removeLayer(mk);
+      toast('GO TO not sent: ' + (code === '2' ? 'the ground there' : 'the ground on the way') + ' is above ' + v.name + "'s altitude less the clearance. Climb first (ALT), or pick a point outside the red area", 7000);
+      return;
+    }
+    var cls = v.vclass, alt = cls === 'Rover' ? 0 : Math.max(cls === 'Plane' ? 30 : 5, Math.round(v.alt));
+    var d = map.distance([v.lat, v.lon], g.ll);
+    var brg = (Math.atan2((g.ll.lng - v.lon) * Math.cos(v.lat * Math.PI / 180), g.ll.lat - v.lat) * 180 / Math.PI + 360) % 360;
+    send({ type: 'action', key: v.key, act: 'goto', lat: g.ll.lat, lon: g.ll.lng, value: alt });
+    mk.setIcon(L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: '<div class="gpdone"></div>' }));
+    setTimeout(function () { map.removeLayer(mk); }, 8000);
+    toast('GO TO sent: ' + v.name + ' → ' + fmtDist(d) + ' at ' + Math.round(brg) + '°, ' + (cls === 'Rover' ? 'ground' : U.a(alt) + ' rel') + (code === '9' ? ' · no terrain data there: not checked' : ''), 5000);
+  }
+
+  // GO TO overlay: where the selected vehicle cannot fly in a straight line at its present altitude (host: GotoMask)
+  var GM = { lyr: null, seq: 0, d: null, alt: null, at: 0, key: null };
+  GM.codeAt = function (ll) {
+    var d = GM.d;
+    if (!d || !d.grid || ll.lat < d.s || ll.lat > d.n || ll.lng < d.w || ll.lng > d.e) return null;
+    var r = Math.min(d.ny - 1, Math.floor((d.n - ll.lat) / (d.n - d.s) * d.ny)), c = Math.min(d.nx - 1, Math.floor((ll.lng - d.w) / (d.e - d.w) * d.nx));
+    return d.grid.charAt(r * d.nx + c);
+  };
+  function gmClear() { if (GM.lyr) { map.removeLayer(GM.lyr); GM.lyr = null; } GM.d = null; }
+  function gmRequest() {
+    var v = active(S.st);
+    if (!GO.on || !v || !v.hasPos || v.vclass === 'Rover') { gmClear(); return; }
+    var b = map.getBounds(), sz = map.getSize(), nx = 72, ny = Math.max(8, Math.min(96, Math.round(nx * sz.y / Math.max(1, sz.x))));
+    GM.alt = v.alt; GM.at = Date.now(); GM.key = v.key;
+    send({ type: 'gotoMask', key: v.key, seq: ++GM.seq, s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast(), nx: nx, ny: ny });
+  }
+  (listeners.gotoMask = listeners.gotoMask || []).push(function (m) {   // Ops is defined further down
+    if (m.seq !== GM.seq || !GO.on) return;
+    if (m.why || !m.grid) { gmClear(); toast('GO TO terrain check unavailable: ' + (m.why || 'no data'), 4000); return; }
+    var cv = document.createElement('canvas'); cv.width = m.nx; cv.height = m.ny;
+    var cx = cv.getContext('2d'), img = cx.createImageData(m.nx, m.ny);
+    for (var i = 0; i < m.grid.length; i++) {
+      var ch = m.grid.charAt(i), o = i * 4;
+      var col = ch === '2' ? [229, 72, 77, 140] : ch === '1' ? [229, 72, 77, 60] : ch === '9' ? [120, 130, 140, 45] : [0, 0, 0, 0];
+      img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2]; img.data[o + 3] = col[3];
+    }
+    cx.putImageData(img, 0, 0);
+    var bounds = [[m.s, m.w], [m.n, m.e]];
+    if (GM.lyr) GM.lyr.setUrl(cv.toDataURL()).setBounds(L.latLngBounds(bounds));
+    else GM.lyr = L.imageOverlay(cv.toDataURL(), bounds, { opacity: 1, interactive: false, className: 'gmask', zIndex: 350 }).addTo(map);
+    GM.d = m;
+    var n2 = (m.grid.match(/2/g) || []).length, n1 = (m.grid.match(/1/g) || []).length;
+    $('gm-note').hidden = false;
+    $('gm-note').innerHTML = '<b>GO TO</b> red: ground above ' + U.a(m.alt) + ' AMSL less ' + U.a(m.clr) + ' clearance · light red: clear there, but the straight line crosses it' + (n1 + n2 ? '' : ' · <span class="ok">all of this view is reachable</span>');
+  });
+  map.on('moveend', function () { if (GO.on) gmRequest(); });
+  setInterval(function () {
+    if (!GO.on) return;
+    var v = active(S.st);
+    if (!v) return;
+    if (v.key !== GM.key || Math.abs((v.alt || 0) - (GM.alt || 0)) > 15 || Date.now() - GM.at > 15000) gmRequest();
+  }, 1000);
+
   function mbStop(cancelled) {
     if (!mbHold) return;
     clearInterval(mbHold.t);
@@ -986,9 +1067,11 @@
     mbSig = '';
   }
   $('modebar').addEventListener('pointerdown', function (e) {
-    var b = e.target.closest('button[data-mode]');
+    var b = e.target.closest('button[data-mode],button[data-cmd]');
     var v = active(S.st);
-    if (!b || b.disabled || !v || !v.connected || b.classList.contains('cur')) return;
+    if (!b || b.disabled || b.classList.contains('cur')) return;
+    if (b.dataset.cmd !== 'holdAll' && (!v || !v.connected)) return;
+    v = v || {};
     e.preventDefault();
     try { b.setPointerCapture(e.pointerId); } catch (x) { }
     var key = v.key, mode = b.dataset.mode, label = b.dataset.label, name = v.name, t0 = performance.now();
@@ -998,10 +1081,15 @@
       b.querySelector('i').style.width = (p * 100) + '%';
       if (p < 1) return;
       mbStop(false);
+      var cmd = b.dataset.cmd;
+      if (cmd === 'holdAll') { send({ type: 'holdAll' }); toast('HOLD ALL sent…', 3000); return; }
       var now = active(S.st);
       if (!now || now.key !== key) { toast('Selected vehicle changed: ' + label + ' not sent', 4000); return; }
+      if (cmd) { send({ type: cmd, key: key }); toast(label + ' sent to ' + name, 3000); return; }
       send({ type: 'setMode', key: key, mode: mode });
-      toast(label + ' (' + mode + ') sent to ' + name + (b.dataset.hold ? ': ' + holdText(now, mode.toUpperCase()) : ''), b.dataset.hold ? 5000 : 3000);
+      // MISSION on the ground (armed, mission loaded): AUTO alone waits for throttle on a copter, so start it too
+      if (label === 'MISSION' && now.armed && !now.inAir && now.wpCount > 1) setTimeout(function () { send({ type: 'action', key: key, act: 'missionStart' }); }, 700);
+      toast(label + ' (' + mode + ') sent to ' + name + (label === 'MISSION' && now.armed && !now.inAir && now.wpCount > 1 ? ' with mission start, from WP 1' : ''), 3000);
       if (Ops.onModeSent) Ops.onModeSent(label, mode, key);
     }, 30) };
   });
@@ -1019,6 +1107,22 @@
     m.querySelectorAll('button').forEach(function (b) { b.onclick = function () { m.hidden = true; confirmCommand('Mode ' + b.textContent, b.textContent); }; });
   }
   document.addEventListener('mousedown', function (e) { if (!e.target.closest('#modemenu') && !e.target.closest('#cmds')) $('modemenu').hidden = true; });
+
+  (listeners.holdAllResult = listeners.holdAllResult || []).push(function (m) { toast(m.text, 8000); });
+  (listeners.holdExpired = listeners.holdExpired || []).push(function (m) {
+    var v = (S.st && S.st.vehicles || []).filter(function (x) { return x.key === m.key; })[0];
+    if (Ops.say) Ops.say(m.name + ', hold limit. Return?', true);
+    confirmHold({
+      kicker: 'HOLD LIMIT', title: 'Return ' + m.name + '?', veh: m.name,
+      facts: [['Why', m.why, 'warning'], ['Now', v ? (v.mode || '?').toUpperCase() + ' · ' + U.a(v.alt) + ' · ' + fmtDist(v.distHome) + ' from home' : '--'],
+        ['Battery', v ? (v.battPct >= 0 ? v.battPct + '% ' : '') + '(' + v.battV.toFixed(1) + ' V)' : '--'],
+        ['Cancel', 'keeps holding' + (m.batt ? '; the battery limit is not asked again for this hold' : '; the time limit starts again')]],
+      hold: 'Hold to send RETURN',
+      vdet: '<span class="muted">Set the limit in PREFERENCES · PAUSE / HOLD LIMIT.</span>',
+      onConfirm: function () { send({ type: 'setMode', key: m.key, mode: 'RTL' }); },
+      onCancel: function () { send({ type: 'holdExtend', key: m.key, batt: !!m.batt }); toast(m.name + ' keeps holding', 3000); }
+    });
+  });
 
   // terrain: projected ground contact / low clearance / possible impact, per vehicle (host checks every 2 s)
   var terrSig = '';
@@ -1233,7 +1337,6 @@
     renderTimeline(v, s.mission);
   }
 
-  var listeners = {};
   function dispatch(m) {
     if (!m || !m.type) return;
     if (m.type === 'state') { onState(m); stateHooks.forEach(function (f) { f(m); }); return; }

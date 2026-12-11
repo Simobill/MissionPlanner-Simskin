@@ -217,6 +217,7 @@
       <div class="panel-body" id="wx-body"></div>
     </div>
 
+    <div class="gmnote fly-only" id="gm-note" hidden></div>
     <div class="modebar fly-only" id="modebar" hidden aria-label="Flight modes: press and hold 1.5 s"></div>
   </main>
 
@@ -291,6 +292,14 @@
             <label class="chk"><input type="checkbox" id="vl-turn"> Turn radius circle while banking</label>
             <label>Course line length<select id="vl-sec"><option value="30">30 s of travel</option><option value="60">60 s of travel</option><option value="120">2 min of travel</option><option value="300">5 min of travel</option></select></label>
             <label class="chk"><input type="checkbox" id="vl-fade"> Fade the vehicles that are not selected</label>
+          </div>
+        </div>
+        <div class="pf-card"><div class="pf-t">PAUSE / HOLD LIMIT</div>
+          <div class="pf-rows">
+            <label>Time limit on hold<select id="hl-min"><option value="0">no limit</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label>
+            <label>Battery limit on hold<select id="hl-batt"><option value="0">none</option><option value="20">20 %</option><option value="25">25 %</option><option value="30">30 %</option><option value="40">40 %</option><option value="50">50 %</option></select></label>
+            <label>At the limit<select id="hl-act"><option value="ask">ask: RETURN or keep holding</option><option value="rtl">send RETURN by itself</option></select></label>
+            <div class="pf-note">Counts from PAUSE or HOLD ALL. Keep holding restarts the time limit.</div>
           </div>
         </div>
         <div class="pf-card"><div class="pf-t">ADS-B TRAFFIC <span class="pf-tag" id="tr-tag"></span></div>
@@ -381,8 +390,14 @@
         </g>
       </g>
       <path d="M96 76 h28 l12 10 12 -10 h28" stroke="#E0A832" stroke-width="3" fill="none"/>
-      <text x="10" y="20" class="hudtxt" id="h-gs">GS --</text>
-      <text x="262" y="20" class="hudtxt" text-anchor="end" id="h-alt">ALT --</text>
+      <defs><clipPath id="htc"><rect x="66" y="4" width="140" height="36"/></clipPath></defs>
+      <rect x="66" y="4" width="140" height="36" rx="3" fill="#05080C" fill-opacity=".45"/>
+      <g clip-path="url(#htc)"><g id="htape" class="htape"></g></g>
+      <rect x="114" y="5" width="44" height="17" rx="2" fill="#05080C" stroke="#E0A832"/>
+      <text x="136" y="18" class="hudtxt hbox" text-anchor="middle" id="h-hbox">---</text>
+      <path d="M131 38 l5 -6 5 6z" fill="#E0A832"/>
+      <text x="10" y="60" class="hudtxt" id="h-gs">GS --</text>
+      <text x="262" y="60" class="hudtxt" text-anchor="end" id="h-alt">ALT --</text>
       <text x="10" y="142" class="hudtxt" id="h-hdg">HDG --</text>
       <text x="262" y="142" class="hudtxt" text-anchor="end" id="h-vs">VS --</text>
     </svg>

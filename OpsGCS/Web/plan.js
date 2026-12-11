@@ -384,12 +384,89 @@
       if (!rover && first && first.cmd !== 22 && first.cmd !== 84 && !(v && v.armed)) add('caution', 'First item is not a TAKEOFF');
       if (last && [20, 21, 85, 17].indexOf(last.cmd) < 0) add('caution', 'Mission does not end with RTL, LAND or LOITER_UNLIM');
     }
+    takeoffChecks(v, add);
     terrainChecks(v, add);
 
     var eng = st.role === 'ENGINEER';
     var overridden = eng && $('p-override').checked && overridable > 0;
     var canWrite = !!(v && v.connected) && !P.busy && !pending && hardFail === 0 && (overridable === 0 || overridden);
     return { list: out, canWrite: canWrite, lowest: lowest, overridable: overridable, overridden: overridden, pending: pending, hardFail: hardFail, eng: eng };
+  }
+
+  function brgOf(a, b, c, d) {
+    var r = Math.PI / 180;
+    return (Math.atan2((d - b) * Math.cos((a + c) / 2 * r), c - a) / r + 360) % 360;
+  }
+  function pad3(n) { n = Math.round(n) % 360; return (n < 10 ? '00' : n < 100 ? '0' : '') + n; }
+  function offsetLL(lat, lon, brg, m) {
+    var r = Math.PI / 180;
+    return { lat: lat + m * Math.cos(brg * r) / 111195, lon: lon + m * Math.sin(brg * r) / (111195 * Math.cos(lat * r)) };
+  }
+
+  /**
+   * TAKEOFF: climb-out direction and the climb to the next waypoint.
+   * Plane: ArduPlane climbs out on the heading it is launched on (the takeoff item's position is not flown); the
+   * planned takeoff point draws that climb-out line, so it should lie toward the next waypoint. After the takeoff
+   * altitude it climbs at most TECS_CLMB_MAX at cruise speed: a next waypoint higher than that gradient allows is
+   * reached low (the plane counts it reached by position, not height), so the following leg starts low.
+   * Copter climbs vertically, then turns toward the next waypoint and slows its horizontal speed as needed.
+   */
+  function takeoffChecks(v, add) {
+    var ti = -1;
+    P.items.some(function (it, i) { if (it.cmd === 22 || it.cmd === 84) { ti = i; return true; } return false; });
+    if (ti < 0 || !P.home) return;
+    var tk = P.items[ti], nx = -1;
+    for (var i = ti + 1; i < P.items.length; i++) if (flownPos(P.items[i])) { nx = i; break; }
+    if (nx < 0) return;
+    var wp = P.items[nx], plane = v ? v.vclass === 'Plane' : true, copter = v && v.vclass === 'Copter';
+    var from = hasPos(tk) && dist(P.home.lat, P.home.lon, tk.lat, tk.lon) > 20 ? tk : P.home;
+    var toWp = brgOf(from.lat, from.lon, wp.lat, wp.lon), dWp = dist(from.lat, from.lon, wp.lat, wp.lon);
+    var tkHdg = from === tk ? brgOf(P.home.lat, P.home.lon, tk.lat, tk.lon) : null;
+    var t = (v && v.terrain) || {};
+
+    if (plane && tk.cmd === 22) {
+      var climbOut = Math.max(150, Math.min(dWp * 0.5, (tk.alt || 30) * 6));
+      var put = function () {
+        pushUndo();
+        var o = offsetLL(P.home.lat, P.home.lon, brgOf(P.home.lat, P.home.lon, wp.lat, wp.lon), climbOut);
+        tk.lat = o.lat; tk.lon = o.lon;
+        changed();
+        Ops.toast('TAKEOFF point put on the line to item ' + (nx + 1) + '. Launch the aircraft on ' + pad3(brgOf(P.home.lat, P.home.lon, wp.lat, wp.lon)) + '°. Ctrl+Z undoes it.', 6000);
+      };
+      if (tkHdg == null) {
+        add('caution', 'TAKEOFF has no direction: the plane climbs out on the heading it is launched. Item ' + (nx + 1) + ' is at ' + pad3(toWp) + '°.',
+          { seq: ti + 1, fix: { label: 'Take off toward item ' + (nx + 1), fn: put } });
+      } else {
+        var turn = ((toWp - tkHdg + 540) % 360) - 180, off = Math.abs(turn);
+        if (off > 30) add('caution', 'Takeoff heading ' + pad3(tkHdg) + '° is ' + Math.round(off) + '° off item ' + (nx + 1) + ' (' + pad3(toWp) + '°): it turns ' + (turn > 0 ? 'right' : 'left') + ' ' + Math.round(off) + '° after climb-out. Change the takeoff heading?',
+          { seq: ti + 1, fix: { label: 'Turn takeoff to ' + pad3(brgOf(P.home.lat, P.home.lon, wp.lat, wp.lon)) + '°', fn: put } });
+        else add('ok', 'Takeoff heading ' + pad3(tkHdg) + '° lines up with item ' + (nx + 1) + ': launch on ' + pad3(tkHdg) + '°');
+      }
+    } else if (copter) {
+      add('ok', 'Copter climbs straight up to ' + U.a(tk.alt) + ', then turns to ' + pad3(toWp) + '° for item ' + (nx + 1));
+    }
+
+    // climb from the takeoff altitude to the next waypoint
+    if (!cmdOf(wp.cmd).alt || tk.frame !== wp.frame || dWp < 1) return;
+    var rise = wp.alt - tk.alt;
+    if (rise <= 0) return;
+    var need = rise / dWp;
+    if (plane) {
+      var vz = t.TECS_CLMB_MAX != null ? t.TECS_CLMB_MAX : 5;
+      var vx = t.AIRSPEED_CRUISE != null ? t.AIRSPEED_CRUISE : t.TRIM_ARSPD_CM != null ? t.TRIM_ARSPD_CM / 100 : 15;
+      var can = vz / Math.max(5, vx), src = t.TECS_CLMB_MAX != null ? '' : ' (default figures: parameters not loaded)';
+      if (need > can) {
+        var short = Math.round(rise - can * dWp), newTk = Math.ceil((wp.alt - can * dWp * 0.9) / 5) * 5;
+        add('caution', 'Item ' + (nx + 1) + ' is ' + U.a(rise) + ' above the takeoff altitude over ' + Ops.fmtDist(dWp) + ' (' + Math.round(need * 100) + ' % climb). At ' +
+          vz + ' m/s climb and ' + Math.round(vx) + ' m/s the plane makes ' + Math.round(can * 100) + ' %: it reaches item ' + (nx + 1) + ' about ' + U.a(short) + ' low' + src, {
+          seq: nx + 1,
+          fix: { label: 'Take off to ' + U.a(newTk), fn: function () { pushUndo(); tk.alt = newTk; changed(); Ops.toast('TAKEOFF altitude ' + U.a(newTk) + '. Ctrl+Z undoes it.'); } }
+        });
+      } else add('ok', 'Climb to item ' + (nx + 1) + ': ' + Math.round(need * 100) + ' % needed, the plane makes ' + Math.round(can * 100) + ' %' + src);
+    } else if (copter) {
+      var up = t.WPNAV_SPEED_UP != null ? t.WPNAV_SPEED_UP / 100 : 2.5, hz = t.WPNAV_SPEED != null ? t.WPNAV_SPEED / 100 : 10;
+      if (need > up / hz) add('ok', 'Climb to item ' + (nx + 1) + ' (' + Math.round(need * 100) + ' %) is steeper than ' + up + ' m/s up at ' + hz + ' m/s: the copter slows to about ' + U.s(up / need) + ' on that leg');
+    }
   }
 
   /**

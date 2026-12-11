@@ -237,6 +237,7 @@ namespace MissionPlanner.OpsGCS
             {
                 var vj = VehicleJson(r);
                 AddFleetFields(vj, (int)r.Mav.sysid);
+                HoldTick(r, vj);
                 vj["distTrav"] = Math.Round(Travelled(r));
                 ZoneJson(r, vj);
                 TerrainJson(r, vj);
@@ -677,7 +678,7 @@ namespace MissionPlanner.OpsGCS
                     break;
 
                 default:
-                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m) && !HandleParamsMessage(type, m) && !HandleFleetMessage(type, m))
+                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m) && !HandleParamsMessage(type, m) && !HandleFleetMessage(type, m) && !HandleHoldMessage(type, m))
                         HandlePlanMessage(type, m);
                     break;
             }
@@ -751,7 +752,7 @@ namespace MissionPlanner.OpsGCS
                 if (p == null || p.Count == 0)
                     return null;
                 var o = new JObject();
-                foreach (var n in new[] { "TERRAIN_ENABLE", "TERRAIN_FOLLOW", "RTL_ALTITUDE", "ALT_HOLD_RTL", "RTL_ALT_TYPE", "RTL_ALT" })
+                foreach (var n in new[] { "TERRAIN_ENABLE", "TERRAIN_FOLLOW", "RTL_ALTITUDE", "ALT_HOLD_RTL", "RTL_ALT_TYPE", "RTL_ALT", "TECS_CLMB_MAX", "AIRSPEED_CRUISE", "TRIM_ARSPD_CM", "WPNAV_SPEED_UP", "WPNAV_SPEED" })
                     if (p.ContainsKey(n))
                         o[n] = p[n].Value;
                 return o.Count > 0 ? o : null;

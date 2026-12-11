@@ -103,6 +103,8 @@ namespace MissionPlanner.OpsGCS
                     fail = ex.Message;
                 }
 
+                if (fail == null && act == FlightActions.Goto)
+                    NoteGotoTarget(key, lat, lon, value);
                 if (fail == null && act == FlightActions.Roi)
                     CameraPointSet(key, lat, lon, camName);
                 if (fail == null && act == FlightActions.RoiNone)

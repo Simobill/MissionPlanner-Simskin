@@ -814,3 +814,33 @@ body.fl-dragging .fl-role{border-style:dashed}
 .fl-x:hover{color:var(--warning)}
 .fl-foot{margin-top:16px;font-size:12px}
 .veh .rtag{font-style:normal;font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:0 4px;margin-left:4px;vertical-align:1px}
+
+/* HUD heading tape; vehicle hover box */
+.htape line{stroke:#fff;stroke-opacity:.75;stroke-width:1.2}
+.htape text{fill:#fff;font:10px 'JetBrains Mono',monospace;fill-opacity:.85}
+.hudtxt.hbox{fill:#E0A832;font-size:12px;stroke:none}
+.leaflet-tooltip.vtip{background:#0B1017F2;border:1px solid var(--accent);color:var(--text);border-radius:4px;padding:6px 9px;font:12px 'Inter',sans-serif;box-shadow:0 4px 14px #0008}
+.leaflet-tooltip.vtip:before{border-top-color:var(--accent)}
+.vtip b{color:var(--accent);font-family:'JetBrains Mono',monospace}
+.vtg{display:grid;grid-template-columns:auto auto;gap:2px 10px;margin-top:4px}
+.vtg i{font-style:normal;font-size:10px;letter-spacing:.08em;color:var(--muted);font-weight:700}
+.modebar button.pause{color:#8FD3FF}
+.modebar button.pause.on{background:#10202C;color:#8FD3FF;box-shadow:inset 0 -3px 0 #8FD3FF;animation:pausepulse 1.6s ease-in-out infinite}
+.modebar button.pause i{background:#8FD3FF}
+@keyframes pausepulse{50%{background:#183246}}
+.modebar button.holdall{border-left:2px solid var(--border);color:var(--warning)}
+.modebar button.holdall i{background:var(--warning)}
+
+/* GO TO: hold ring, sent marker, terrain overlay note */
+.gpring .bg{fill:#0B101799;stroke:#8FD3FF44;stroke-width:4}
+.gpring .fg{fill:none;stroke:#8FD3FF;stroke-width:4;transform:rotate(-90deg);transform-origin:22px 22px}
+.gpring .dot{fill:#8FD3FF}
+.gpdone{width:14px;height:14px;border-radius:50%;border:2px solid #8FD3FF;background:#8FD3FF33;box-shadow:0 0 0 4px #8FD3FF22}
+img.gmask{image-rendering:pixelated}
+.gmnote{position:absolute;left:50%;transform:translateX(-50%);bottom:68px;z-index:520;background:#0B1017E6;border:1px solid #E5484D88;border-radius:4px;padding:5px 10px;font-size:12px;color:var(--soft);max-width:70%;text-align:center}
+.gmnote[hidden]{display:none}
+.gmnote b{color:#8FD3FF;margin-right:6px}
+.gmnote .ok{color:var(--ok,#3FB96E)}
+.modebar button{min-width:74px;padding:0 10px;white-space:nowrap}
+.modebar button small{white-space:nowrap}
+.gmnote{bottom:auto;top:60px}

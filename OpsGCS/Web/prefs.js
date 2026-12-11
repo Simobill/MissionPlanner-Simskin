@@ -32,6 +32,17 @@
   });
   window.addEventListener('resize', function () { if (P.open) place(); });
 
+  // ---------------------------------------------------------------- hold limit (kept here, applied by the host)
+  var HL = { min: 10, batt: 30, act: 'ask' };
+  try { var sh = JSON.parse(store('opsgcs.hold') || 'null'); if (sh) Object.keys(HL).forEach(function (k) { if (sh[k] != null) HL[k] = sh[k]; }); } catch (e) { /* defaults */ }
+  function sendHL() { store('opsgcs.hold', JSON.stringify(HL)); send({ type: 'holdPrefs', min: +HL.min, batt: +HL.batt, act: HL.act }); }
+  [['hl-min', 'min'], ['hl-batt', 'batt'], ['hl-act', 'act']].forEach(function (p) {
+    var el = $(p[0]);
+    el.value = String(HL[p[1]]);
+    el.onchange = function () { HL[p[1]] = p[1] === 'act' ? el.value : +el.value; sendHL(); };
+  });
+  sendHL();
+
   // ---------------------------------------------------------------- units and trails (page-side)
   var tr = $('pf-trail');
   tr.value = String(Ops.trailMin ? Ops.trailMin() : 15);
