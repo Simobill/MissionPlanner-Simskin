@@ -41,6 +41,16 @@ window.OpsDemo = (function () {
         [H('LINK', 3, '45%', 'GCS packet reception'), H('BATT', 3, '18%', '21.2 V, 6.0 A', '21.2 V · 6.0 A'), H('GPS', 1, '3D', '12 sats, HDOP 1.1', '12 sats · HDOP 1.1'), H('EKF', 1, '0.30', 'Max EKF variance ratio'), H('VIBE', 1, '9', 'X 4 Y 6 Z 9 m/s²', 'X 4 Y 6 Z 9')], 0)
     ];
     vs[1].zones = ['Exposed to MANPADS 1 · 2.4 km, line of sight'];
+    vs.forEach(function (v) {   // task state as the host's TaskState gives it
+      var m = String(v.mode || '').toUpperCase(), items = Math.max(0, (v.wpCount || 0) - 1);
+      v.task = paused[v.key] ? { group: 'Mission', text: 'PAUSED at WP ' + v.wp, basis: 'pause sent from this GCS' }
+        : /RTL/.test(m) ? { group: 'Recovery', text: 'RETURNING', basis: 'mode ' + m }
+        : !v.armed ? { group: 'Ground', text: 'SAFE', basis: 'disarmed' }
+        : m === 'AUTO' ? { group: 'Mission', text: 'EXECUTING WP ' + v.wp + '/' + items, basis: 'mission state from the vehicle' }
+        : m === 'GUIDED' ? { group: 'OffMission', text: 'GOING TO', basis: 'mode GUIDED' }
+        : { group: 'Ground', text: 'MANUAL · ' + m, basis: 'pilot mode ' + m };
+      if (demoCmd[v.key]) { var c = demoCmd[v.key], age = (Date.now() - c.t) / 1000; v.cmd = { label: c.label, stage: age > 4 ? 'effect' : age > 1.5 ? 'accepted' : 'sent', age: Math.round(age) }; if (age > 20) delete demoCmd[v.key]; }
+    });
     vs.forEach(function (v) { if (paused[v.key]) v.paused = { how: 'pause command, still AUTO', prev: 'AUTO', min: (Date.now() - paused[v.key]) / 60000 }; });
     vs.forEach(function (v) { // FLEET bindings: callsign and role tag, as the host sends them
       var b = fleet.bindings.filter(function (x) { return x.sysid === v.sysid; })[0];
@@ -275,7 +285,9 @@ window.OpsDemo = (function () {
   }
   // ---- PAUSE / HOLD ALL / GO TO terrain mask (demo)
   var paused = {};
+  var demoCmd = {};
   function holdMsg(m) {
+    if (m.type === 'pause' || m.type === 'resume') demoCmd[m.key] = { label: m.type.toUpperCase(), t: Date.now() };
     if (m.type === 'pause') { paused[m.key] = Date.now(); later(200, { type: 'actionResult', key: m.key, act: 'pause', ok: true }); }
     if (m.type === 'resume') { delete paused[m.key]; later(200, { type: 'actionResult', key: m.key, act: 'resume', ok: true }); }
     if (m.type === 'holdAll') {
@@ -430,6 +442,7 @@ window.OpsDemo = (function () {
       if (/^zone/.test(m.type)) return zones(m);
       if (/^fleet/.test(m.type)) return fleetMsg(m);
       if (/^(pause|resume|holdAll|holdPrefs|holdExtend|gotoMask)$/.test(m.type)) return holdMsg(m);
+      if (m.type === 'tilesGet' || m.type === 'tilesSet' || m.type === 'tilesPick' || m.type === 'tilesClear') { later(50, { type: 'tilesData', folder: 'D:\\Maps\\HCDI', exists: true, source: 'mbtiles:attica_ortho.mbtiles', cache: true, sources: [{ id: 'dir:esri-img', label: 'esri-img (z/x/y)', kind: 'folder' }, { id: 'mbtiles:attica_ortho.mbtiles', label: 'attica_ortho.mbtiles', kind: 'MBTiles' }], done: m.type === 'tilesPick' ? 'Demo: would open a folder picker' : null }); return; }
       if (/^prefs/.test(m.type) || m.type === 'engScreen') return prefs(m);
       if (/^param/.test(m.type)) return paramsMsg(m);
       if (/^link/.test(m.type)) return linkMsg(m);

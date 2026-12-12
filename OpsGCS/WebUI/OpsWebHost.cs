@@ -303,8 +303,30 @@ namespace MissionPlanner.OpsGCS.WebUI
             }
 
             var deferral = e.GetDeferral();
-            var provider = Basemaps.Resolve(src, _provider != null ? _provider() : null);
-            FetchTileAsync(provider, src, z, x, y).ContinueWith(t =>
+            Task<byte[]> fetch;
+            if (src == Basemaps.Offline)
+                fetch = Task.Run(() =>
+                {
+                    var d = TileStore.Instance.GetOffline(z, x, y);
+                    if (d == null && z <= 2)
+                        ReportTile(src, string.IsNullOrEmpty(TileStore.Instance.Folder) ? "no map tiles folder set (PREFERENCES)" : "no tiles here in the offline source");
+                    return d;
+                });
+            else
+            {
+                var provider = Basemaps.Resolve(src, _provider != null ? _provider() : null);
+                fetch = FetchTileAsync(provider, src, z, x, y).ContinueWith(t =>
+                {
+                    var d = t.Status == TaskStatus.RanToCompletion ? t.Result : null;
+                    if (d != null)
+                        TileStore.Instance.SaveCached(src, z, x, y, d);       // keep a copy in the tiles folder
+                    else
+                        d = TileStore.Instance.GetCached(src, z, x, y);       // server down: the copy, if any
+                    return d;
+                });
+            }
+
+            fetch.ContinueWith(t =>
             {
                 var data = t.Status == TaskStatus.RanToCompletion ? t.Result : null;
                 _parent.BeginInvoke((Action)(() =>

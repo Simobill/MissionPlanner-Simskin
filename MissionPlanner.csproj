@@ -208,6 +208,7 @@
       <Version>2.0.2</Version>
     </PackageReference>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="6.0.*" />
     <PackageReference Include="log4net" version="2.0.13" targetFramework="net462" />
     <PackageReference Include="Meziantou.Analyzer">
       <Version>1.0.663</Version>

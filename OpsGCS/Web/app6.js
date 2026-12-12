@@ -176,23 +176,19 @@
     return L.divIcon({ className: 'app6', iconSize: [sym.w, sym.h], iconAnchor: [sym.ax, sym.ay], html: sym.html });
   };
 
-  // settings: symbol style (gcs | app6) and greyscale basemap; both kept per workstation
+  // settings: symbol style (gcs | app6), kept per workstation (PREFERENCES · MAP DISPLAY)
   var hooks = [];
-  var A = { style: Ops.store('opsgcs.symbols') === 'app6' ? 'app6' : 'gcs', grey: Ops.store('opsgcs.greyMap') === '1' };
+  var A = { style: Ops.store('opsgcs.symbols') === 'app6' ? 'app6' : 'gcs'};
   api.on = function () { return A.style === 'app6' && !!ms; };
   api.onChange = function (f) { hooks.push(f); };
   Ops.app6 = api;
 
   function apply() {
     $('symstyle').value = A.style;
-    $('t-grey').classList.toggle('on', A.grey);
-    $('t-grey').setAttribute('aria-pressed', A.grey);
-    document.body.classList.toggle('greymap', A.grey);
     document.body.classList.toggle('sym-app6', api.on());
     hooks.forEach(function (f) { try { f(); } catch (e) { /* keep other hooks running */ } });
   }
   $('symstyle').onchange = function () { A.style = this.value; Ops.store('opsgcs.symbols', A.style); apply(); };
-  $('t-grey').onclick = function () { A.grey = !A.grey; Ops.store('opsgcs.greyMap', A.grey ? '1' : '0'); apply(); };
   if (!ms) $('symstyle').querySelector('[value=app6]').disabled = true;
   apply();
 })(typeof window !== 'undefined' ? window : this);

@@ -31,9 +31,13 @@ namespace MissionPlanner.OpsGCS.WebUI
                 ["bing-hyb"] = () => GMapProviders.BingHybridMap
             };
 
+        /// <summary>The offline basemap: tiles from the map tiles folder (TileStore), never from the network.</summary>
+        public const string Offline = "off";
+
         public static bool IsKnown(string id)
         {
-            return string.Equals(id, "mp", StringComparison.OrdinalIgnoreCase) || (id != null && Catalogue.ContainsKey(id));
+            return string.Equals(id, "mp", StringComparison.OrdinalIgnoreCase) || string.Equals(id, Offline, StringComparison.OrdinalIgnoreCase) ||
+                   (id != null && Catalogue.ContainsKey(id));
         }
 
         /// <summary>The provider for a basemap id; "mp" or an unknown id gives the current one.</summary>

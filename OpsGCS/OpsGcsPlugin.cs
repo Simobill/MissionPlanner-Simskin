@@ -697,6 +697,7 @@ namespace MissionPlanner.OpsGCS
             var sysid = mav.sysid;
             var compid = mav.compid;
             _alerts.Add(name, HealthLevel.Unknown, "Sent mode " + mode.ToUpperInvariant());
+            Track(sysid + ":" + compid, VerbOfMode(mode), mode.ToUpperInvariant(), null);
             System.Threading.Tasks.Task.Run(() =>
             {
                 try
@@ -712,6 +713,7 @@ namespace MissionPlanner.OpsGCS
                 catch (Exception ex)
                 {
                     log.Error("OpsGCS setMode", ex);
+                    Track(sysid + ":" + compid, VerbOfMode(mode), mode.ToUpperInvariant(), false, ex.Message);
                     _alerts.Add(name, HealthLevel.Warning, "Mode " + mode.ToUpperInvariant() + " failed: " + ex.Message);
                 }
             });

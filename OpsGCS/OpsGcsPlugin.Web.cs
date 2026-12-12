@@ -36,6 +36,7 @@ namespace MissionPlanner.OpsGCS
             if (!_cfg.WebUi)
                 return;
 
+            TilesInit();
             _web = new OpsWebHost(fd, () => fd.gMapControl1.MapProvider, _cfg.WebVisualHosting);
             _web.MessageReceived += OnWebMessage;
             _web.Initialized += why =>
@@ -238,6 +239,7 @@ namespace MissionPlanner.OpsGCS
                 var vj = VehicleJson(r);
                 AddFleetFields(vj, (int)r.Mav.sysid);
                 HoldTick(r, vj);
+                StateTick(r, vj);
                 vj["distTrav"] = Math.Round(Travelled(r));
                 ZoneJson(r, vj);
                 TerrainJson(r, vj);
@@ -678,7 +680,7 @@ namespace MissionPlanner.OpsGCS
                     break;
 
                 default:
-                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m) && !HandleParamsMessage(type, m) && !HandleFleetMessage(type, m) && !HandleHoldMessage(type, m))
+                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m) && !HandleParamsMessage(type, m) && !HandleFleetMessage(type, m) && !HandleHoldMessage(type, m) && !HandleTilesMessage(type, m))
                         HandlePlanMessage(type, m);
                     break;
             }
@@ -828,7 +830,10 @@ namespace MissionPlanner.OpsGCS
             {
                 var on = (bool)m["viewshed"];
                 Settings.Instance[SetViewshed] = on.ToString();
-                _viewshed.Enabled = on;
+                // Camera: the gimbal's field of view only (CameraObserve); GCS radio: 360° coverage (ViewshedService)
+                _camAuto = on && _viewshed.Source == ViewshedSource.Sensor;
+                _camNext = DateTime.MinValue;
+                _viewshed.Enabled = on && _viewshed.Source == ViewshedSource.Radio;
                 if (!on)
                 {
                     _mapLayers.ClearViewshed();
@@ -837,7 +842,7 @@ namespace MissionPlanner.OpsGCS
                 }
                 else
                 {
-                    _vsStatus = "Computing…";
+                    _vsStatus = _viewshed.Source == ViewshedSource.Sensor ? "Camera view: follows the gimbal" : "Computing…";
                 }
             }
 
@@ -849,6 +854,12 @@ namespace MissionPlanner.OpsGCS
                 WebViewshedCleared();
                 _vsStatus = "Computing…";
                 _viewshed.Source = src;
+                var vsOn = Settings.Instance[SetViewshed] == true.ToString();
+                _camAuto = vsOn && src == ViewshedSource.Sensor;
+                _camNext = DateTime.MinValue;
+                _viewshed.Enabled = vsOn && src == ViewshedSource.Radio;
+                if (src == ViewshedSource.Sensor)
+                    _vsStatus = "Camera view: follows the gimbal";
             }
 
             if (m["weather"] != null)

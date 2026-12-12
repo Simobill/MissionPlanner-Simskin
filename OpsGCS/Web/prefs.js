@@ -32,6 +32,24 @@
   });
   window.addEventListener('resize', function () { if (P.open) place(); });
 
+  // ---------------------------------------------------------------- map tiles folder (host: TileStore)
+  $('tl-pick').onclick = function () { send({ type: 'tilesPick' }); };
+  $('tl-clear').onclick = function () { send({ type: 'tilesClear' }); };
+  $('tl-src').onchange = function () { send({ type: 'tilesSet', source: this.value }); };
+  $('tl-cache').onchange = function () { send({ type: 'tilesSet', cache: this.checked }); };
+  Ops.on('tilesData', function (m) {
+    $('tl-folder').textContent = m.folder ? m.folder + (m.exists ? '' : ' (not found)') : 'No folder';
+    $('tl-tag').textContent = m.folder ? (m.sources.length + ' offline source' + (m.sources.length === 1 ? '' : 's')) : '';
+    $('tl-clear').disabled = !m.folder;
+    $('tl-src').innerHTML = m.sources.length ? m.sources.map(function (x) { return '<option value="' + Ops.esc(x.id) + '">' + Ops.esc(x.label) + ' · ' + Ops.esc(x.kind) + '</option>'; }).join('')
+      : '<option value="">None found</option>';
+    $('tl-src').disabled = !m.sources.length;
+    $('tl-src').value = m.source && m.sources.some(function (x) { return x.id === m.source; }) ? m.source : (m.sources[0] ? m.sources[0].id : '');
+    $('tl-cache').checked = !!m.cache;
+    $('tl-cache').disabled = !m.folder;
+    if (m.done) Ops.toast(m.done, 4000);
+  });
+
   // ---------------------------------------------------------------- hold limit (kept here, applied by the host)
   var HL = { min: 10, batt: 30, act: 'ask' };
   try { var sh = JSON.parse(store('opsgcs.hold') || 'null'); if (sh) Object.keys(HL).forEach(function (k) { if (sh[k] != null) HL[k] = sh[k]; }); } catch (e) { /* defaults */ }

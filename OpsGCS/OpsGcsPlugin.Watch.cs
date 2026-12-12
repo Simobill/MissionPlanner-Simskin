@@ -158,10 +158,12 @@ namespace MissionPlanner.OpsGCS
         {
             public double Lat, Lon;
             public string Name;
+            public bool Auto; // from the gimbal attitude, not a camera point
         }
 
         private readonly ConcurrentDictionary<string, CamPoint> _camPoints = new ConcurrentDictionary<string, CamPoint>();
         private volatile bool _camBusy;
+        private bool _camAuto; // camera viewshed layer on: draw the camera view even without a camera point
         private DateTime _camNext = DateTime.MinValue;
         private string _camSig;
         private double _camLat = double.NaN, _camLon, _camAlt;
@@ -192,10 +194,39 @@ namespace MissionPlanner.OpsGCS
             CamPoint p = null;
             var key = active != null ? active.Mav.sysid + ":" + active.Mav.compid : null;
             var s = active != null ? active.Snapshot : null;
-            if (key == null || s == null || !s.HasPosition || !_camPoints.TryGetValue(key, out p))
+            if (key == null || s == null || !s.HasPosition)
             {
                 CameraClearOverlay();
                 return;
+            }
+
+            if (!_camPoints.TryGetValue(key, out p))
+            {
+                // camera viewshed on and no camera point: follow the gimbal. Its reported attitude (pitch, yaw relative
+                // to the nose) where it reports one, else the nose direction at the default pitch.
+                if (!_camAuto || s.AltM < 2)
+                {
+                    CameraClearOverlay();
+                    return;
+                }
+
+                var pitch = (double)active.Mav.cs.campointa;
+                var yawRel = (double)active.Mav.cs.campointc;
+                var reported = Math.Abs(pitch) > 0.01 || Math.Abs(yawRel) > 0.01;
+                if (!reported)
+                {
+                    pitch = CameraView.DefaultPitchDeg;
+                    yawRel = 0;
+                }
+
+                var yaw = ((s.Heading + yawRel) % 360 + 360) % 360;
+                // rounded so small wobbles do not recompute the overlay every tick
+                yaw = Math.Round(yaw / 5) * 5;
+                pitch = Math.Round(pitch / 5) * 5;
+                double bl, bn;
+                var below = Terrain(s.Lat, s.Lon) ?? (s.AltAmsl - s.AltM);
+                CameraView.Boresight(s.Lat, s.Lon, s.AltAmsl, below, yaw, pitch, _cfg.Camera.MaxRangeM, out bl, out bn);
+                p = new CamPoint { Lat = bl, Lon = bn, Name = (reported ? "gimbal " : "nose, assumed ") + Math.Round(yaw) + "°, " + Math.Round(pitch) + "°", Auto = true };
             }
 
             // a vehicle bound to a FLEET role uses that role's sensor field of view
@@ -238,7 +269,7 @@ namespace MissionPlanner.OpsGCS
                         {
                             ["ver"] = _camVer, ["key"] = key, ["png"] = b64,
                             ["bounds"] = new JObject { ["n"] = r.North, ["s"] = r.South, ["e"] = r.East, ["w"] = r.West },
-                            ["fov"] = cfg.FovDeg, ["specs"] = cfg.SpecsEntered, ["lat"] = p.Lat, ["lon"] = p.Lon, ["name"] = p.Name,
+                            ["fov"] = cfg.FovDeg, ["specs"] = cfg.SpecsEntered, ["lat"] = p.Lat, ["lon"] = p.Lon, ["name"] = p.Name, ["auto"] = p.Auto,
                             ["visible"] = r.Visible, ["masked"] = r.Masked
                         };
                         _camDirty = true;

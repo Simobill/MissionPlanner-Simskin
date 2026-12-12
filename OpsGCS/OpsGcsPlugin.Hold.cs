@@ -98,7 +98,9 @@ namespace MissionPlanner.OpsGCS
                             }
 
                             string why;
-                            if (Pause(r, out why))
+                            var ok = Pause(r, out why);
+                            Track(Key(r), "pause", "HOLD ALL", ok, why);
+                            if (ok)
                                 held.Add(r.Name);
                             else
                                 left.Add(r.Name + ": " + why);

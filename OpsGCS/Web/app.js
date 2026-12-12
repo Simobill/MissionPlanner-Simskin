@@ -33,18 +33,14 @@
   map.attributionControl.setPrefix('');
 
   // Basemaps: Mission Planner serves every tile (and caches it), so the page only names the source.
+  // Three basemaps: one imagery, one topographic, and the offline tiles folder (PREFERENCES · MAP TILES).
+  // Online tiles are also saved to that folder when it is set, and shown from there if the server drops.
   var BASEMAPS = [
-    { id: 'mp', label: 'Engine default map', group: 'Imagery', max: 19, attr: 'Imagery via the engine map provider' },
-    { id: 'esri-img', label: 'Esri World Imagery', group: 'Imagery', max: 19, attr: 'Imagery © Esri, Maxar, Earthstar Geographics' },
-    { id: 'google-sat', label: 'Google Satellite', group: 'Imagery', max: 20, attr: 'Imagery © Google' },
-    { id: 'google-hyb', label: 'Google Hybrid', group: 'Imagery', max: 20, attr: 'Imagery © Google' },
-    { id: 'bing-hyb', label: 'Bing Hybrid', group: 'Imagery', max: 19, attr: '© Microsoft' },
-    { id: 'topo', label: 'OpenTopoMap', group: 'Topographic', max: 17, attr: '© OpenStreetMap contributors, SRTM · style © OpenTopoMap (CC-BY-SA)' },
-    { id: 'esri-topo', label: 'Esri World Topo', group: 'Topographic', max: 19, attr: 'Tiles © Esri' },
-    { id: 'google-ter', label: 'Google Terrain', group: 'Topographic', max: 20, attr: '© Google' },
-    { id: 'osm', label: 'OpenStreetMap', group: 'Street', max: 19, attr: '© OpenStreetMap contributors' }
+    { id: 'esri-img', label: 'Satellite', max: 19, attr: 'Imagery © Esri, Maxar, Earthstar Geographics' },
+    { id: 'topo', label: 'Topographic', max: 17, attr: '© OpenStreetMap contributors, SRTM · style © OpenTopoMap (CC-BY-SA)' },
+    { id: 'off', label: 'Offline', max: 20, attr: 'Offline tiles' }
   ];
-  var baseLayer = null, baseId = 'mp';
+  var baseLayer = null, baseId = 'esri-img', tilesRev = 0;
   function basemap(id) { for (var i = 0; i < BASEMAPS.length; i++) if (BASEMAPS[i].id === id) return BASEMAPS[i]; return BASEMAPS[0]; }
   function setBasemap(id) {
     var b = basemap(id);
@@ -53,10 +49,11 @@
     store('opsgcs.basemap', b.id);
     if (baseLayer) { map.removeLayer(baseLayer); baseLayer = null; }
     if (bridge) {
-      baseLayer = L.tileLayer('https://tiles.opsgcs.local/' + b.id + '/{z}/{x}/{y}', { maxZoom: 20, maxNativeZoom: b.max, attribution: b.attr });
+      baseLayer = L.tileLayer('https://tiles.opsgcs.local/' + b.id + '/{z}/{x}/{y}' + (b.id === 'off' ? '?r=' + tilesRev : ''), { maxZoom: 20, maxNativeZoom: b.max, attribution: b.attr });
       baseLayer.addTo(map).bringToBack();
     }
-    $('basemap').value = b.id;
+    document.querySelectorAll('#basemap button').forEach(function (x) { x.classList.toggle('on', x.dataset.id === b.id); x.setAttribute('aria-checked', x.dataset.id === b.id ? 'true' : 'false'); });
+    baseNote();
     renderLayerSummary();
   }
   var lyrRoute = L.layerGroup().addTo(map);
@@ -227,15 +224,38 @@
   syncLyr();
   collapsible('wxcard', 'wx-hd');
 
-  (function () {
-    var groups = {}, order = [];
-    BASEMAPS.forEach(function (b) { if (!groups[b.group]) { groups[b.group] = []; order.push(b.group); } groups[b.group].push(b); });
-    $('basemap').innerHTML = order.map(function (g) {
-      return '<optgroup label="' + esc(g) + '">' + groups[g].map(function (b) { return '<option value="' + b.id + '">' + esc(b.label) + '</option>'; }).join('') + '</optgroup>';
-    }).join('');
-    $('basemap').onchange = function () { setBasemap(this.value); };
-    setBasemap(store('opsgcs.basemap') || 'mp');
-  })();
+  $('basemap').innerHTML = BASEMAPS.map(function (b) { return '<button data-id="' + b.id + '" role="radio">' + esc(b.label) + '</button>'; }).join('');
+  $('basemap').onclick = function (e) { var x = e.target.closest('button[data-id]'); if (x) setBasemap(x.dataset.id); };
+  // the offline source and folder come from the host (tilesData); a change reloads the offline layer
+  S.tiles = null;
+  function baseNote() {
+    var t = S.tiles, n = $('base-note');
+    if (!n) return;
+    n.textContent = baseId !== 'off' ? (t && t.folder && t.cache ? 'Tiles also saved to the tiles folder' : '')
+      : !t || !t.folder ? 'No tiles folder: set one in PREFERENCES · MAP TILES'
+      : !t.sources.length ? 'No z/x/y folders or .mbtiles files in ' + t.folder
+      : 'From ' + ((t.sources.filter(function (x) { return x.id === t.source; })[0] || t.sources[0]).label);
+  }
+  (listeners.tilesData = listeners.tilesData || []).push(function (m) {
+    var was = S.tiles && (S.tiles.folder + '|' + S.tiles.source);
+    S.tiles = m;
+    if (was !== m.folder + '|' + m.source) { tilesRev++; if (baseId === 'off') setBasemap('off'); }
+    baseNote();
+  });
+  // ids of the basemaps dropped in the revamp map to the nearest remaining one
+  var oldBase = { 'mp': 'esri-img', 'google-sat': 'esri-img', 'google-hyb': 'esri-img', 'bing-hyb': 'esri-img', 'esri-topo': 'topo', 'google-ter': 'topo', 'osm': 'topo' };
+  var sb = store('opsgcs.basemap') || 'esri-img';
+  setBasemap(oldBase[sb] || sb);
+  setTimeout(function () { send({ type: 'tilesGet' }); }, 0);
+
+  // legend: collapsed by default
+  $('lg-toggle').onclick = function () {
+    var open = $('legend').hidden;
+    $('legend').hidden = !open;
+    this.setAttribute('aria-expanded', open ? 'true' : 'false');
+    store('opsgcs.legend', open ? 'open' : '');
+  };
+  if (store('opsgcs.legend') === 'open') $('lg-toggle').click();
 
   // ---------------------------------------------------------------- top bar
   document.querySelectorAll('.nav-tab').forEach(function (b) {
@@ -528,10 +548,11 @@
       return '<button class="veh' + (v.active ? ' active' : '') + (rtl ? ' rtl' : '') + '" data-key="' + esc(v.key) + '" style="border-left-color:var(--' + (rtl ? 'warning' : worst === 'unknown' ? 'unknown' : worst) + ')">' +
         (rtl ? '<div class="rtlbar"' + flash + '>RETURNING HOME' + (v.distHome > 0 ? ' · ' + fmtDist(v.distHome) : '') + '</div>' : '') +
         (v.paused ? '<div class="pausebar">PAUSED · ' + fmtDur(v.paused.min * 60) + '</div>' : '') +
-        '<div class="top"><span class="name mono">' + esc(v.name) + (v.roleTag ? ' <i class="rtag" title="' + esc(v.roleName || '') + '">' + esc(v.roleTag) + '</i>' : '') + '</span><span class="st lv-' + s[1] + '">' + s[0] + ' · ' + esc((v.mode || '--').toUpperCase()) + '</span></div>' +
+        '<div class="top"><span class="name mono">' + esc(v.name) + (v.roleTag ? ' <i class="rtag" title="' + esc(v.roleName || '') + '">' + esc(v.roleTag) + '</i>' : '') + '</span>' + taskChip(v, s) + '</div>' +
         '<div class="nums mono"><span class="' + (bl >= 2 ? 'lv-' + LV[bl] : '') + '">BATT ' + (v.battPct >= 0 ? v.battPct + '%' : v.battV.toFixed(1) + 'V') + '</span>' +
         '<span class="' + (ll >= 2 ? 'lv-' + LV[ll] : '') + '">LINK ' + v.linkPct + '%</span>' +
         '<span>' + U.a(v.alt) + '</span><span>' + (v.wpCount > 1 ? 'WP ' + v.wp + '/' + (v.wpCount - 1) : (v.mode || '').toUpperCase()) + '</span></div>' +
+        cmdLine(v) +
         (multiLink && v.link ? '<div class="via mono">via ' + esc(v.link) + '</div>' : '') + '</button>';
     }).join('');
   }
@@ -564,8 +585,29 @@
     return L.divIcon({ className: '', iconSize: null, iconAnchor: [-16, 12], html: '<div class="callout' + w + '">' + txt + '</div>' });
   }
 
+  // task state chip: what the vehicle is doing (host: TaskState), coloured by column of the state map:
+  // ground grey, on mission green, off mission purple, recovery orange. Falls back to ARMED · MODE.
+  function taskChip(v, s) {
+    if (!v.task) return '<span class="st lv-' + s[1] + '">' + s[0] + ' · ' + esc((v.mode || '--').toUpperCase()) + '</span>';
+    return '<span class="tchip g-' + esc(v.task.group) + '" title="' + esc(v.task.basis + ' · mode ' + (v.mode || '?').toUpperCase()) + '">' + esc(v.task.text) + '</span>';
+  }
+  // the last command's progress: sent → accepted → in effect (or failed / no effect yet)
+  var STAGES = ['sent', 'accepted', 'effect'];
+  function cmdLine(v) {
+    var c = v.cmd;
+    if (!c) return '';
+    var bad = c.stage === 'failed' || c.stage === 'late';
+    var n = c.stage === 'effect' ? 3 : c.stage === 'accepted' || c.stage === 'late' ? 2 : c.stage === 'failed' ? 1 : 1;
+    var marks = STAGES.map(function (st, i) {
+      var on = i < n, fail = bad && i === n;
+      return '<i class="cst' + (on ? ' on' : '') + (fail ? ' bad' : '') + '"></i><span' + (on ? ' class="on"' : '') + '>' + (st === 'effect' ? 'in effect' : st) + '</span>';
+    }).join('');
+    return '<div class="cmdl' + (bad ? ' bad' : '') + '" title="' + esc(c.stage === 'failed' ? 'Refused: ' + (c.why || 'no reason given') : c.stage === 'late' ? 'Sent ' + c.age + ' s ago; the vehicle has not reached the expected state' : 'Last command') + '">' +
+      '<b class="mono">' + esc(c.label) + '</b>' + marks + (c.stage === 'failed' ? '<em>refused</em>' : c.stage === 'late' ? '<em>not in effect</em>' : '') + '</div>';
+  }
+
   function vehTip(v) {
-    var r = [['MODE', esc((v.mode || '--').toUpperCase()) + (v.paused ? ' · PAUSED' : '')], ['ALT', U.a(v.alt) + ' rel'], ['SPEED', U.s(v.gs || 0)],
+    var r = [['TASK', v.task ? esc(v.task.text) : '--'], ['MODE', esc((v.mode || '--').toUpperCase()) + (v.paused ? ' · PAUSED' : '')], ['ALT', U.a(v.alt) + ' rel'], ['SPEED', U.s(v.gs || 0)],
       ['HEADING', pad3(v.hdg) + '°'], ['STATE', v.armed ? 'ARMED' : 'DISARMED']];
     return '<b>' + esc(v.name) + '</b>' + (v.roleName ? ' <span class="muted">' + esc(v.roleName) + '</span>' : '') +
       '<div class="vtg">' + r.map(function (x) { return '<i>' + x[0] + '</i><span class="mono">' + x[1] + '</span>'; }).join('') + '</div>';

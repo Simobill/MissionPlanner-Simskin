@@ -156,45 +156,36 @@
         <span class="sec-title">MAP LAYERS</span><span class="sum" id="layers-sum"></span><span class="lyr-x" aria-hidden="true">×</span>
       </button>
       <div class="panel-body" id="layers-body">
-        <label class="basemap"><span class="lbl">BASEMAP</span><select id="basemap"></select></label>
-        <button class="toggle" id="t-grey" aria-pressed="false"><span class="track"><span class="knob"></span></span>
-          <span><b>Greyscale map</b><br><small>Symbols, routes and zones stand out</small></span></button>
-        <label class="basemap"><span class="lbl">SYMBOLS</span><select id="symstyle">
-          <option value="gcs">GCS icons</option><option value="app6">APP-6(D)</option></select></label>
-        <button class="toggle" id="t-vs"><span class="track"><span class="knob"></span></span>
-          <span><b>Live viewshed</b><br><small id="vs-status">Off</small></span></button>
-        <div class="chips" id="vs-src">
-          <button data-src="Sensor">Sensor</button>
-          <button data-src="Radio">GCS radio</button>
-        </div>
+        <div class="lyr-g">MAP</div>
+        <div class="seg basemaps" id="basemap" role="radiogroup" aria-label="Basemap"></div>
+        <div class="lyr-note muted" id="base-note"></div>
+        <div class="lyr-g">OVERLAYS</div>
         <button class="toggle" id="t-grid"><span class="track"><span class="knob"></span></span>
           <span><b>EGSA87 grid (GGRS87)</b><br><small id="grid-status">Greek Grid, labels in metres</small></span></button>
-        <button class="toggle" id="t-trail"><span class="track"><span class="knob"></span></span>
-          <span><b>Vehicle trails</b><br><small id="trail-status">Last 15 min of each track</small></span></button>
-        <div class="lyr-sub"><button class="pbtn small" id="trail-clear" title="Drop the trails drawn so far; live vehicles start new ones from now">Clear trails</button></div>
-        <button class="toggle" id="t-wx"><span class="track"><span class="knob"></span></span>
-          <span><b>Weather</b><br><small>Wind barbs · precipitation</small></span></button>
         <button class="toggle" id="t-zones"><span class="track"><span class="knob"></span></span>
           <span><b>Zones</b><br><small id="zones-status">Fence · no-fly · threats</small></span></button>
         <div class="zcov" id="zcov">
           <button class="toggle" id="t-zcov"><span class="track"><span class="knob"></span></span>
             <span><b>Threat reach (terrain LOS)</b><br><small id="zcov-status">Where each threat can engage</small></span></button>
-          <label class="zcov-alt" title="Height of the aircraft above the ground used for the reach shading">AIRCRAFT<select id="zcov-src" title="Fixed height, or follow the selected vehicle's live height above ground"><option value="fixed">Fixed</option><option value="live">Live vehicle</option></select><input id="zcov-alt" class="mono" inputmode="decimal" autocomplete="off"><span id="zcov-u">m AGL</span></label>
+        </div>
+        <button class="toggle" id="t-trail"><span class="track"><span class="knob"></span></span>
+          <span><b>Vehicle trails</b><br><small id="trail-status">Last 15 min of each track</small></span></button>
+        <div class="lyr-sub"><button class="pbtn small" id="trail-clear" title="Drop the trails drawn so far; live vehicles start new ones from now">Clear trails</button></div>
+        <button class="toggle" id="t-wx"><span class="track"><span class="knob"></span></span>
+          <span><b>Weather</b><br><small>Wind barbs · precipitation</small></span></button>
+        <div class="lyr-g">ANALYSIS</div>
+        <button class="toggle" id="t-vs"><span class="track"><span class="knob"></span></span>
+          <span><b>Viewshed</b><br><small id="vs-status">Off</small></span></button>
+        <div class="chips" id="vs-src">
+          <button data-src="Sensor" title="What the camera sees: its field of view along the gimbal direction, terrain-blocked">Camera</button>
+          <button data-src="Radio" title="Where the GCS radio reaches the vehicle's altitude, all around (omnidirectional antenna)">GCS radio</button>
         </div>
         <div class="plan-only losbox">
           <button class="toggle" id="t-los"><span class="track"><span class="knob"></span></span>
             <span><b>Line of sight to home</b><br><small id="los-status">Rays from the GCS antenna to the route</small></span></button>
-          <div class="losgrid">
-            <label class="full">RAYS<select id="los-every">
-              <option value="wp">At each waypoint</option><option value="0.5">Every 0.5 km</option><option value="1">Every 1 km</option>
-              <option value="2">Every 2 km</option><option value="5">Every 5 km</option></select></label>
-            <label>MAST m<input id="los-mast" class="mono" inputmode="decimal" autocomplete="off"></label>
-            <label>RADIO MHz<input id="los-mhz" class="mono" inputmode="decimal" autocomplete="off"></label>
-            <label class="full chkrow"><input type="checkbox" id="los-fres"> Keep 60 % of the Fresnel zone clear</label>
-          </div>
         </div>
-        <div class="lg-title">LEGEND</div>
-        <div class="legend" id="legend">
+        <button class="lyr-g lg-toggle" id="lg-toggle" aria-expanded="false" aria-controls="legend">LEGEND <span class="chev" aria-hidden="true"></span></button>
+        <div class="legend" id="legend" hidden>
           <span><i class="sw route"></i>Route</span>
           <span><i class="sw home"></i>Home</span>
           <span class="vs-only"><i class="sw vis"></i>Visible</span>
@@ -295,12 +286,34 @@
             <label class="chk"><input type="checkbox" id="vl-fade"> Fade the vehicles that are not selected</label>
           </div>
         </div>
+        <div class="pf-card"><div class="pf-t">MAP TILES <span class="pf-tag" id="tl-tag"></span></div>
+          <div class="pf-rows">
+            <div class="tl-folder"><span class="mono" id="tl-folder">No folder</span></div>
+            <div class="tl-btns"><button class="pbtn small" id="tl-pick">Choose folder…</button><button class="pbtn small" id="tl-clear">Clear</button></div>
+            <label>Offline map source<select id="tl-src"></select></label>
+            <label class="chk"><input type="checkbox" id="tl-cache"> Save online tiles here (shown when the tile server drops)</label>
+            <label>Online tiles<select id="mp-mode"></select></label>
+            <div class="hint"><b>CacheOnly</b>: no network, only tiles already kept. The <b>Offline</b> map reads z/x/y tile folders and .mbtiles files in this folder. Fill it from licensed sources (Cadastre orthophotos, HAGS maps): imagery and OpenStreetMap-based tile terms generally do not allow bulk download.</div>
+          </div>
+        </div>
+        <div class="pf-card"><div class="pf-t">MAP DISPLAY</div>
+          <div class="pf-rows">
+            <label>Symbols<select id="symstyle"><option value="gcs">GCS icons</option><option value="app6">APP-6(D)</option></select></label>
+            <label title="Height of the aircraft above the ground used for the threat reach shading">Threat reach aircraft<span class="zcov-alt"><select id="zcov-src" title="Fixed height, or follow the selected vehicle's live height above ground"><option value="fixed">Fixed</option><option value="live">Live vehicle</option></select><input id="zcov-alt" class="mono" inputmode="decimal" autocomplete="off"><span id="zcov-u">m AGL</span></span></label>
+            <label>Line-of-sight rays<select id="los-every">
+              <option value="wp">At each waypoint</option><option value="0.5">Every 0.5 km</option><option value="1">Every 1 km</option>
+              <option value="2">Every 2 km</option><option value="5">Every 5 km</option></select></label>
+            <label>GCS antenna mast (m)<input id="los-mast" class="mono" inputmode="decimal" autocomplete="off"></label>
+            <label>Radio frequency (MHz)<input id="los-mhz" class="mono" inputmode="decimal" autocomplete="off"></label>
+            <label class="chk"><input type="checkbox" id="los-fres"> Keep 60 % of the Fresnel zone clear</label>
+          </div>
+        </div>
         <div class="pf-card"><div class="pf-t">PAUSE / HOLD LIMIT</div>
           <div class="pf-rows">
             <label>Time limit on hold<select id="hl-min"><option value="0">no limit</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label>
             <label>Battery limit on hold<select id="hl-batt"><option value="0">none</option><option value="20">20 %</option><option value="25">25 %</option><option value="30">30 %</option><option value="40">40 %</option><option value="50">50 %</option></select></label>
             <label>At the limit<select id="hl-act"><option value="ask">ask: RETURN or keep holding</option><option value="rtl">send RETURN by itself</option></select></label>
-            <div class="pf-note">Counts from PAUSE or HOLD ALL. Keep holding restarts the time limit.</div>
+            <div class="hint">Counts from PAUSE or HOLD ALL. Keep holding restarts the time limit.</div>
           </div>
         </div>
         <div class="pf-card"><div class="pf-t">ADS-B TRAFFIC <span class="pf-tag" id="tr-tag"></span></div>
@@ -310,12 +323,6 @@
             <label>Port<input id="tr-port" class="mono" inputmode="numeric" autocomplete="off" placeholder="30003"></label>
             <div class="row"><button class="pbtn" id="tr-save">Apply</button></div>
             <div class="hint">A local receiver (dump1090 / readsb, SBS on port 30003) works offline and tells nobody where you are. An http(s) address is an online service: it learns the area you look at. ADS-B reports from the vehicles themselves show too.</div>
-          </div>
-        </div>
-        <div class="pf-card"><div class="pf-t">MAP TILES</div>
-          <div class="pf-rows">
-            <label>Tile source<select id="mp-mode"></select></label>
-            <div class="hint"><b>CacheOnly</b> = offline: only tiles already in the cache show. <b>ServerAndCache</b> = fetch and keep. Applies to every basemap.</div>
           </div>
         </div>
         <div class="pf-card eng"><div class="pf-t">CAMERA <span class="pf-lock">ENGINEER</span></div>

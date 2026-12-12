@@ -448,6 +448,7 @@ namespace MissionPlanner.OpsGCS
 
         private void PostActionResult(string key, string act, bool ok, string why)
         {
+            Track(key, VerbOfAction(act), (act ?? "").ToUpperInvariant(), ok, ok ? null : why);
             if (_web == null || !_web.Ready)
                 return;
             _web.Post(new JObject { ["type"] = "actionResult", ["key"] = key, ["act"] = act, ["ok"] = ok, ["why"] = why });

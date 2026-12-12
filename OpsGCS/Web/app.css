@@ -551,8 +551,6 @@ button,select{font:inherit;color:inherit}
 .mapwrap.z-dropping:after{content:'Drop a KML or KMZ file to import zones';position:absolute;inset:12px;z-index:900;display:flex;align-items:center;justify-content:center;
   border:2px dashed var(--accent);border-radius:8px;background:#0B1017B3;color:var(--text);font:600 15px Inter,sans-serif;pointer-events:none}
 
-/* greyscale basemap: only the tile pane, so symbols, routes and zones keep their colours */
-body.greymap .leaflet-tile-pane{filter:grayscale(1) brightness(.78) contrast(1.12)}
 /* APP-6 symbols */
 .leaflet-marker-icon.app6{background:none;border:0}
 .leaflet-marker-icon.app6 svg{display:block;overflow:visible}
@@ -862,3 +860,37 @@ body.malerts-off #zonehits,body.malerts-off #terrhit.caution{display:none !impor
 .veh.rtl{box-shadow:inset 0 0 0 1px var(--warning)}
 .veh .pausebar{margin:-2px 0 6px;padding:2px 8px;border-radius:3px;background:#10202C;color:#8FD3FF;font:700 11px 'JetBrains Mono',monospace;letter-spacing:.06em;box-shadow:inset 0 0 0 1px #8FD3FF66}
 .veh .rtlbar,.veh .pausebar{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* MAP LAYERS: groups, basemap segments, legend toggle */
+.lyr-g{display:block;width:100%;text-align:left;background:none;border:0;padding:0;margin:14px 0 6px;font:700 10px 'Inter',sans-serif;letter-spacing:.12em;color:var(--muted)}
+.lyr-g:first-child{margin-top:2px}
+.lg-toggle{cursor:pointer;display:flex;align-items:center;gap:6px}
+.lg-toggle .chev{width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.lg-toggle[aria-expanded=true] .chev{transform:rotate(45deg)}
+.seg.basemaps{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.seg.basemaps button{background:var(--deep);border:0;border-right:1px solid var(--border);color:var(--soft);font:600 12px 'Inter',sans-serif;height:32px;cursor:pointer}
+.seg.basemaps button:last-child{border-right:0}
+.seg.basemaps button.on{background:var(--accent);color:#0B1017}
+.lyr-note{font-size:11px;margin-top:4px;min-height:14px}
+.tl-folder{font-size:12px;word-break:break-all;color:var(--soft)}
+.tl-btns{display:flex;gap:6px}
+.pf-rows .zcov-alt{display:flex;gap:6px;align-items:center}
+.pf-rows .zcov-alt input{width:70px}
+
+/* task state chip + command progress (phase 1) */
+.tchip{font:700 11px 'JetBrains Mono',monospace;letter-spacing:.04em;padding:1px 7px;border-radius:3px;white-space:nowrap;border:1px solid}
+.tchip.g-Ground{color:#B4BECB;border-color:#5A6676;background:#1A212B}
+.tchip.g-Mission{color:#7FE0A3;border-color:#3FB96E;background:#10261A}
+.tchip.g-OffMission{color:#C9B6F2;border-color:#9B7BDE;background:#211A33}
+.tchip.g-Recovery{color:#F5C27A;border-color:#E8A13A;background:#2C1F0C}
+.cmdl{display:flex;align-items:center;gap:5px;margin-top:5px;font-size:10px;color:var(--muted);letter-spacing:.04em}
+.cmdl b{color:var(--text);font-size:11px;margin-right:2px}
+.cmdl .cst{width:7px;height:7px;border-radius:50%;border:1px solid var(--muted);display:inline-block}
+.cmdl .cst.on{background:#3FB96E;border-color:#3FB96E}
+.cmdl .cst.bad{background:var(--warning);border-color:var(--warning)}
+.cmdl span.on{color:var(--soft)}
+.cmdl em{font-style:normal;color:var(--warning);font-weight:700}
+.pf-rows>label>select,.pf-rows>label>input:not([type=checkbox]){min-width:0;width:100%}
+.pf-rows .zcov-alt select{width:auto;flex:1}
+.pf-rows .zcov-alt{display:grid;grid-template-columns:1fr 64px auto;min-width:0}
+.pf-rows .zcov-alt input{width:100% !important}

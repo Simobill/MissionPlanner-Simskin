@@ -27,6 +27,26 @@ namespace MissionPlanner.OpsGCS.Core
     {
         private const double MetresPerDegLat = 111320.0;
 
+        /// <summary>Camera pitch assumed when the gimbal reports no attitude (degrees, negative = down).</summary>
+        public const double DefaultPitchDeg = -30;
+
+        /// <summary>
+        /// Where the camera's centre line meets the ground, for a gimbal with no camera point (ROI): along the
+        /// world yaw, at the depression angle, over ground taken as flat at the height below the vehicle. At or above
+        /// -2° (horizon) the point is set at the maximum range. Pure.
+        /// </summary>
+        public static void Boresight(double obsLat, double obsLon, double obsAmsl, double groundBelow, double yawDeg, double pitchDeg,
+            double maxRangeM, out double lat, out double lon)
+        {
+            var agl = Math.Max(1, obsAmsl - groundBelow);
+            var d = pitchDeg < -2 ? agl / Math.Tan(-pitchDeg * Math.PI / 180) : maxRangeM;
+            d = Math.Max(30, Math.Min(maxRangeM, d));
+            var az = yawDeg * Math.PI / 180;
+            var mPerDegLon = Math.Max(1, MetresPerDegLat * Math.Cos(obsLat * Math.PI / 180));
+            lat = obsLat + d * Math.Cos(az) / MetresPerDegLat;
+            lon = obsLon + d * Math.Sin(az) / mPerDegLon;
+        }
+
         public static ViewshedResult Compute(double obsLat, double obsLon, double obsAmsl, double roiLat, double roiLon, double roiGround,
             double fovDeg, double maxRangeM, double refractionK, Func<double, double, double?> terrain)
         {
