@@ -201,7 +201,8 @@ namespace MissionPlanner.OpsGCS.Core
             if (s["cmd"] != null)
             {
                 var p = s["p"] as JArray;
-                var ps = p == null ? "" : " " + string.Join(" ", p.Select(x => x.Type == JTokenType.String ? (string)x : x.ToString()).Take(LastNonZero(p)));
+                var n = p == null ? 0 : LastNonZero(p);
+                var ps = n == 0 ? "" : " " + string.Join(" ", p.Select(x => x.Type == JTokenType.String ? (string)x : x.ToString()).Take(n));
                 return (string)s["cmd"] + ps;
             }
 
