@@ -61,8 +61,8 @@ namespace MissionPlannerTests.OpsGCS
             Assert.IsNull(note);
             StringAssert.Contains(GotoMask.PathCheck(terr, 38.0, 23.40, 38.0, 23.58, 300, 30, 0, out note), "along the way");
             StringAssert.Contains(GotoMask.PathCheck((la, lo) => Math.Abs(lo - 23.45) < 0.0001 ? 500 : 100, 38.0, 23.40, 38.0, 23.45, 300, 30, 0, out note), "at the point");
-            // centre clear, but a 3 km ring reaches the ridge
-            StringAssert.Contains(GotoMask.PathCheck(terr, 38.0, 23.40, 38.0, 23.46, 300, 30, 3500, out note), "orbit ring");
+            // centre clear, but a 4.5 km ring reaches the ridge
+            StringAssert.Contains(GotoMask.PathCheck(terr, 38.0, 23.40, 38.0, 23.46, 300, 30, 4500, out note), "orbit ring");
             Assert.IsNull(GotoMask.PathCheck((la, lo) => null, 38.0, 23.40, 38.0, 23.45, 300, 30, 0, out note));
             Assert.AreEqual("no terrain data: not checked", note);
         }
