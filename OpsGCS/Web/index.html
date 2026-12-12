@@ -308,6 +308,14 @@
             <label class="chk"><input type="checkbox" id="los-fres"> Keep 60 % of the Fresnel zone clear</label>
           </div>
         </div>
+        <div class="pf-card"><div class="pf-t">COMMANDS <span class="pf-tag" id="ct-tag"></span></div>
+          <div class="pf-rows">
+            <div class="tl-folder mono" id="ct-path">commands.json</div>
+            <div class="tl-btns"><button class="pbtn small" id="ct-edit">Edit commands.json</button><button class="pbtn small" id="ct-folder">Show file</button><button class="pbtn small" id="ct-reload">Reload</button></div>
+            <div class="fl-err" id="ct-err" hidden></div>
+            <div class="hint">What each operational verb (START, HOLD HERE, RETURN …) sends to each vehicle type: flight modes, MAV_CMD commands with their parameters, and what to try if one is refused. Saved changes reload by themselves. The mode bar shows each button's translation on hover.</div>
+          </div>
+        </div>
         <div class="pf-card"><div class="pf-t">PAUSE / HOLD LIMIT</div>
           <div class="pf-rows">
             <label>Time limit on hold<select id="hl-min"><option value="0">no limit</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label>

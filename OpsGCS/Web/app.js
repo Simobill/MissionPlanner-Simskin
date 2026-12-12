@@ -951,7 +951,21 @@
     Copter: [['MISSION', 'AUTO'], ['CIRCLE', 'CIRCLE'], ['RETURN', 'RTL', 1], ['LAND', 'LAND', 1]],
     Rover: [['MISSION', 'AUTO'], ['RETURN', 'RTL', 1]]
   };
+  // mode bar button → commands.json verb (when the host sends the verbs). MISSION means START on the ground and
+  // CONTINUE otherwise.
+  function verbFor(label, v) {
+    var V = v.verbs;
+    if (!V) return null;
+    if (label === 'MISSION') return V.start && V.start.ok ? 'start' : V['continue'] ? 'continue' : null;
+    var k = { RETURN: 'return', LAND: 'land', CIRCLE: 'circle' }[label];
+    return k && V[k] ? k : null;
+  }
   function pauseBtn(v) {
+    if (v.verbs && v.verbs.hold && v.verbs['continue']) {
+      var c = v.verbs['continue'], h = v.verbs.hold;
+      if (v.paused) return '<button data-verb="continue" data-label="RESUME" class="pause on"' + (c.ok ? '' : ' disabled') + ' title="' + esc(c.ok ? 'Press and hold 1.5 s: CONTINUE → ' + v.name + '. Sends: ' + c.sends : 'CONTINUE ' + c.why) + '">RESUME<small>paused ' + fmtDur(v.paused.min * 60) + '</small><i></i></button>';
+      return '<button data-verb="hold" data-label="PAUSE" class="pause"' + (h.ok ? '' : ' disabled') + ' title="' + esc(h.ok ? 'Press and hold 1.5 s: HOLD HERE → ' + v.name + '. Sends: ' + h.sends : 'HOLD HERE ' + h.why) + '">PAUSE<small>' + (v.task && /^GOING/.test(v.task.text) ? 'go to' : 'mission') + '</small><i></i></button>';
+    }
     var cur = String(v.mode || '').toUpperCase();
     if (v.paused) return '<button data-cmd="resume" data-label="RESUME" class="pause on" title="Press and hold 1.5 s: ' + esc(v.name) + ' carries on with the ' + (v.paused.prev === 'AUTO' ? 'mission' : 'GO TO') + '. Held by ' + esc(v.paused.how) + '">RESUME<small>paused ' + fmtDur(v.paused.min * 60) + '</small><i></i></button>';
     if (!v.armed || (cur !== 'AUTO' && cur !== 'GUIDED')) return '<button class="pause" disabled title="PAUSE works in MISSION (AUTO) or GO TO (GUIDED)">PAUSE<small>mission · go to</small><i></i></button>';
@@ -967,19 +981,29 @@
     bar.hidden = !items.length;
     if (!items.length) { mbSig = ''; return; }
     var cur = String(v.mode || '').toUpperCase();
-    var sig = v.key + '|' + items.map(function (m) { return m[1]; }).join(',') + '|' + cur + '|' + GO.on + '|' + v.armed + '|' + (v.paused ? Math.floor(v.paused.min) : '-') + '|' + (s.vehicles || []).length;
+    var vsig = v.verbs ? Object.keys(v.verbs).map(function (k) { return k + (v.verbs[k].ok ? 1 : 0); }).join('') : '';
+    var sig = v.key + '|' + items.map(function (m) { return m[1]; }).join(',') + '|' + cur + '|' + GO.on + '|' + v.armed + '|' + (v.paused ? Math.floor(v.paused.min) : '-') + '|' + (s.vehicles || []).length + '|' + vsig;
     fitLegend();
     if (sig === mbSig) return;
     if (mbHold) return;                  // do not rebuild under a finger
     mbSig = sig;
     bar.innerHTML = '<div class="who">MODE<b>' + esc(v.name) + '</b></div>' + items.map(function (m) {
       var on = cur === m[1] && !GO.on;   // one highlighted button: GO TO armed takes it over until the point is sent or Esc
+      var vb = verbFor(m[0], v);
+      if (vb) {                          // commands.json says what this sends (phase 2)
+        var d = v.verbs[vb];
+        // MISSION is current only while the mission runs: paused or complete in AUTO, CONTINUE / RESTART stay pressable
+        if (m[0] === 'MISSION') on = !!(v.task && /^EXECUTING/.test(v.task.text)) && !GO.on;
+        return '<button data-verb="' + vb + '" data-label="' + m[0] + '" class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' + (d.ok || on ? '' : ' disabled') +
+          ' title="' + esc(on ? 'Current: ' + (v.task ? v.task.text : cur) : d.ok ? 'Press and hold 1.5 s: ' + d.label + ' → ' + v.name + '. Sends: ' + d.sends : d.label + ' ' + d.why) + '">' +
+          m[0] + '<small>' + esc(m[0] === 'MISSION' ? vb : m[1]) + '</small><i></i></button>' + (m[0] === 'MISSION' ? pauseBtn(v) : '');
+      }
       var tip = on ? 'Current mode' : 'Press and hold 1.5 s: ' + m[0] + ' (' + m[1] + ') on ' + esc(v.name);
-      return (m[0] === 'MISSION' ? '' : '') + '<button data-mode="' + esc(avail[m[1]]) + '" data-label="' + m[0] + '" class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' +
+      return '<button data-mode="' + esc(avail[m[1]]) + '" data-label="' + m[0] + '" class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' +
         ' title="' + tip + '">' +
         m[0] + '<small>' + m[1] + '</small><i></i></button>' + (m[0] === 'MISSION' ? pauseBtn(v) : '');
     }).join('') + (v.vclass !== 'Rover' && avail.GUIDED ? '<button class="goto" id="mb-target" title="Orbit or point the camera at a zone object within sensor range">TARGET<small>orbit · camera</small></button>' : '') + (avail.GUIDED ? '<button class="goto' + (GO.on ? ' on' : '') + (cur === 'GUIDED' ? ' cur' : '') + '" id="mb-goto" title="Click, then press and hold a map point 1.5 s: ' + esc(v.name) + ' flies there in GUIDED. Red areas: ground too high at its present altitude">GO TO<small>GUIDED · hold on map</small></button>' : '') +
-      '<button data-cmd="holdAll" data-label="HOLD ALL" class="holdall" title="Press and hold 1.5 s: every armed vehicle in a mission or a GO TO pauses where it is. Vehicles in other modes (RETURN, LAND, ...) are left as they are">HOLD ALL<small>' + (s.vehicles || []).length + ' vehicles</small><i></i></button>';
+      '<button ' + (v.verbs ? 'data-verb="hold" data-all="1"' : 'data-cmd="holdAll"') + ' data-label="HOLD ALL" class="holdall" title="Press and hold 1.5 s: HOLD HERE for every vehicle. Each is checked against commands.json; vehicles not in a mission or a GO TO (RETURN, LAND, ...) are left as they are">HOLD ALL<small>' + (s.vehicles || []).length + ' vehicles</small><i></i></button>';
     fitLegend();
   }
   // the legend wraps instead of running under the mode bar
@@ -1055,7 +1079,8 @@
     var cls = v.vclass, alt = cls === 'Rover' ? 0 : Math.max(cls === 'Plane' ? 30 : 5, Math.round(v.alt));
     var d = map.distance([v.lat, v.lon], g.ll);
     var brg = (Math.atan2((g.ll.lng - v.lon) * Math.cos(v.lat * Math.PI / 180), g.ll.lat - v.lat) * 180 / Math.PI + 360) % 360;
-    send({ type: 'action', key: v.key, act: 'goto', lat: g.ll.lat, lon: g.ll.lng, value: alt });
+    if (v.verbs && v.verbs.goto) send({ type: 'verb', verb: 'goto', keys: [v.key], args: { lat: g.ll.lat, lon: g.ll.lng, value: alt } });
+    else send({ type: 'action', key: v.key, act: 'goto', lat: g.ll.lat, lon: g.ll.lng, value: alt });
     mk.setIcon(L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: '<div class="gpdone"></div>' }));
     setTimeout(function () { map.removeLayer(mk); }, 8000);
     toast('GO TO sent: ' + v.name + ' → ' + fmtDist(d) + ' at ' + Math.round(brg) + '°, ' + (cls === 'Rover' ? 'ground' : U.a(alt) + ' rel') + (code === '9' ? ' · no terrain data there: not checked' : ''), 5000);
@@ -1114,10 +1139,10 @@
     mbSig = '';
   }
   $('modebar').addEventListener('pointerdown', function (e) {
-    var b = e.target.closest('button[data-mode],button[data-cmd]');
+    var b = e.target.closest('button[data-mode],button[data-cmd],button[data-verb]');
     var v = active(S.st);
     if (!b || b.disabled || b.classList.contains('cur')) return;
-    if (b.dataset.cmd !== 'holdAll' && (!v || !v.connected)) return;
+    if (b.dataset.cmd !== 'holdAll' && !b.dataset.all && (!v || !v.connected)) return;
     v = v || {};
     e.preventDefault();
     try { b.setPointerCapture(e.pointerId); } catch (x) { }
@@ -1128,10 +1153,17 @@
       b.querySelector('i').style.width = (p * 100) + '%';
       if (p < 1) return;
       mbStop(false);
-      var cmd = b.dataset.cmd;
+      var cmd = b.dataset.cmd, verb = b.dataset.verb;
+      if (verb && b.dataset.all) { send({ type: 'verb', verb: verb, keys: (S.st.vehicles || []).map(function (x) { return x.key; }) }); return; }
       if (cmd === 'holdAll') { send({ type: 'holdAll' }); toast('HOLD ALL sent…', 3000); return; }
       var now = active(S.st);
       if (!now || now.key !== key) { toast('Selected vehicle changed: ' + label + ' not sent', 4000); return; }
+      if (verb) {
+        var d = now.verbs && now.verbs[verb];
+        send({ type: 'verb', verb: verb, keys: [key] });
+        toast((d ? d.label : label) + ' → ' + name + (d && d.sends ? ': ' + d.sends : ''), 4000);
+        return;
+      }
       if (cmd) { send({ type: cmd, key: key }); toast(label + ' sent to ' + name, 3000); return; }
       send({ type: 'setMode', key: key, mode: mode });
       // MISSION on the ground (armed, mission loaded): AUTO alone waits for throttle on a copter, so start it too
@@ -1155,6 +1187,7 @@
   }
   document.addEventListener('mousedown', function (e) { if (!e.target.closest('#modemenu') && !e.target.closest('#cmds')) $('modemenu').hidden = true; });
 
+  (listeners.verbResult = listeners.verbResult || []).push(function (m) { if (m.skipped || m.sent !== 1) toast(m.text, m.skipped ? 8000 : 4000); });
   (listeners.holdAllResult = listeners.holdAllResult || []).push(function (m) { toast(m.text, 8000); });
   (listeners.holdExpired = listeners.holdExpired || []).push(function (m) {
     var v = (S.st && S.st.vehicles || []).filter(function (x) { return x.key === m.key; })[0];

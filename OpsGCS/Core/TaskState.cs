@@ -135,6 +135,7 @@ namespace MissionPlanner.OpsGCS.Core
                 case "mission":
                 case "resume":
                 case "continue":
+                case "restart":
                     return new[] { TaskStateKind.Executing };
                 case "pause":
                 case "hold":

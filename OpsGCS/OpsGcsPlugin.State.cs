@@ -16,11 +16,13 @@ namespace MissionPlanner.OpsGCS
         private readonly ConcurrentDictionary<string, string> _lastVerb = new ConcurrentDictionary<string, string>();
 
         /// <summary>A command left this GCS. accepted: null when no answer is known yet.</summary>
-        private void Track(string key, string verb, string label, bool? accepted, string why = null)
+        private void Track(string key, string verb, string label, bool? accepted, string why = null, TaskStateKind[] expect = null)
         {
             if (string.IsNullOrEmpty(key))
                 return;
             var t = CommandTrack.Sent(verb, label, DateTime.UtcNow);
+            if (expect != null && expect.Length > 0)
+                t.Expect = expect;
             t.Accepted = accepted;
             t.Why = why;
             _cmds[key] = t;
@@ -89,6 +91,7 @@ namespace MissionPlanner.OpsGCS
             var airborne = s.Armed && (s.AltM > 2 || s.GroundSpeedMs > 1.5);
             var ts = TaskState.Of(s.Mode, s.Armed, airborne, MissionStateOf(r), s.CurrentWp, s.MissionCount, _holds.ContainsKey(key), verb);
             vj["task"] = new JObject { ["kind"] = ts.Kind.ToString(), ["group"] = ts.Group.ToString(), ["text"] = ts.Text, ["basis"] = ts.Basis };
+            AddVerbs(r, vj, ts, airborne);
 
             CommandTrack c;
             if (_cmds.TryGetValue(key, out c))

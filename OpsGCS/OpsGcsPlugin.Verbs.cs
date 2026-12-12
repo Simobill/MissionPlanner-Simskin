@@ -1,0 +1,283 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using MissionPlanner.Controls;
+using MissionPlanner.OpsGCS.Core;
+using MissionPlanner.OpsGCS.UI;
+using MissionPlanner.Utilities;
+using Newtonsoft.Json.Linq;
+
+namespace MissionPlanner.OpsGCS
+{
+    /// <summary>
+    /// Phase 2 of the mission tools revamp: operational verbs translated to MAVLink by commands.json (CommandTable),
+    /// sent to one or several vehicles. Each vehicle's state post carries what every verb would send it now, or why it
+    /// is not offered, so the page can show the translation before anything is sent.
+    /// </summary>
+    public partial class OpsGcsPlugin
+    {
+        private CommandTable _cmdTable;
+        private FileSystemWatcher _cmdWatch;
+        private volatile bool _cmdReloadPending;
+        private readonly ConcurrentDictionary<string, TaskState> _taskNow = new ConcurrentDictionary<string, TaskState>();
+
+        /// <summary>The verbs each vehicle's state post describes, in mode-bar order.</summary>
+        private static readonly string[] VerbOrder = { "start", "continue", "hold", "restart", "skip", "goto", "orbit", "circle", "alt", "speed", "lookAt", "return", "land" };
+
+        private CommandTable Commands()
+        {
+            if (_cmdTable != null)
+                return _cmdTable;
+            _cmdTable = new CommandTable(Path.Combine(Settings.GetUserDataDirectory(), "OpsGCS", CommandTable.FileName));
+            _cmdTable.Load();
+            try
+            {
+                _cmdWatch = new FileSystemWatcher(Path.GetDirectoryName(_cmdTable.Path), CommandTable.FileName)
+                {
+                    NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size
+                };
+                FileSystemEventHandler h = (s, e) => CommandsChanged();
+                _cmdWatch.Changed += h;
+                _cmdWatch.Created += h;
+                _cmdWatch.Renamed += (s, e) => CommandsChanged();
+                _cmdWatch.EnableRaisingEvents = true;
+            }
+            catch
+            {
+                // RELOAD in PREFERENCES still works
+            }
+
+            return _cmdTable;
+        }
+
+        private void CommandsChanged()
+        {
+            if (_cmdReloadPending)
+                return;
+            _cmdReloadPending = true;
+            Task.Delay(600).ContinueWith(_ => MainV2.instance.BeginInvokeIfRequired(() =>
+            {
+                _cmdReloadPending = false;
+                _cmdTable.Load();
+                PostCommands(_cmdTable.LoadError == null ? CommandTable.FileName + " changed outside: reloaded" : null);
+            }));
+        }
+
+        private void PostCommands(string done)
+        {
+            var t = Commands();
+            _web.Post(new JObject
+            {
+                ["type"] = "cmdTable", ["path"] = t.Path, ["error"] = t.LoadError, ["done"] = done,
+                ["verbs"] = new JArray(t.Verbs.Properties().Select(p => new JObject { ["id"] = p.Name, ["label"] = (string)p.Value["label"] ?? p.Name }))
+            });
+        }
+
+        /// <summary>Adds "verbs" to a vehicle's state: per verb, ok + what it sends, or why not.</summary>
+        private void AddVerbs(FleetRow r, JObject vj, TaskState ts, bool airborne)
+        {
+            var key = r.Mav.sysid + ":" + r.Mav.compid;
+            _taskNow[key] = ts;
+            var cls = FlightActions.Classify(r.Mav.cs.firmware.ToString());
+            var o = new JObject();
+            var table = Commands();
+            foreach (var verb in VerbOrder)
+            {
+                if (table.Verbs[verb] == null)
+                    continue;
+                var res = table.Resolve(verb, cls, ts.Kind, _holds.ContainsKey(key), airborne);
+                o[verb] = res.Ok
+                    ? new JObject { ["ok"] = true, ["label"] = res.Label, ["sends"] = res.Sends }
+                    : new JObject { ["ok"] = false, ["label"] = res.Label, ["why"] = res.Why };
+            }
+
+            vj["verbs"] = o;
+        }
+
+        private bool HandleVerbMessage(string type, JObject m)
+        {
+            switch (type)
+            {
+                case "cmdTableGet":
+                    PostCommands(null);
+                    return true;
+                case "cmdTableReload":
+                    Commands().Load();
+                    PostCommands(Commands().LoadError == null ? "Reloaded " + CommandTable.FileName : null);
+                    return true;
+                case "cmdTableOpen":
+                    try
+                    {
+                        if (m.Value<bool?>("folder") == true)
+                            Process.Start("explorer.exe", "/select,\"" + Commands().Path + "\"");
+                        else
+                            Process.Start("notepad.exe", "\"" + Commands().Path + "\"");
+                    }
+                    catch (Exception ex)
+                    {
+                        _alerts.Add("GCS", HealthLevel.Caution, "Could not open " + Commands().Path + ": " + ex.Message);
+                    }
+
+                    return true;
+                case "verb":
+                    SendVerb((string)m["verb"], (m["keys"] as JArray)?.Select(k => (string)k).ToList() ?? new List<string>(), m["args"] as JObject ?? new JObject());
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>Resolves the verb for each vehicle and sends what the table says; reports who got what.</summary>
+        private void SendVerb(string verb, List<string> keys, JObject a)
+        {
+            var args = new Dictionary<string, double>();
+            foreach (var p in a.Properties())
+                if (p.Value.Type == JTokenType.Float || p.Value.Type == JTokenType.Integer)
+                    args[p.Name] = p.Value.Value<double>();
+
+            var sent = new List<string>();
+            var skipped = new List<string>();
+            var label = verb;
+            foreach (var key in keys.Distinct())
+            {
+                var row = FindRow(key);
+                if (row == null || row.Snapshot == null || !row.Snapshot.Connected)
+                {
+                    skipped.Add(key + ": not connected");
+                    continue;
+                }
+
+                TaskState ts;
+                if (!_taskNow.TryGetValue(key, out ts))
+                    ts = new TaskState { Kind = TaskStateKind.Unknown };
+                var s = row.Snapshot;
+                var airborne = s.Armed && (s.AltM > 2 || s.GroundSpeedMs > 1.5);
+                var res = Commands().Resolve(verb, FlightActions.Classify(row.Mav.cs.firmware.ToString()), ts.Kind, _holds.ContainsKey(key), airborne);
+                label = res.Label ?? verb.ToUpperInvariant();
+                if (!res.Ok)
+                {
+                    skipped.Add(row.Name + ": " + res.Why);
+                    continue;
+                }
+
+                sent.Add(row.Name);
+                _alerts.Add(row.Name, HealthLevel.Unknown, label + " → " + res.Sends);
+                Execute(row, res, args, a);
+            }
+
+            var text = label + ": " + (sent.Count > 0 ? "sent to " + string.Join(", ", sent) : "sent to none") +
+                       (skipped.Count > 0 ? " · not sent: " + string.Join("; ", skipped) : "");
+            if (skipped.Count > 0 && keys.Count > 1)
+                _alerts.Add("GCS", sent.Count == 0 ? HealthLevel.Caution : HealthLevel.Ok, text);
+            _web.Post(new JObject { ["type"] = "verbResult", ["verb"] = verb, ["text"] = text, ["sent"] = sent.Count, ["skipped"] = skipped.Count });
+        }
+
+        /// <summary>
+        /// Runs the plan's steps in order. mode / cmd / wp go out from a worker thread and stop at the first refusal,
+        /// then orElse runs. act / pause / resume hand over to the GCS's own handlers (with their checks), which
+        /// report their own result.
+        /// </summary>
+        private void Execute(FleetRow row, CommandTable.Resolved res, Dictionary<string, double> args, JObject a)
+        {
+            var key = row.Mav.sysid + ":" + row.Mav.compid;
+            var port = row.Port;
+            var mav = row.Mav;
+            var handsOver = res.Steps.OfType<JObject>().Any(x => x["act"] != null || x["pause"] != null || x["resume"] != null);
+            if (!handsOver)
+                Track(key, res.Verb, res.Label, null, null, res.Expect);
+
+            Task.Run(() =>
+            {
+                string why;
+                var ok = RunSteps(key, port, mav, res.Steps, args, a, out why);
+                if (!ok && res.OrElse.Count > 0)
+                {
+                    _alerts.Add(row.Name, HealthLevel.Caution, res.Label + ": " + why + "; trying " + CommandTable.Describe(res.OrElse));
+                    ok = RunSteps(key, port, mav, res.OrElse, args, a, out why);
+                }
+
+                if (!handsOver)
+                {
+                    CommandTrack t;
+                    if (_cmds.TryGetValue(key, out t) && t.Verb == res.Verb)
+                    {
+                        if (!ok)
+                        {
+                            t.Accepted = false;
+                            t.Why = why;
+                        }
+                        else if (t.Accepted == null && res.Steps.OfType<JObject>().Any(x => x["cmd"] != null || x["wp"] != null))
+                        {
+                            t.Accepted = true; // a COMMAND_ACK / MISSION_CURRENT answered
+                        }
+                    }
+                }
+
+                _alerts.Add(row.Name, ok ? HealthLevel.Ok : HealthLevel.Warning, res.Label + (ok ? " accepted" : " refused: " + why));
+            });
+        }
+
+        private bool RunSteps(string key, MAVLinkInterface port, MAVState mav, JArray steps, Dictionary<string, double> args, JObject a, out string why)
+        {
+            why = null;
+            foreach (var s in steps.OfType<JObject>())
+            {
+                try
+                {
+                    if (s["mode"] != null)
+                    {
+                        port.setMode((byte)mav.sysid, mav.compid, (string)s["mode"]);
+                    }
+                    else if (s["cmd"] != null)
+                    {
+                        var id = (MAVLink.MAV_CMD)Enum.Parse(typeof(MAVLink.MAV_CMD), (string)s["cmd"], true);
+                        var p = s["p"] as JArray ?? new JArray();
+                        var v = new float[7];
+                        for (var i = 0; i < 7 && i < p.Count; i++)
+                            v[i] = CommandTable.Param(p[i], args);
+                        if (!port.doCommand((byte)mav.sysid, mav.compid, id, v[0], v[1], v[2], v[3], v[4], v[5], v[6]))
+                        {
+                            why = (string)s["cmd"] + " refused";
+                            return false;
+                        }
+                    }
+                    else if (s["wp"] != null)
+                    {
+                        var n = (int)CommandTable.Param(s["wp"], args);
+                        if (!port.setWPCurrent((byte)mav.sysid, mav.compid, (ushort)Math.Max(0, n)))
+                        {
+                            why = "WP " + n + " refused";
+                            return false;
+                        }
+                    }
+                    else if (s["act"] != null || s["pause"] != null || s["resume"] != null)
+                    {
+                        // the GCS's own handlers, on the UI thread, with their own checks and result reporting
+                        var msg = s["act"] != null
+                            ? new JObject { ["type"] = "action", ["key"] = key, ["act"] = (string)s["act"] }
+                            : new JObject { ["type"] = s["pause"] != null ? "pause" : "resume", ["key"] = key };
+                        foreach (var f in new[] { "lat", "lon", "value", "alt", "name", "cam" })
+                            if (a[f] != null)
+                                msg[f] = a[f];
+                        MainV2.instance.BeginInvokeIfRequired(() =>
+                        {
+                            if (!HandleActionMessage((string)msg["type"], msg))
+                                HandleHoldMessage((string)msg["type"], msg);
+                        });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    why = ex.Message;
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+}

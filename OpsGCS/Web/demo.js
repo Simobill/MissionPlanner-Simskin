@@ -49,6 +49,16 @@ window.OpsDemo = (function () {
         : m === 'AUTO' ? { group: 'Mission', text: 'EXECUTING WP ' + v.wp + '/' + items, basis: 'mission state from the vehicle' }
         : m === 'GUIDED' ? { group: 'OffMission', text: 'GOING TO', basis: 'mode GUIDED' }
         : { group: 'Ground', text: 'MANUAL · ' + m, basis: 'pilot mode ' + m };
+      var tk = v.task.text.split(' ')[0];
+      var ok = function (from) { return from.indexOf(tk) >= 0; };
+      v.verbs = {
+        start: ok(['READY']) ? { ok: true, label: 'START', sends: 'mode AUTO' } : { ok: false, label: 'START', why: 'not from ' + tk + ': START is for an armed vehicle on the ground' },
+        'continue': ok(['PAUSED', 'HOLDING', 'GOING', 'MANUAL']) ? { ok: true, label: 'CONTINUE', sends: paused[v.key] ? 'undo the pause (continue, previous mode or last GO TO)' : 'mode AUTO' } : { ok: false, label: 'CONTINUE', why: 'not from ' + tk },
+        hold: ok(['EXECUTING', 'GOING']) ? { ok: true, label: 'HOLD HERE', sends: 'DO_PAUSE_CONTINUE 0, else the hold mode' } : { ok: false, label: 'HOLD HERE', why: 'not from ' + tk + ': HOLD HERE pauses a mission or a GO TO' },
+        goto: { ok: true, label: 'GO TO', sends: 'GCS GOTO (GUIDED to the point)' },
+        'return': tk === 'RETURNING' ? { ok: false, label: 'RETURN', why: 'not from RETURNING' } : { ok: true, label: 'RETURN', sends: 'mode RTL' },
+        land: v.vclass === 'Rover' ? { ok: false, label: 'LAND HERE', why: 'not offered for rovers' } : { ok: true, label: 'LAND HERE', sends: v.vclass === 'Plane' ? 'mode QLAND' : 'mode LAND' }
+      };
       if (demoCmd[v.key]) { var c = demoCmd[v.key], age = (Date.now() - c.t) / 1000; v.cmd = { label: c.label, stage: age > 4 ? 'effect' : age > 1.5 ? 'accepted' : 'sent', age: Math.round(age) }; if (age > 20) delete demoCmd[v.key]; }
     });
     vs.forEach(function (v) { if (paused[v.key]) v.paused = { how: 'pause command, still AUTO', prev: 'AUTO', min: (Date.now() - paused[v.key]) / 60000 }; });
@@ -442,6 +452,8 @@ window.OpsDemo = (function () {
       if (/^zone/.test(m.type)) return zones(m);
       if (/^fleet/.test(m.type)) return fleetMsg(m);
       if (/^(pause|resume|holdAll|holdPrefs|holdExtend|gotoMask)$/.test(m.type)) return holdMsg(m);
+      if (m.type === 'verb') { (m.keys || []).forEach(function (k) { if (m.verb === 'hold') { paused[k] = Date.now(); } if (m.verb === 'continue') delete paused[k]; demoCmd[k] = { label: m.verb.toUpperCase(), t: Date.now() }; }); later(100, { type: 'verbResult', verb: m.verb, sent: (m.keys || []).length, skipped: 0, text: m.verb.toUpperCase() + ': sent to ' + (m.keys || []).join(', ') }); return; }
+      if (/^cmdTable/.test(m.type)) { later(50, { type: 'cmdTable', path: 'C:\\Users\\demo\\Documents\\Mission Planner\\OpsGCS\\commands.json', error: null, verbs: [{ id: 'start' }, { id: 'continue' }, { id: 'hold' }, { id: 'goto' }, { id: 'return' }, { id: 'land' }], done: m.type === 'cmdTableReload' ? 'Reloaded commands.json' : null }); return; }
       if (m.type === 'tilesGet' || m.type === 'tilesSet' || m.type === 'tilesPick' || m.type === 'tilesClear') { later(50, { type: 'tilesData', folder: 'D:\\Maps\\HCDI', exists: true, source: 'mbtiles:attica_ortho.mbtiles', cache: true, sources: [{ id: 'dir:esri-img', label: 'esri-img (z/x/y)', kind: 'folder' }, { id: 'mbtiles:attica_ortho.mbtiles', label: 'attica_ortho.mbtiles', kind: 'MBTiles' }], done: m.type === 'tilesPick' ? 'Demo: would open a folder picker' : null }); return; }
       if (/^prefs/.test(m.type) || m.type === 'engScreen') return prefs(m);
       if (/^param/.test(m.type)) return paramsMsg(m);

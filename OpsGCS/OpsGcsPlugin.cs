@@ -121,6 +121,7 @@ namespace MissionPlanner.OpsGCS
             if (_viewshed != null) _viewshed.Dispose();
             if (_weather != null) _weather.Dispose();
             if (_fleetWatch != null) _fleetWatch.Dispose();
+            if (_cmdWatch != null) _cmdWatch.Dispose();
             MainV2.ShortcutFilter = null;
             MainV2.LayoutChanged -= OnLayoutChanged;
             return true;

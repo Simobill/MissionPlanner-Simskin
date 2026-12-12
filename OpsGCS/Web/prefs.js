@@ -32,6 +32,19 @@
   });
   window.addEventListener('resize', function () { if (P.open) place(); });
 
+  // ---------------------------------------------------------------- command table (host: CommandTable)
+  $('ct-edit').onclick = function () { send({ type: 'cmdTableOpen' }); };
+  $('ct-folder').onclick = function () { send({ type: 'cmdTableOpen', folder: true }); };
+  $('ct-reload').onclick = function () { send({ type: 'cmdTableReload' }); };
+  Ops.on('cmdTable', function (m) {
+    $('ct-path').textContent = m.path || 'commands.json';
+    $('ct-tag').textContent = (m.verbs || []).length + ' verbs';
+    $('ct-err').hidden = !m.error;
+    $('ct-err').textContent = m.error ? 'Not loaded, the last good table is in use: ' + m.error : '';
+    if (m.done) Ops.toast(m.done, 3500);
+  });
+  setTimeout(function () { send({ type: 'cmdTableGet' }); }, 0);
+
   // ---------------------------------------------------------------- map tiles folder (host: TileStore)
   $('tl-pick').onclick = function () { send({ type: 'tilesPick' }); };
   $('tl-clear').onclick = function () { send({ type: 'tilesClear' }); };
