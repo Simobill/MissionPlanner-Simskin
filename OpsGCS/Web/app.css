@@ -894,3 +894,17 @@ body.malerts-off #zonehits,body.malerts-off #terrhit.caution{display:none !impor
 .pf-rows .zcov-alt select{width:auto;flex:1}
 .pf-rows .zcov-alt{display:grid;grid-template-columns:1fr 64px auto;min-width:0}
 .pf-rows .zcov-alt input{width:100% !important}
+
+/* verb bar (phase 3) */
+.modebar .vbg{display:flex;align-items:stretch}
+.modebar .vbg+.vbg{border-left:2px solid var(--border);margin-left:4px;padding-left:4px}
+.modebar .who .tchip{display:inline-block;margin-top:2px;font-size:10px}
+.modebar button.vbmore{min-width:30px;padding:0 6px;font-size:18px;color:var(--soft)}
+.modebar button:disabled{opacity:.38;cursor:not-allowed}
+.vbpop{min-width:280px}
+.vbpop .vbrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px}
+.vbpop .vbrow input{width:56px;height:26px;background:var(--deep);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:0 6px}
+.vbpop .vbh{position:relative;overflow:hidden;min-width:86px;height:30px;background:var(--raised);border:1px solid var(--accent);color:var(--accent);border-radius:4px;font:700 12px 'Inter',sans-serif;cursor:pointer}
+.vbpop .vbh i{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--accent)}
+.vbpop .vbh:disabled{opacity:.4;border-color:var(--border);color:var(--muted)}
+.vbpop .small{font-size:11px;padding:2px 10px 6px}

@@ -14,6 +14,63 @@ namespace MissionPlanner.OpsGCS.Core
     {
         public const int MaxCells = 96;
 
+        /// <summary>
+        /// Straight-line check for one GO TO or ORBIT: from the vehicle to the point, and for an orbit round the ring,
+        /// at altAmsl. Null when clear; else why not. Terrain unknown along the way counts as clear (the reply says so
+        /// in unknownNote). Samples every 30 m.
+        /// </summary>
+        public static string PathCheck(Func<double, double, double?> terrain, double vLat, double vLon, double tLat, double tLon,
+            double altAmsl, double clearanceM, double orbitRadiusM, out string unknownNote)
+        {
+            unknownNote = null;
+            var limit = altAmsl - Math.Max(0, clearanceM);
+            int unknown = 0, total = 0;
+            var mPerLat = 111195.0;
+            var mPerLon = Math.Max(1, mPerLat * Math.Cos(vLat * Math.PI / 180));
+            Func<double, double, string, string> at = (la, lo, where) =>
+            {
+                total++;
+                var t = terrain(la, lo);
+                if (!t.HasValue)
+                {
+                    unknown++;
+                    return null;
+                }
+
+                return t.Value > limit
+                    ? "ground " + Math.Round(t.Value) + " m AMSL " + where + " is above " + Math.Round(altAmsl) + " m less " + Math.Round(clearanceM) + " m clearance"
+                    : null;
+            };
+
+            var dN = (tLat - vLat) * mPerLat;
+            var dE = (tLon - vLon) * mPerLon;
+            var len = Math.Sqrt(dN * dN + dE * dE);
+            var n = Math.Max(1, (int)Math.Ceiling(len / 30));
+            for (var k = 1; k <= n; k++)
+            {
+                var f = (double)k / n;
+                var why = at(vLat + (tLat - vLat) * f, vLon + (tLon - vLon) * f, k == n ? "at the point" : Math.Round(len * f) + " m along the way");
+                if (why != null)
+                    return why;
+            }
+
+            if (orbitRadiusM > 0)
+            {
+                var steps = Math.Max(16, (int)Math.Ceiling(2 * Math.PI * orbitRadiusM / 30));
+                for (var k = 0; k < steps; k++)
+                {
+                    var a = 2 * Math.PI * k / steps;
+                    var why = at(tLat + orbitRadiusM * Math.Cos(a) / mPerLat, tLon + orbitRadiusM * Math.Sin(a) / mPerLon, "on the orbit ring");
+                    if (why != null)
+                        return why;
+                }
+            }
+
+            if (unknown > 0)
+                unknownNote = unknown == total ? "no terrain data: not checked" : "no terrain data for part of the way";
+            return null;
+        }
+
         public static string Compute(Func<double, double, double?> terrain, double south, double west, double north, double east,
             double vLat, double vLon, double altAmsl, double clearanceM, int nx, int ny)
         {

@@ -972,7 +972,67 @@
     return '<button data-cmd="pause" data-label="PAUSE" class="pause" title="Press and hold 1.5 s: ' + esc(v.name) + ' stops its ' + (cur === 'AUTO' ? 'mission' : 'GO TO') + ' and holds here. RESUME carries on">PAUSE<small>' + (cur === 'AUTO' ? 'mission' : 'go to') + '</small><i></i></button>';
   }
   var mbSig = '', mbHold = null;
+  // ---------------------------------------------------------------- VERB BAR (phase 3): operational verbs for the selected
+  // vehicle, from commands.json. Groups: mission · hold · reposition (map point) · recover · fleet. Verbs not valid
+  // from the present task state are greyed with the reason; verbs not offered for the vehicle type are left out.
+  // Press and hold 1.5 s sends; GO TO / ORBIT / LOOK AT arm a map pick (press and hold the point) instead.
+  var PICK = { 'goto': 'GO TO', orbit: 'ORBIT', lookAt: 'LOOK AT' };
+  function vbBtn(v, verb, label, small, extra) {
+    var d = v.verbs[verb];
+    if (!d || (d.why && /^not offered/.test(d.why))) return '';
+    var tip = d.ok ? 'Press and hold 1.5 s: ' + d.label + ' → ' + v.name + '. Sends: ' + d.sends : d.label + ' ' + d.why;
+    return '<button data-verb="' + verb + '" data-label="' + esc(label) + '"' + (extra || '') + (d.ok ? '' : ' disabled') + ' title="' + esc(tip) + '">' + esc(label) + '<small>' + esc(small) + '</small><i></i></button>';
+  }
+  function vbPick(v, verb, small) {
+    var d = v.verbs[verb];
+    if (!d || (d.why && /^not offered/.test(d.why))) return '';
+    var on = GO.on && GO.verb === verb;
+    var tip = d.ok ? 'Click, then press and hold a map point 1.5 s' + (verb === 'lookAt' ? '' : ' (red: ground too high at the present altitude)') + (verb === 'goto' ? '' : ', or pick a target') + '. Sends: ' + d.sends : d.label + ' ' + d.why;
+    return '<button class="goto' + (on ? ' on' : '') + '" data-pick="' + verb + '"' + (d.ok ? '' : ' disabled') + ' title="' + esc(tip) + '">' + PICK[verb] + '<small>' + esc(on ? 'hold on map' : small) + '</small></button>';
+  }
+  function renderVerbBar(s, v) {
+    var bar = $('modebar'), V = v.verbs;
+    var vsig = Object.keys(V).map(function (k) { return k + (V[k].ok ? 1 : 0); }).join('');
+    var sig = 'vb|' + v.key + '|' + vsig + '|' + (v.task ? v.task.text : '') + '|' + GO.on + GO.verb + '|' + (s.vehicles || []).length + '|' + (v.paused ? Math.floor(v.paused.min) : '-');
+    bar.hidden = false;
+    if (sig === mbSig || mbHold) return;
+    mbSig = sig;
+    var primary = V.start && V.start.ok ? vbBtn(v, 'start', 'START', 'mission') : vbBtn(v, 'continue', 'CONTINUE', v.paused ? 'paused ' + fmtDur(v.paused.min * 60) : 'mission', v.paused ? ' class="pause on"' : '');
+    var more = (V.restart && !/^not offered/.test(V.restart.why || '')) || V.skip ? '<button class="vbmore" id="vb-more" title="RESTART · SKIP TO WP">⋯</button>' : '';
+    bar.innerHTML = '<div class="who">' + esc(v.name) + '<b>' + (v.task ? '<span class="tchip g-' + esc(v.task.group) + '">' + esc(v.task.text) + '</span>' : esc((v.mode || '').toUpperCase())) + '</b></div>' +
+      '<div class="vbg">' + primary + more + vbBtn(v, 'hold', 'HOLD HERE', v.task && /^GOING/.test(v.task.text) ? 'go to' : 'pause', ' class="pause"') + '</div>' +
+      '<div class="vbg">' + vbPick(v, 'goto', 'map point') + vbPick(v, 'orbit', 'point · target') + vbPick(v, 'lookAt', 'camera') + vbBtn(v, 'circle', 'CIRCLE', 'here') + '</div>' +
+      '<div class="vbg">' + vbBtn(v, 'return', 'RETURN', 'home', ' class="caution"') + vbBtn(v, 'land', 'LAND HERE', 'land', ' class="caution"') + '</div>' +
+      '<div class="vbg">' + '<button data-verb="hold" data-all="1" data-label="HOLD ALL" class="holdall" title="Press and hold 1.5 s: HOLD HERE for every vehicle. Each is checked against commands.json; vehicles not in a mission or a GO TO are left as they are">HOLD ALL<small>' + (s.vehicles || []).length + ' vehicles</small><i></i></button></div>';
+  }
+  // ⋯ : RESTART and SKIP TO WP, each behind the same hold
+  $('modebar').addEventListener('click', function (e) {
+    if (!e.target.closest('#vb-more')) return;
+    var v = active(S.st);
+    if (!v || !v.verbs) return;
+    var pop = $('vb-pop'), r = e.target.closest('#vb-more').getBoundingClientRect();
+    var R = v.verbs.restart, K = v.verbs.skip, items = Math.max(1, (v.wpCount || 2) - 1);
+    pop.innerHTML = '<div class="hd">MISSION · ' + esc(v.name) + '</div>' +
+      (R ? '<div class="vbrow"><span>Restart from WP 1</span><button class="vbh" data-verb="restart" data-label="RESTART"' + (R.ok ? '' : ' disabled') + ' title="' + esc(R.ok ? 'Sends: ' + R.sends : R.why) + '">RESTART<i></i></button></div>' : '') +
+      (K ? '<div class="vbrow"><span>Skip to WP <input id="vb-wp" class="mono" type="number" min="1" max="' + items + '" value="' + Math.min(items, (v.wp || 0) + 1) + '"> of ' + items + '</span><button class="vbh" data-verb="skip" data-arg="wp" data-label="SKIP"' + (K.ok ? '' : ' disabled') + ' title="' + esc(K.ok ? 'Sends: ' + K.sends : K.why) + '">SKIP<i></i></button></div>' : '') +
+      '<div class="muted small">Press and hold 1.5 s.</div>';
+    pop.hidden = false;
+    pop.style.left = Math.max(8, r.left - 40) + 'px';
+    pop.style.top = (r.top - pop.offsetHeight - 10) + 'px';
+  });
+  document.addEventListener('mousedown', function (e) { var p = $('vb-pop'); if (p && !p.hidden && !e.target.closest('#vb-pop,#vb-more')) p.hidden = true; });
+  // map-point verbs: arm the pick; ORBIT / LOOK AT also list the targets in sensor range
+  $('modebar').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-pick]');
+    if (!b || b.disabled) return;
+    var verb = b.dataset.pick;
+    var on = !(GO.on && GO.verb === verb);
+    gotoArm(on, verb);
+    if (on && verb !== 'goto' && Ops.showTargets) Ops.showTargets(b, verb === 'orbit' ? 'orbit' : 'cam');
+  });
+
   function renderModeBar(s, v) {
+    if (v && v.connected && v.verbs) { renderVerbBar(s, v); fitLegend(); return; }
     var bar = $('modebar');
     var list = v && v.connected && MODEBAR[v.vclass];
     var avail = {};
@@ -1016,8 +1076,9 @@
 
   // ---------------------------------------------------------------- GO TO (GUIDED): click the button, then the map
   var GO = { on: false };
-  function gotoArm(on) {
+  function gotoArm(on, verb) {
     GO.on = on;
+    GO.verb = on ? (verb || 'goto') : null;
     $('map').classList.toggle('gotopick', on);
     var b = $('mb-goto');
     if (b) b.classList.toggle('on', on);
@@ -1026,14 +1087,15 @@
     if (on) {
       if (XY.on) setXY(false);
       var v = active(S.st);
-      toast('Press and hold a point on the map 1.5 s: ' + (v ? v.name : 'the vehicle') + ' goes there in GUIDED. Stays on for more points · GO TO again or Esc ends', 5000);
+      var what = { 'goto': 'goes there in GUIDED', orbit: 'orbits it at the present height', lookAt: 'points the camera at it' }[GO.verb];
+      toast('Press and hold a point on the map 1.5 s: ' + (v ? v.name : 'the vehicle') + ' ' + what + '. Stays on for more points · press the button again or Esc ends', 5000);
       gmRequest();
     } else {
       gpCancel(); gmClear(); $('gm-note').hidden = true;
     }
   }
   $('modebar').addEventListener('click', function (e) {
-    if (e.target.closest('#mb-goto')) gotoArm(!GO.on);
+    if (e.target.closest('#mb-goto')) gotoArm(!GO.on, 'goto');
   });
   addEventListener('keydown', function (e) { if (e.key === 'Escape' && GO.on) gotoArm(false); });
   // GO TO: press and hold 1.5 s on the map (a click or a drag does nothing). A ring fills while holding.
@@ -1063,14 +1125,25 @@
   map.on('mouseup dragstart zoomstart', gpCancel);
   $('map').addEventListener('contextmenu', function (e) { if (GO.on) e.preventDefault(); }, true);
   map.on('click', function () {
-    if (GO.on && S.screen === 'FLY' && !gp && Date.now() - (GO.sentAt || 0) > 800) toast('GO TO: press and hold the point for 1.5 s', 2000);
+    if (GO.on && S.screen === 'FLY' && !gp && Date.now() - (GO.sentAt || 0) > 800) toast((PICK[GO.verb] || 'GO TO') + ': press and hold the point for 1.5 s', 2000);
   });
 
   function gotoSend(g) {
     var v = active(S.st);
     var mk = g.mk;
     if (!v || v.key !== g.key) { map.removeLayer(mk); toast('Selected vehicle changed: GO TO not sent', 4000); return; }
-    var code = GM.codeAt(g.ll);
+    var code = GO.verb === 'lookAt' ? null : GM.codeAt(g.ll);
+    if (GO.verb === 'orbit' || GO.verb === 'lookAt') {
+      var isOrb = GO.verb === 'orbit';
+      if (isOrb && (code === '2' || code === '1')) { map.removeLayer(mk); toast('ORBIT not sent: the ground there or on the way is above ' + v.name + "'s altitude less the clearance. Climb first", 7000); return; }
+      var r = isOrb ? (Ops.orbitRadius ? Ops.orbitRadius(v) : 100) : 0;
+      var oalt = Math.max(v.vclass === 'Plane' ? 30 : 5, Math.round(v.alt));
+      send({ type: 'verb', verb: GO.verb, keys: [v.key], args: isOrb ? { lat: g.ll.lat, lon: g.ll.lng, value: r, alt: oalt, cam: true } : { lat: g.ll.lat, lon: g.ll.lng } });
+      mk.setIcon(L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: '<div class="gpdone"></div>' }));
+      setTimeout(function () { map.removeLayer(mk); }, 8000);
+      toast((isOrb ? 'ORBIT sent: ' + v.name + ' circles this point, radius ' + U.a(r) : 'LOOK AT sent: ' + v.name + "'s camera on this point") + (code === '9' ? ' · no terrain data there: not checked' : ''), 5000);
+      return;
+    }
     if (code === '2' || code === '1') {
       map.removeLayer(mk);
       toast('GO TO not sent: ' + (code === '2' ? 'the ground there' : 'the ground on the way') + ' is above ' + v.name + "'s altitude less the clearance. Climb first (ALT), or pick a point outside the red area", 7000);
@@ -1097,7 +1170,7 @@
   function gmClear() { if (GM.lyr) { map.removeLayer(GM.lyr); GM.lyr = null; } GM.d = null; }
   function gmRequest() {
     var v = active(S.st);
-    if (!GO.on || !v || !v.hasPos || v.vclass === 'Rover') { gmClear(); return; }
+    if (!GO.on || GO.verb === 'lookAt' || !v || !v.hasPos || v.vclass === 'Rover') { gmClear(); $('gm-note').hidden = true; return; }
     var b = map.getBounds(), sz = map.getSize(), nx = 72, ny = Math.max(8, Math.min(96, Math.round(nx * sz.y / Math.max(1, sz.x))));
     GM.alt = v.alt; GM.at = Date.now(); GM.key = v.key;
     send({ type: 'gotoMask', key: v.key, seq: ++GM.seq, s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast(), nx: nx, ny: ny });
@@ -1119,7 +1192,7 @@
     GM.d = m;
     var n2 = (m.grid.match(/2/g) || []).length, n1 = (m.grid.match(/1/g) || []).length;
     $('gm-note').hidden = false;
-    $('gm-note').innerHTML = '<b>GO TO</b> red: ground above ' + U.a(m.alt) + ' AMSL less ' + U.a(m.clr) + ' clearance · light red: clear there, but the straight line crosses it' + (n1 + n2 ? '' : ' · <span class="ok">all of this view is reachable</span>');
+    $('gm-note').innerHTML = '<b>' + (PICK[GO.verb] || 'GO TO') + '</b> red: ground above ' + U.a(m.alt) + ' AMSL less ' + U.a(m.clr) + ' clearance · light red: clear there, but the straight line crosses it' + (n1 + n2 ? '' : ' · <span class="ok">all of this view is reachable</span>');
   });
   map.on('moveend', function () { if (GO.on) gmRequest(); });
   setInterval(function () {
@@ -1138,7 +1211,7 @@
     mbHold = null;
     mbSig = '';
   }
-  $('modebar').addEventListener('pointerdown', function (e) {
+  function mbPress(e) {
     var b = e.target.closest('button[data-mode],button[data-cmd],button[data-verb]');
     var v = active(S.st);
     if (!b || b.disabled || b.classList.contains('cur')) return;
@@ -1160,7 +1233,10 @@
       if (!now || now.key !== key) { toast('Selected vehicle changed: ' + label + ' not sent', 4000); return; }
       if (verb) {
         var d = now.verbs && now.verbs[verb];
-        send({ type: 'verb', verb: verb, keys: [key] });
+        var args = {};
+        if (b.dataset.arg === 'wp') { args.wp = +($('vb-wp') || {}).value || 1; $('vb-pop').hidden = true; }
+        if (b.dataset.verb === 'restart') $('vb-pop').hidden = true;
+        send({ type: 'verb', verb: verb, keys: [key], args: args });
         toast((d ? d.label : label) + ' → ' + name + (d && d.sends ? ': ' + d.sends : ''), 4000);
         return;
       }
@@ -1171,9 +1247,13 @@
       toast(label + ' (' + mode + ') sent to ' + name + (label === 'MISSION' && now.armed && !now.inAir && now.wpCount > 1 ? ' with mission start, from WP 1' : ''), 3000);
       if (Ops.onModeSent) Ops.onModeSent(label, mode, key);
     }, 30) };
-  });
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
-    $('modebar').addEventListener(ev, function () { if (mbHold) mbStop(true); });
+  }
+  // the bar and its ⋯ popover (RESTART, SKIP) share the press-and-hold
+  ['modebar', 'vb-pop'].forEach(function (id) {
+    $(id).addEventListener('pointerdown', mbPress);
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+      $(id).addEventListener(ev, function () { if (mbHold) mbStop(true); });
+    });
   });
 
   function showModeMenu(x, y) {

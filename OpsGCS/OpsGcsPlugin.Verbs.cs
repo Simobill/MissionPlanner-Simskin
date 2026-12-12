@@ -164,6 +164,25 @@ namespace MissionPlanner.OpsGCS
                     continue;
                 }
 
+                // every way into GO TO / ORBIT (verb bar, right-click, targets, several vehicles) gets the terrain check
+                if ((verb == "goto" || verb == "orbit") && a["lat"] != null && a["lon"] != null && s.HasPosition && a.Value<bool?>("force") != true)
+                {
+                    string note;
+                    var alt = verb == "goto" && a["value"] != null ? (s.HasHome ? s.HomeAltAmsl : s.AltAmsl - s.AltM) + a.Value<double>("value") : s.AltAmsl;
+                    var radius = verb == "orbit" ? a.Value<double?>("value") ?? 0 : 0;
+                    var clr = _cfg.Terrain != null ? _cfg.Terrain.ClearanceM : 30;
+                    var block = GotoMask.PathCheck(TerrainOrNull, s.Lat, s.Lon, a.Value<double>("lat"), a.Value<double>("lon"), alt, clr, radius, out note);
+                    if (block != null)
+                    {
+                        skipped.Add(row.Name + ": " + block + ". Climb first");
+                        Track(key, verb, label, false, block);
+                        continue;
+                    }
+
+                    if (note != null)
+                        _alerts.Add(row.Name, HealthLevel.Caution, label + ": " + note);
+                }
+
                 sent.Add(row.Name);
                 _alerts.Add(row.Name, HealthLevel.Unknown, label + " → " + res.Sends);
                 Execute(row, res, args, a);
@@ -219,6 +238,22 @@ namespace MissionPlanner.OpsGCS
 
                 _alerts.Add(row.Name, ok ? HealthLevel.Ok : HealthLevel.Warning, res.Label + (ok ? " accepted" : " refused: " + why));
             });
+        }
+
+        private static double? TerrainOrNull(double lat, double lon)
+        {
+            try
+            {
+                var a = srtm.getAltitude(lat, lon);
+                if (a == null) return null;
+                if (a.currenttype == srtm.tiletype.valid) return a.alt;
+                if (a.currenttype == srtm.tiletype.ocean) return 0;
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private bool RunSteps(string key, MAVLinkInterface port, MAVState mav, JArray steps, Dictionary<string, double> args, JObject a, out string why)

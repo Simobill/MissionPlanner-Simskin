@@ -38,6 +38,12 @@
   }
   function vdet(v) { return esc(v.firmware) + ' · sysid ' + esc(v.sysid) + '<br><span class="muted">Only this vehicle receives the command.</span>'; }
   function dist(v, ll) { return map.distance([v.lat, v.lon], ll); }
+  Ops.orbitRadius = function (v) { return radius(v); };
+  // through commands.json when the host sends verbs (phase 2/3): the host also runs the terrain check on GO TO / ORBIT
+  function sendVerb(v, verb, args, act) {
+    if (v.verbs && v.verbs[verb]) Ops.send({ type: 'verb', verb: verb, keys: [v.key], args: args });
+    else Ops.send(Object.assign({ type: 'action', key: v.key, act: act }, args));
+  }
 
   // ---------------------------------------------------------------- commands (each behind the 1.5 s hold)
   function orbit(v, ll, name, reachM) {
@@ -50,7 +56,7 @@
     if (reachM > 0 && r < reachM) facts.push(['WARNING', 'Orbit is inside this threat\'s reach (' + U.a(reachM) + ')', 'warning']);
     Ops.confirmHold({
       title: 'Orbit ' + (name || 'this point'), veh: v.name, facts: facts, hold: 'Hold to send ORBIT', vdet: vdet(v),
-      onConfirm: function () { Ops.send({ type: 'action', key: v.key, act: 'orbit', lat: ll.lat, lon: ll.lng, value: r, alt: alt, cam: true }); },
+      onConfirm: function () { sendVerb(v, 'orbit', { lat: ll.lat, lon: ll.lng, value: r, alt: alt, cam: true }, 'orbit'); },
       onCancel: function () { marks.clearLayers(); }
     });
   }
@@ -60,7 +66,7 @@
       title: 'Point camera at ' + (name || 'this point'), veh: v.name, hold: 'Hold to send CAMERA', vdet: vdet(v),
       facts: [['Point', ll.lat.toFixed(6) + ', ' + ll.lng.toFixed(6) + ' · on the ground'], ['Distance', Ops.fmtDist(dist(v, ll))],
         ['Holds', 'until CAMERA FREE, a new point, or a mission ROI']],
-      onConfirm: function () { Ops.send({ type: 'action', key: v.key, act: 'roi', lat: ll.lat, lon: ll.lng, name: name || null }); },
+      onConfirm: function () { sendVerb(v, 'lookAt', { lat: ll.lat, lon: ll.lng, name: name || null }, 'roi'); },
       onCancel: function () { marks.clearLayers(); }
     });
   }
@@ -107,36 +113,39 @@
       title: 'Go to this point', veh: v.name, hold: 'Hold to send GO TO', vdet: vdet(v),
       facts: [['Target', ll.lat.toFixed(6) + ', ' + ll.lng.toFixed(6)], ['Distance', Ops.fmtDist(dist(v, ll))],
         ['Mode', (v.mode || '?').toUpperCase() + '  →  GUIDED']].concat(v.vclass === 'Rover' ? [] : [['Altitude', U.a(alt) + ' rel (present height)']]),
-      onConfirm: function () { Ops.send({ type: 'action', key: v.key, act: 'goto', lat: ll.lat, lon: ll.lng, value: alt }); },
+      onConfirm: function () { sendVerb(v, 'goto', { lat: ll.lat, lon: ll.lng, value: alt }, 'goto'); },
       onCancel: function () { marks.clearLayers(); }
     });
   }
 
   // ---------------------------------------------------------------- TARGET list (mode bar)
   var tgAt = null;
-  $('modebar').addEventListener('click', function (e) {
-    var b = e.target.closest('#mb-target');
-    if (!b) return;
+  function showTargets(b, only) {
     var v = veh();
     if (!v) return;
     var r = b.getBoundingClientRect();
-    tgAt = { x: r.left, y: r.top, key: v.key };
+    tgAt = { x: r.left, y: r.top, key: v.key, only: only || null };
     show(r.left, r.top - 60, '<div class="hd">TARGETS · ' + esc(v.name) + '</div><div class="empty">Checking zones in sensor range…</div>');
     Ops.send({ type: 'targets', key: v.key });
+  }
+  Ops.showTargets = showTargets;   // ORBIT / LOOK AT on the verb bar list the targets beside the map pick
+  $('modebar').addEventListener('click', function (e) {
+    var b = e.target.closest('#mb-target');
+    if (b) showTargets(b, null);
   });
   Ops.on('targetsData', function (m) {
     if (!tgAt || m.key !== tgAt.key || menu.hidden) return;
     var v = veh();
     if (!v) return;
     var items = m.items || [];
-    var html = '<div class="hd">TARGETS · ' + esc(v.name) + ' · within ' + Ops.fmtDist(m.rangeM) + '</div>';
+    var html = '<div class="hd">TARGETS · ' + esc(v.name) + ' · within ' + Ops.fmtDist(m.rangeM) + (tgAt.only ? ' · or press and hold a map point' : '') + '</div>';
     if (!items.length) html += '<div class="empty">No zone objects within sensor range (' + Ops.fmtDist(m.rangeM) + ').</div>';
     items.forEach(function (t) {
       var los = t.los === true ? '<span class="ok">line of sight</span>' : t.los === false ? '<span class="no">masked by terrain</span>' : 'terrain loading';
       var d = ' data-lat="' + t.lat + '" data-lon="' + t.lon + '" data-name="' + esc(t.name) + '" data-reach="' + (t.reachM || 0) + '"';
       html += '<div class="tg"><span><b>' + esc(t.name) + '</b><small>' + esc(t.kind) + ' · ' + Ops.fmtDist(t.distM) + ' · ' + los +
         (t.reachM > 0 ? ' · reach ' + U.a(t.reachM) : '') + '</small></span>' +
-        (air(v) ? '<button data-a="orbit"' + d + '>ORBIT</button>' : '<span></span>') + '<button data-a="cam"' + d + '>CAMERA</button></div>';
+        (air(v) && tgAt.only !== 'cam' ? '<button data-a="orbit"' + d + '>ORBIT</button>' : '<span></span>') + (tgAt.only !== 'orbit' ? '<button data-a="cam"' + d + '>LOOK AT</button>' : '<span></span>') + '</div>';
     });
     // keep the menu above the mode bar
     menu.innerHTML = html;

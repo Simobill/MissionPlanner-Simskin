@@ -53,6 +53,21 @@ namespace MissionPlannerTests.OpsGCS
         }
 
         [TestMethod]
+        public void PathCheckLineAndRing()
+        {
+            Func<double, double, double?> terr = (la, lo) => lo >= 23.50 && lo <= 23.52 ? 500 : 100;
+            string note;
+            Assert.IsNull(GotoMask.PathCheck(terr, 38.0, 23.40, 38.0, 23.45, 300, 30, 0, out note));
+            Assert.IsNull(note);
+            StringAssert.Contains(GotoMask.PathCheck(terr, 38.0, 23.40, 38.0, 23.58, 300, 30, 0, out note), "along the way");
+            StringAssert.Contains(GotoMask.PathCheck(terr, 38.0, 23.40, 38.0, 23.51, 300, 30, 0, out note), "at the point");
+            // centre clear, but a 3 km ring reaches the ridge
+            StringAssert.Contains(GotoMask.PathCheck(terr, 38.0, 23.40, 38.0, 23.46, 300, 30, 3500, out note), "orbit ring");
+            Assert.IsNull(GotoMask.PathCheck((la, lo) => null, 38.0, 23.40, 38.0, 23.45, 300, 30, 0, out note));
+            Assert.AreEqual("no terrain data: not checked", note);
+        }
+
+        [TestMethod]
         public void MaskUnknownTerrain()
         {
             var m = GotoMask.Compute((la, lo) => null, 0, 0, 1, 1, 0.5, 0.5, 100, 30, 8, 8);

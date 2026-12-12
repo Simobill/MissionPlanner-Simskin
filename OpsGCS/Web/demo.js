@@ -56,6 +56,11 @@ window.OpsDemo = (function () {
         'continue': ok(['PAUSED', 'HOLDING', 'GOING', 'MANUAL']) ? { ok: true, label: 'CONTINUE', sends: paused[v.key] ? 'undo the pause (continue, previous mode or last GO TO)' : 'mode AUTO' } : { ok: false, label: 'CONTINUE', why: 'not from ' + tk },
         hold: ok(['EXECUTING', 'GOING']) ? { ok: true, label: 'HOLD HERE', sends: 'DO_PAUSE_CONTINUE 0, else the hold mode' } : { ok: false, label: 'HOLD HERE', why: 'not from ' + tk + ': HOLD HERE pauses a mission or a GO TO' },
         goto: { ok: true, label: 'GO TO', sends: 'GCS GOTO (GUIDED to the point)' },
+        orbit: v.vclass === 'Rover' ? { ok: false, label: 'ORBIT', why: 'not offered for rovers' } : { ok: true, label: 'ORBIT', sends: 'GCS ORBIT (loiter / DO_ORBIT round the point)' },
+        lookAt: { ok: true, label: 'LOOK AT', sends: 'GCS ROI (DO_SET_ROI_LOCATION)' },
+        circle: v.vclass === 'Copter' ? { ok: true, label: 'CIRCLE', sends: 'mode CIRCLE' } : { ok: false, label: 'CIRCLE', why: 'not offered for ' + String(v.vclass || 'other').toLowerCase() + 's' },
+        restart: { ok: ok(['EXECUTING', 'PAUSED', 'HOLDING', 'GOING', 'COMPLETE']), label: 'RESTART', sends: 'MISSION_SET_CURRENT 1, then mode AUTO', why: 'not from ' + tk },
+        skip: { ok: ok(['EXECUTING', 'PAUSED']), label: 'SKIP TO WP', sends: 'MISSION_SET_CURRENT $wp', why: 'not from ' + tk },
         'return': tk === 'RETURNING' ? { ok: false, label: 'RETURN', why: 'not from RETURNING' } : { ok: true, label: 'RETURN', sends: 'mode RTL' },
         land: v.vclass === 'Rover' ? { ok: false, label: 'LAND HERE', why: 'not offered for rovers' } : { ok: true, label: 'LAND HERE', sends: v.vclass === 'Plane' ? 'mode QLAND' : 'mode LAND' }
       };
