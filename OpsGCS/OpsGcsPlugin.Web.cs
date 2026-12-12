@@ -680,7 +680,7 @@ namespace MissionPlanner.OpsGCS
                     break;
 
                 default:
-                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m) && !HandleParamsMessage(type, m) && !HandleFleetMessage(type, m) && !HandleHoldMessage(type, m) && !HandleTilesMessage(type, m) && !HandleVerbMessage(type, m))
+                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m) && !HandleParamsMessage(type, m) && !HandleFleetMessage(type, m) && !HandleHoldMessage(type, m) && !HandleTilesMessage(type, m) && !HandleVerbMessage(type, m) && !HandleMultiMessage(type, m))
                         HandlePlanMessage(type, m);
                     break;
             }

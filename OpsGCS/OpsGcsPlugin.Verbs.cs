@@ -142,7 +142,21 @@ namespace MissionPlanner.OpsGCS
             var sent = new List<string>();
             var skipped = new List<string>();
             var label = verb;
-            foreach (var key in keys.Distinct())
+            // fleet order, so slots / altitudes / start times follow the FLEET list
+            var order = BuildRows().Select(x => x.Mav.sysid + ":" + x.Mav.compid).ToList();
+            keys = keys.Distinct().OrderBy(k => order.IndexOf(k) < 0 ? int.MaxValue : order.IndexOf(k)).ToList();
+            var willGo = keys.Where(k =>
+            {
+                var rr = FindRow(k);
+                TaskState t0;
+                if (rr == null || rr.Snapshot == null || !rr.Snapshot.Connected || !_taskNow.TryGetValue(k, out t0))
+                    return false;
+                var ss = rr.Snapshot;
+                return Commands().Resolve(verb, FlightActions.Classify(rr.Mav.cs.firmware.ToString()), t0.Kind, _holds.ContainsKey(k), ss.Armed && (ss.AltM > 2 || ss.GroundSpeedMs > 1.5)).Ok;
+            }).ToList();
+            var multi = willGo.Count > 1;
+            var startAt = DateTime.UtcNow;
+            foreach (var key in keys)
             {
                 var row = FindRow(key);
                 if (row == null || row.Snapshot == null || !row.Snapshot.Connected)
@@ -164,14 +178,48 @@ namespace MissionPlanner.OpsGCS
                     continue;
                 }
 
+                var idx = willGo.IndexOf(key);
+                if (multi && verb == "start" && idx > 0)
+                {
+                    // staggered START: the first now, each next one _multiStartSec later
+                    _pendingStart[key] = startAt.AddSeconds(MultiPlan.StaggerSec(idx, _multiStartSec));
+                    sent.Add(row.Name + " in " + Math.Round(MultiPlan.StaggerSec(idx, _multiStartSec)) + " s");
+                    continue;
+                }
+
+                if (multi && verb == "return")
+                {
+                    string what;
+                    if (StackedReturn(row, idx, out what))
+                    {
+                        sent.Add(row.Name + " (" + what + ")");
+                        continue;
+                    }
+
+                    if (what != null)
+                        _alerts.Add(row.Name, HealthLevel.Caution, what);
+                }
+
+                string slotNote = null;
+                var own = multi ? MultiArgs(verb, row, idx, willGo.Count, a, out slotNote) : null;
+                var va = own ?? a;
+                var vargs = args;
+                if (own != null)
+                {
+                    vargs = new Dictionary<string, double>();
+                    foreach (var p in own.Properties())
+                        if (p.Value.Type == JTokenType.Float || p.Value.Type == JTokenType.Integer)
+                            vargs[p.Name] = p.Value.Value<double>();
+                }
+
                 // every way into GO TO / ORBIT (verb bar, right-click, targets, several vehicles) gets the terrain check
-                if ((verb == "goto" || verb == "orbit") && a["lat"] != null && a["lon"] != null && s.HasPosition && a.Value<bool?>("force") != true)
+                if ((verb == "goto" || verb == "orbit") && va["lat"] != null && va["lon"] != null && s.HasPosition && va.Value<bool?>("force") != true)
                 {
                     string note;
-                    var alt = verb == "goto" && a["value"] != null ? (s.HasHome ? s.HomeAltAmsl : s.AltAmsl - s.AltM) + a.Value<double>("value") : s.AltAmsl;
-                    var radius = verb == "orbit" ? a.Value<double?>("value") ?? 0 : 0;
+                    var alt = verb == "goto" && va["value"] != null ? (s.HasHome ? s.HomeAltAmsl : s.AltAmsl - s.AltM) + va.Value<double>("value") : s.AltAmsl;
+                    var radius = verb == "orbit" ? va.Value<double?>("value") ?? 0 : 0;
                     var clr = _cfg.Terrain != null ? _cfg.Terrain.ClearanceM : 30;
-                    var block = GotoMask.PathCheck(TerrainOrNull, s.Lat, s.Lon, a.Value<double>("lat"), a.Value<double>("lon"), alt, clr, radius, out note);
+                    var block = GotoMask.PathCheck(TerrainOrNull, s.Lat, s.Lon, va.Value<double>("lat"), va.Value<double>("lon"), alt, clr, radius, out note);
                     if (block != null)
                     {
                         skipped.Add(row.Name + ": " + block + ". Climb first");
@@ -183,9 +231,14 @@ namespace MissionPlanner.OpsGCS
                         _alerts.Add(row.Name, HealthLevel.Caution, label + ": " + note);
                 }
 
-                sent.Add(row.Name);
-                _alerts.Add(row.Name, HealthLevel.Unknown, label + " → " + res.Sends);
-                Execute(row, res, args, a);
+                sent.Add(row.Name + (slotNote != null ? " (" + slotNote + ")" : ""));
+                _alerts.Add(row.Name, HealthLevel.Unknown, label + " → " + res.Sends + (slotNote != null ? " · " + slotNote : ""));
+                // a new command for this vehicle ends any staggered START or stacked RETURN still waiting for it
+                DateTime pd;
+                ReturnLeg pl;
+                _pendingStart.TryRemove(key, out pd);
+                _returnLegs.TryRemove(key, out pl);
+                Execute(row, res, vargs, va);
             }
 
             var text = label + ": " + (sent.Count > 0 ? "sent to " + string.Join(", ", sent) : "sent to none") +

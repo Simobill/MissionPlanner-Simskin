@@ -93,6 +93,7 @@
 
   <aside class="rail-left fly-only">
     <div class="sec-title" id="fleet-title">FLEET · 0</div>
+    <div class="fgroups" id="fleet-groups" aria-label="Command set"></div>
     <div id="fleet" class="fleet"></div>
     <div class="sec-title bordered" id="health-title">HEALTH</div>
     <div id="health" class="health-grid"></div>
@@ -314,6 +315,14 @@
             <div class="tl-btns"><button class="pbtn small" id="ct-edit">Edit commands.json</button><button class="pbtn small" id="ct-folder">Show file</button><button class="pbtn small" id="ct-reload">Reload</button></div>
             <div class="fl-err" id="ct-err" hidden></div>
             <div class="hint">What each operational verb (START, HOLD HERE, RETURN …) sends to each vehicle type: flight modes, MAV_CMD commands with their parameters, and what to try if one is refused. Saved changes reload by themselves. The mode bar shows each button's translation on hover.</div>
+          </div>
+        </div>
+        <div class="pf-card"><div class="pf-t">SEVERAL VEHICLES <span class="pf-tag">interim, until Lua swarming</span></div>
+          <div class="pf-rows">
+            <label>GO TO spacing (m)<input id="mv-spacing" class="mono" type="number" min="20" max="2000" step="10"></label>
+            <label>RETURN altitude step (m)<input id="mv-step" class="mono" type="number" min="5" max="200" step="1"></label>
+            <label>START interval (s)<input id="mv-start" class="mono" type="number" min="0" max="900" step="5"></label>
+            <div class="hint">Ctrl-click fleet cards, or pick a group above the fleet, to command several vehicles. GO TO spreads them on a ring round the point with this spacing; RETURN flies each to home in GUIDED at the RTL altitude plus one step per vehicle (fleet order), then RTL; START sends to the first now and the rest one interval apart. 50 ft = 15 m.</div>
           </div>
         </div>
         <div class="pf-card"><div class="pf-t">PAUSE / HOLD LIMIT</div>

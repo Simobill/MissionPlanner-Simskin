@@ -519,10 +519,69 @@
 
   // select on press: the list is redrawn 4 times a second, and a click whose button was replaced between press and
   // release never arrives (it looked like a first click that did nothing)
+  // ---------------------------------------------------------------- command set (phase 4)
+  // Click a card: focus (HUD, camera, map follow). Ctrl-click: add to / take out of the command set. A group chip
+  // (ALL, a FLEET role, a vehicle type) sets the command set to those vehicles. With two or more in the set the
+  // verb bar commands all of them.
+  S.set = [];
+  function setKeys() {
+    var have = {};
+    ((S.st && S.st.vehicles) || []).forEach(function (v) { have[v.key] = 1; });
+    S.set = S.set.filter(function (k) { return have[k]; });
+    return S.set;
+  }
+  function setChanged() { mbSig = ''; fleetSig = ''; if (S.st) { renderFleet(S.st); renderModeBar(S.st, active(S.st)); } }
+  function setToggle(key) {
+    var i = S.set.indexOf(key);
+    if (i >= 0) S.set.splice(i, 1);
+    else {
+      var a = active(S.st);
+      if (!S.set.length && a && a.key !== key) S.set.push(a.key);   // the focused vehicle starts the set
+      S.set.push(key);
+    }
+    if (S.set.length === 1) S.set = [];
+    setChanged();
+  }
+  function groupsOf(vs) {
+    var g = [{ id: 'all', label: 'ALL', keys: vs.map(function (v) { return v.key; }) }];
+    var by = {};
+    vs.forEach(function (v) {
+      if (v.roleTag) (by['r:' + v.roleTag] = by['r:' + v.roleTag] || { id: 'r:' + v.roleTag, label: v.roleTag, title: 'FLEET role ' + (v.roleName || v.roleTag), keys: [] }).keys.push(v.key);
+      var c = { Plane: 'FW', Copter: 'MR', Rover: 'UGV' }[v.vclass];
+      if (c) (by['c:' + c] = by['c:' + c] || { id: 'c:' + c, label: c, title: 'All ' + v.vclass.toLowerCase() + 's', keys: [] }).keys.push(v.key);
+    });
+    Object.keys(by).sort().forEach(function (k) { if (by[k].keys.length > 1 || k[0] === 'r') g.push(by[k]); });
+    return g;
+  }
+  var fleetSig = '';
+  function renderGroups(vs) {
+    var el = $('fleet-groups');
+    if (vs.length < 2) { el.innerHTML = ''; return; }
+    var cur = setKeys().slice().sort().join(',');
+    el.innerHTML = groupsOf(vs).map(function (g) {
+      var on = cur && cur === g.keys.slice().sort().join(',');
+      return '<button class="fg' + (on ? ' on' : '') + '" data-g="' + esc(g.id) + '" title="' + esc((g.title || 'All vehicles') + ': command these ' + g.keys.length + ' together') + '">' + esc(g.label) + '<small>' + g.keys.length + '</small></button>';
+    }).join('') + (S.set.length ? '<button class="fg clr" id="fg-clear" title="Back to the focused vehicle only">× ' + S.set.length + '</button>' : '');
+  }
+  $('fleet-groups').addEventListener('click', function (e) {
+    if (e.target.closest('#fg-clear')) { S.set = []; setChanged(); return; }
+    var b = e.target.closest('[data-g]');
+    if (!b) return;
+    var g = groupsOf((S.st && S.st.vehicles) || []).filter(function (x) { return x.id === b.dataset.g; })[0];
+    if (!g) return;
+    S.set = b.classList.contains('on') || g.keys.length < 2 ? [] : g.keys.slice();
+    setChanged();
+  });
+  $('fleet').addEventListener('click', function (e) {
+    var x = e.target.closest('[data-cancel]');
+    if (x) { e.stopPropagation(); send({ type: 'verbCancel', key: x.dataset.cancel }); }
+  });
   $('fleet').addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
+    if (e.target.closest('[data-cancel]')) return;
     var b = e.target.closest('.veh');
     if (!b) return;
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); setToggle(b.dataset.key); return; }
     document.querySelectorAll('#fleet .veh').forEach(function (x) { x.classList.toggle('active', x === b); });
     S.pendingSel = b.dataset.key;
     send({ type: 'select', key: b.dataset.key });
@@ -538,6 +597,9 @@
     $('fleet-title').textContent = 'FLEET · ' + vs.length;
     if (!vs.length) { $('fleet').innerHTML = '<div class="empty">No vehicles. Connect a link to populate the fleet.</div>'; return; }
     var multiLink = (st.links || []).filter(function (l) { return !l.connecting; }).length > 1;
+    renderGroups(vs);
+    var inSet = {};
+    setKeys().forEach(function (k) { inSet[k] = 1; });
     $('fleet').innerHTML = vs.map(function (v) {
       var s = stateText(v);
       var worst = LV[v.worst] || 'unknown';
@@ -545,7 +607,7 @@
       // returning home: a flashing RETURNING strip; the phase comes from the clock so the 4/s redraw does not restart it
       var rtl = /^(RTL|QRTL|SMART_RTL|SMARTRTL|AUTO_RTL)$/i.test(v.mode || '');
       var flash = rtl ? ' style="animation-delay:-' + (Date.now() % 1000) + 'ms"' : '';
-      return '<button class="veh' + (v.active ? ' active' : '') + (rtl ? ' rtl' : '') + '" data-key="' + esc(v.key) + '" style="border-left-color:var(--' + (rtl ? 'warning' : worst === 'unknown' ? 'unknown' : worst) + ')">' +
+      return '<button class="veh' + (v.active ? ' active' : '') + (rtl ? ' rtl' : '') + (inSet[v.key] ? ' inset' : '') + '" data-key="' + esc(v.key) + '" style="border-left-color:var(--' + (rtl ? 'warning' : worst === 'unknown' ? 'unknown' : worst) + ')">' +
         (rtl ? '<div class="rtlbar"' + flash + '>RETURNING HOME' + (v.distHome > 0 ? ' · ' + fmtDist(v.distHome) : '') + '</div>' : '') +
         (v.paused ? '<div class="pausebar">PAUSED · ' + fmtDur(v.paused.min * 60) + '</div>' : '') +
         '<div class="top"><span class="name mono">' + esc(v.name) + (v.roleTag ? ' <i class="rtag" title="' + esc(v.roleName || '') + '">' + esc(v.roleTag) + '</i>' : '') + '</span>' + taskChip(v, s) + '</div>' +
@@ -553,6 +615,7 @@
         '<span class="' + (ll >= 2 ? 'lv-' + LV[ll] : '') + '">LINK ' + v.linkPct + '%</span>' +
         '<span>' + U.a(v.alt) + '</span><span>' + (v.wpCount > 1 ? 'WP ' + v.wp + '/' + (v.wpCount - 1) : (v.mode || '').toUpperCase()) + '</span></div>' +
         cmdLine(v) +
+        (v.pending ? '<div class="pendl"><span>' + esc(v.pending.text) + '</span>' + (v.pending.cancel ? '<span class="x" data-cancel="' + esc(v.key) + '" title="Cancel">×</span>' : '') + '</div>' : '') +
         (multiLink && v.link ? '<div class="via mono">via ' + esc(v.link) + '</div>' : '') + '</button>';
     }).join('');
   }
@@ -990,20 +1053,47 @@
     var tip = d.ok ? 'Click, then press and hold a map point 1.5 s' + (verb === 'lookAt' ? '' : ' (red: ground too high at the present altitude)') + (verb === 'goto' ? '' : ', or pick a target') + '. Sends: ' + d.sends : d.label + ' ' + d.why;
     return '<button class="goto' + (on ? ' on' : '') + '" data-pick="' + verb + '"' + (d.ok ? '' : ' disabled') + ' title="' + esc(tip) + '">' + PICK[verb] + '<small>' + esc(on ? 'hold on map' : small) + '</small></button>';
   }
+  // the command set as one vehicle-like object: a verb is ok when it is ok for at least one; the tooltip lists each
+  function setVerbs(vs) {
+    var o = {};
+    vs.forEach(function (x) {
+      Object.keys(x.verbs || {}).forEach(function (k) {
+        var d = x.verbs[k], m = o[k] = o[k] || { ok: false, label: d.label, lines: [], n: 0, offered: false };
+        if (d.ok) { m.ok = true; m.n++; }
+        if (!(d.why && /^not offered/.test(d.why))) m.offered = true;
+        m.lines.push(x.name + ': ' + (d.ok ? d.sends : d.why));
+      });
+    });
+    Object.keys(o).forEach(function (k) {
+      var m = o[k];
+      if (!m.offered) { m.why = 'not offered for these vehicles'; return; }
+      m.sends = m.n + '/' + vs.length + ' vehicles · ' + m.lines.join(' · ');
+      if (!m.ok) m.why = 'for none of them: ' + m.lines.join(' · ');
+    });
+    if (o.orbit && vs.length > 1) { o.orbit.ok = false; o.orbit.why = 'one vehicle at a time: several on one orbit would collide'; }
+    return o;
+  }
   function renderVerbBar(s, v) {
+    var set = setKeys(), many = set.length > 1;
+    if (many) {
+      var vs = (s.vehicles || []).filter(function (x) { return set.indexOf(x.key) >= 0; });
+      v = { key: v.key, name: vs.length + ' vehicles', connected: true, verbs: setVerbs(vs), set: vs, vclass: 'Set', task: null, wpCount: 0 };
+    }
     var bar = $('modebar'), V = v.verbs;
     var vsig = Object.keys(V).map(function (k) { return k + (V[k].ok ? 1 : 0); }).join('');
-    var sig = 'vb|' + v.key + '|' + vsig + '|' + (v.task ? v.task.text : '') + '|' + GO.on + GO.verb + '|' + (s.vehicles || []).length + '|' + (v.paused ? Math.floor(v.paused.min) : '-');
+    var sig = 'vb|' + v.key + '|' + vsig + '|' + (v.task ? v.task.text : '') + '|' + GO.on + GO.verb + '|' + (s.vehicles || []).length + '|' + (v.paused ? Math.floor(v.paused.min) : '-') + '|' + set.join(',');
     bar.hidden = false;
     if (sig === mbSig || mbHold) return;
     mbSig = sig;
     var primary = V.start && V.start.ok ? vbBtn(v, 'start', 'START', 'mission') : vbBtn(v, 'continue', 'CONTINUE', v.paused ? 'paused ' + fmtDur(v.paused.min * 60) : 'mission', v.paused ? ' class="pause on"' : '');
-    var more = (V.restart && !/^not offered/.test(V.restart.why || '')) || V.skip ? '<button class="vbmore" id="vb-more" title="RESTART · SKIP TO WP">⋯</button>' : '';
-    bar.innerHTML = '<div class="who">' + esc(v.name) + '<b>' + (v.task ? '<span class="tchip g-' + esc(v.task.group) + '">' + esc(v.task.text) + '</span>' : esc((v.mode || '').toUpperCase())) + '</b></div>' +
+    var more = !many && ((V.restart && !/^not offered/.test(V.restart.why || '')) || V.skip) ? '<button class="vbmore" id="vb-more" title="RESTART · SKIP TO WP">⋯</button>' : '';
+    if (many) primary = V.start && V.start.ok ? vbBtn(v, 'start', 'START', 'staggered') : vbBtn(v, 'continue', 'CONTINUE', 'mission');
+    bar.innerHTML = (many ? '<div class="who set" title="' + esc(v.set.map(function (x) { return x.name; }).join(', ')) + '">COMMAND SET<b>' + esc(v.set.map(function (x) { return x.name; }).join(' · ')) + '</b></div>'
+      : '<div class="who">' + esc(v.name) + '<b>' + (v.task ? '<span class="tchip g-' + esc(v.task.group) + '">' + esc(v.task.text) + '</span>' : esc((v.mode || '').toUpperCase())) + '</b></div>') +
       '<div class="vbg">' + primary + more + vbBtn(v, 'hold', 'HOLD HERE', v.task && /^GOING/.test(v.task.text) ? 'go to' : 'pause', ' class="pause"') + '</div>' +
       '<div class="vbg">' + vbPick(v, 'goto', 'map point') + vbPick(v, 'orbit', 'point · target') + vbPick(v, 'lookAt', 'camera') + vbBtn(v, 'circle', 'CIRCLE', 'here') + '</div>' +
       '<div class="vbg">' + vbBtn(v, 'return', 'RETURN', 'home', ' class="caution"') + vbBtn(v, 'land', 'LAND HERE', 'land', ' class="caution"') + '</div>' +
-      '<div class="vbg">' + '<button data-verb="hold" data-all="1" data-label="HOLD ALL" class="holdall" title="Press and hold 1.5 s: HOLD HERE for every vehicle. Each is checked against commands.json; vehicles not in a mission or a GO TO are left as they are">HOLD ALL<small>' + (s.vehicles || []).length + ' vehicles</small><i></i></button></div>';
+      (many ? '' : '<div class="vbg">' + '<button data-verb="hold" data-all="1" data-label="HOLD ALL" class="holdall" title="Press and hold 1.5 s: HOLD HERE for every vehicle. Each is checked against commands.json; vehicles not in a mission or a GO TO are left as they are">HOLD ALL<small>' + (s.vehicles || []).length + ' vehicles</small><i></i></button></div>');
   }
   // ⋯ : RESTART and SKIP TO WP, each behind the same hold
   $('modebar').addEventListener('click', function (e) {
@@ -1138,7 +1228,7 @@
       if (isOrb && (code === '2' || code === '1')) { map.removeLayer(mk); toast('ORBIT not sent: the ground there or on the way is above ' + v.name + "'s altitude less the clearance. Climb first", 7000); return; }
       var r = isOrb ? (Ops.orbitRadius ? Ops.orbitRadius(v) : 100) : 0;
       var oalt = Math.max(v.vclass === 'Plane' ? 30 : 5, Math.round(v.alt));
-      send({ type: 'verb', verb: GO.verb, keys: [v.key], args: isOrb ? { lat: g.ll.lat, lon: g.ll.lng, value: r, alt: oalt, cam: true } : { lat: g.ll.lat, lon: g.ll.lng } });
+      send({ type: 'verb', verb: GO.verb, keys: !isOrb && setKeys().length > 1 ? S.set.slice() : [v.key], args: isOrb ? { lat: g.ll.lat, lon: g.ll.lng, value: r, alt: oalt, cam: true } : { lat: g.ll.lat, lon: g.ll.lng } });
       mk.setIcon(L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: '<div class="gpdone"></div>' }));
       setTimeout(function () { map.removeLayer(mk); }, 8000);
       toast((isOrb ? 'ORBIT sent: ' + v.name + ' circles this point, radius ' + U.a(r) : 'LOOK AT sent: ' + v.name + "'s camera on this point") + (code === '9' ? ' · no terrain data there: not checked' : ''), 5000);
@@ -1152,6 +1242,7 @@
     var cls = v.vclass, alt = cls === 'Rover' ? 0 : Math.max(cls === 'Plane' ? 30 : 5, Math.round(v.alt));
     var d = map.distance([v.lat, v.lon], g.ll);
     var brg = (Math.atan2((g.ll.lng - v.lon) * Math.cos(v.lat * Math.PI / 180), g.ll.lat - v.lat) * 180 / Math.PI + 360) % 360;
+    if (setKeys().length > 1) { map.removeLayer(mk); setPreview('goto', 'GO TO', { lat: g.ll.lat, lon: g.ll.lng }); return; }
     if (v.verbs && v.verbs.goto) send({ type: 'verb', verb: 'goto', keys: [v.key], args: { lat: g.ll.lat, lon: g.ll.lng, value: alt } });
     else send({ type: 'action', key: v.key, act: 'goto', lat: g.ll.lat, lon: g.ll.lng, value: alt });
     mk.setIcon(L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: '<div class="gpdone"></div>' }));
@@ -1211,6 +1302,26 @@
     mbHold = null;
     mbSig = '';
   }
+  // several vehicles: what each will get, then one more hold to send it to all
+  function setPreview(verb, label, args) {
+    var vs = ((S.st && S.st.vehicles) || []).filter(function (x) { return S.set.indexOf(x.key) >= 0; });
+    var M = Ops.multi || { spacing: 100, step: 15, startSec: 60 };
+    var go = vs.filter(function (x) { return x.verbs && x.verbs[verb] && x.verbs[verb].ok; });
+    var facts = vs.map(function (x) {
+      var d = x.verbs && x.verbs[verb];
+      return [x.name, d ? (d.ok ? d.sends : 'not sent: ' + d.why) : 'not sent', d && d.ok ? null : 'caution'];
+    });
+    if (verb === 'start' && go.length > 1) facts.push(['Timing', go.map(function (x, i) { return x.name + ' +' + (i * M.startSec) + ' s'; }).join(' · ')]);
+    if (verb === 'return' && go.length > 1) facts.push(['Altitudes', 'GUIDED to home at RTL altitude + ' + M.step + ' m per vehicle (fleet order), then RTL on arrival; rovers RTL directly']);
+    if (verb === 'goto' && go.length > 1) facts.push(['Spread', 'ring of ' + go.length + ' slots, ' + M.spacing + ' m apart, round the point']);
+    confirmHold({
+      kicker: 'COMMAND SET · ' + vs.length + ' VEHICLES', title: label + ' → ' + go.length + ' of ' + vs.length, veh: go.map(function (x) { return x.name; }).join(', ') || 'none',
+      facts: facts, hold: 'Hold to send ' + label + ' to ' + go.length,
+      vdet: '<span class="muted">Each vehicle is checked again when it is sent; GO TO and ORBIT also against terrain.</span>',
+      onConfirm: function () { if (go.length) send({ type: 'verb', verb: verb, keys: go.map(function (x) { return x.key; }), args: args || {} }); }
+    });
+  }
+
   function mbPress(e) {
     var b = e.target.closest('button[data-mode],button[data-cmd],button[data-verb]');
     var v = active(S.st);
@@ -1231,6 +1342,7 @@
       if (cmd === 'holdAll') { send({ type: 'holdAll' }); toast('HOLD ALL sent…', 3000); return; }
       var now = active(S.st);
       if (!now || now.key !== key) { toast('Selected vehicle changed: ' + label + ' not sent', 4000); return; }
+      if (verb && setKeys().length > 1) { setPreview(verb, b.dataset.label); return; }
       if (verb) {
         var d = now.verbs && now.verbs[verb];
         var args = {};

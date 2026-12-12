@@ -92,6 +92,7 @@ namespace MissionPlanner.OpsGCS
             var ts = TaskState.Of(s.Mode, s.Armed, airborne, MissionStateOf(r), s.CurrentWp, s.MissionCount, _holds.ContainsKey(key), verb);
             vj["task"] = new JObject { ["kind"] = ts.Kind.ToString(), ["group"] = ts.Group.ToString(), ["text"] = ts.Text, ["basis"] = ts.Basis };
             AddVerbs(r, vj, ts, airborne);
+            MultiTick(r, vj);
 
             CommandTrack c;
             if (_cmds.TryGetValue(key, out c))
