@@ -359,6 +359,7 @@ namespace MissionPlanner.OpsGCS
                 ["windMs"] = Math.Round(s.WindMs, 1),
                 ["terrain"] = TerrainParams(r),
                 ["settings"] = FlightSettings(r),
+                ["landing"] = LandingParams(r),
                 ["health"] = health,
                 ["worst"] = (int)HealthEvaluator.Worst(r.Health ?? new List<HealthItem>())
             };
@@ -718,6 +719,46 @@ namespace MissionPlanner.OpsGCS
         }
 
         /// <summary>Present orbit radius and return altitude in metres (ACTIONS shows them), null until parameters load.</summary>
+        /// <summary>
+        /// The parameters that decide how a vehicle comes down, for PLAN's landing checks and FLY's LAND / RETURN
+        /// explanations: RTL_AUTOLAND (plane RTL ends on the mission's landing approach), Q_ENABLE, Q_RTL_MODE (QuadPlane
+        /// RTL lands vertically), Q_RTL_ALT (where LOITER to QLAND changes to hover), WP_LOITER_RAD, LAND_SPEED (copter).
+        /// Raw values; null when the parameters are not loaded.
+        /// </summary>
+        private static JObject LandingParams(FleetRow r)
+        {
+            try
+            {
+                var p = r.Mav.param;
+                if (p == null || p.Count == 0)
+                    return null;
+                var o = new JObject();
+                foreach (var n in new[] { "RTL_AUTOLAND", "Q_ENABLE", "Q_RTL_MODE", "Q_RTL_ALT", "WP_LOITER_RAD", "RTL_RADIUS", "LAND_SPEED", "Q_LAND_SPEED", "LAND_FLARE_ALT" })
+                    if (p.ContainsKey(n))
+                        o[n] = Math.Round(p[n].Value, 2);
+                o["vtol"] = FlightActions.IsVtol((int)r.Mav.aptype);
+                // the mission on the vehicle (as last read or written here): its landing approach and touchdown
+                var w = r.Mav.wps != null ? r.Mav.wps.Values.OrderBy(x => x.seq).ToList() : new List<MAVLink.mavlink_mission_item_int_t>();
+                var ls = w.FindIndex(x => x.command == (ushort)MAVLink.MAV_CMD.DO_LAND_START);
+                o["landStart"] = ls >= 0 ? (JToken)w[ls].seq : null;
+                var td = w.FindIndex(Math.Max(0, ls), x => x.command == (ushort)MAVLink.MAV_CMD.LAND || x.command == (ushort)MAVLink.MAV_CMD.VTOL_LAND);
+                if (td >= 0 && (w[td].x != 0 || w[td].y != 0))
+                {
+                    o["touchdown"] = new JObject { ["lat"] = w[td].x / 1e7, ["lon"] = w[td].y / 1e7, ["seq"] = w[td].seq };
+                    var path = new JArray();
+                    for (var i = Math.Max(0, ls); i <= td; i++)
+                        if (w[i].x != 0 || w[i].y != 0)
+                            path.Add(new JArray(w[i].x / 1e7, w[i].y / 1e7));
+                    o["approach"] = path;
+                }
+                return o;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private static JObject FlightSettings(FleetRow r)
         {
             try

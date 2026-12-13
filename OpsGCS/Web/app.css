@@ -998,3 +998,15 @@ svg.roi-lead circle{fill:none;stroke:#E0A832;stroke-width:1.5}
 .fgroups .fg{flex:0 0 auto}
 .sim-coord[hidden]{display:none}
 .sim-from select{background:var(--raised);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:0 8px;font:600 13px 'Inter',sans-serif}
+/* LAND ALL (emergency) and the landing previews */
+.modebar button.landall{color:#FF8A8A;border-left:1px solid #E5484D55}
+.modebar button.landall i{background:#E5484D}
+.modebar button.landall small{color:#FFB4B6}
+.modebar button.landall:hover{background:#2A1416}
+.leaflet-tooltip.landtip{background:#1A0C0ED9;border:1px solid #FF8A8A;color:#FFD0D0;font:700 11px 'JetBrains Mono',monospace;padding:2px 6px;box-shadow:none}
+.leaflet-tooltip.landtip::before{display:none}
+/* confirmations that show something on the map: the map stays visible, the dialog on the right */
+.modal.mapview{background:#05080C40;justify-content:flex-end;padding-right:330px;box-sizing:border-box}
+.modal.mapview .dialog{max-width:560px}
+.dialog .target .big{white-space:nowrap}
+.modal.mapview #dlg-veh{font-size:22px;line-height:1.2}

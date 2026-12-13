@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -68,15 +69,37 @@ namespace MissionPlanner.OpsGCS.Core
 
         /// <summary>
         /// How an aircraft lands from where it is. Copter: LAND mode (straight down). QuadPlane (a VTOL MAV_TYPE,
-        /// 19..25): QLAND (VTOL descent where it is). Fixed-wing plane: it cannot land where it is; DO_LAND_START
-        /// sends it to the landing approach in its mission (DO_LAND_START ... NAV_LAND), refused when there is none.
+        /// 19..25): LOITER to QLAND (circles down in plane mode to Q_RTL_ALT, then lands vertically at the circle's
+        /// centre). Fixed-wing plane: it cannot land where it is; DO_LAND_START sends it to the landing approach in
+        /// its mission (DO_LAND_START ... NAV_LAND), refused when there is none.
         /// </summary>
         public static string LandHow(VehicleClass cls, int mavType)
         {
             if (cls == VehicleClass.Copter)
                 return "LAND";
             if (cls == VehicleClass.Plane)
-                return mavType >= 19 && mavType <= 25 ? "QLAND" : "DO_LAND_START";
+                return IsVtol(mavType) ? "LOITER2QLAND" : "DO_LAND_START";
+            return null;
+        }
+
+        /// <summary>MAV_TYPE 19..25: a VTOL (ArduPlane with Q_ENABLE reports one of these).</summary>
+        public static bool IsVtol(int mavType)
+        {
+            return mavType >= 19 && mavType <= 25;
+        }
+
+        /// <summary>A mode name from the vehicle's list matched loosely ("LOITER2QLAND", "Loiter to QLand").</summary>
+        public static string FindMode(IEnumerable<string> modes, params string[] wanted)
+        {
+            Func<string, string> n = x => new string((x ?? "").ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray()).Replace("TO", "2");
+            var list = (modes ?? Enumerable.Empty<string>()).ToList();
+            foreach (var w in wanted)
+            {
+                var hit = list.FirstOrDefault(m => n(m) == n(w));
+                if (hit != null)
+                    return hit;
+            }
+
             return null;
         }
 

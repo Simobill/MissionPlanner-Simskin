@@ -62,7 +62,7 @@ window.OpsDemo = (function () {
         restart: { ok: ok(['EXECUTING', 'PAUSED', 'HOLDING', 'GOING', 'COMPLETE']), label: 'RESTART', sends: 'MISSION_SET_CURRENT 1, then mode AUTO', why: 'not from ' + tk },
         skip: { ok: ok(['EXECUTING', 'PAUSED']), label: 'SKIP TO WP', sends: 'MISSION_SET_CURRENT $wp', why: 'not from ' + tk },
         'return': tk === 'RETURNING' ? { ok: false, label: 'RETURN', why: 'not from RETURNING' } : { ok: true, label: 'RETURN', sends: 'mode RTL' },
-        land: v.vclass === 'Rover' ? { ok: false, label: 'LAND HERE', why: 'not offered for rovers' } : { ok: true, label: 'LAND HERE', sends: v.vclass === 'Plane' ? 'mode QLAND' : 'mode LAND' }
+        land: v.vclass === 'Rover' ? { ok: false, label: 'LAND HERE', why: 'not offered for rovers' } : { ok: true, label: 'LAND HERE', sends: 'GCS LAND' }
       };
       if (demoCmd[v.key]) { var c = demoCmd[v.key], age = (Date.now() - c.t) / 1000; v.cmd = { label: c.label, stage: age > 4 ? 'effect' : age > 1.5 ? 'accepted' : 'sent', age: Math.round(age) }; if (age > 20) delete demoCmd[v.key]; }
     });
@@ -79,6 +79,7 @@ window.OpsDemo = (function () {
       v.vclass = ({ ArduPlane: 'Plane', ArduCopter2: 'Copter', ArduRover: 'Rover' })[v.firmware] || 'Other';
       v.inAir = v.armed && v.vclass !== 'Rover' && (v.alt > 3 || v.gs > 3);
       if (!v.settings) v.settings = v.vclass === 'Plane' ? { orbitRadius: 80, orbitRadiusParam: 'WP_LOITER_RAD', rtlAlt: 100, rtlAltParam: 'RTL_ALTITUDE' } : v.vclass === 'Copter' ? { orbitRadius: 10, orbitRadiusParam: 'CIRCLE_RADIUS', rtlAlt: 15, rtlAltParam: 'RTL_ALT' } : null;
+      if (!v.landing) v.landing = v.vclass === 'Plane' ? { RTL_AUTOLAND: 0, WP_LOITER_RAD: 80, Q_ENABLE: 0, vtol: false, landStart: null } : v.vclass === 'Copter' ? { LAND_SPEED: 50, vtol: false } : null;
       if (v.vclass === 'Plane') v.terrain = { TERRAIN_ENABLE: 1, TERRAIN_FOLLOW: (ovr[v.key] || {}).tf != null ? ovr[v.key].tf : 0, RTL_ALTITUDE: 150 };
     });
     var grid = [];

@@ -123,7 +123,9 @@ namespace MissionPlannerTests.OpsGCS
         public void LandHowPerType()
         {
             Assert.AreEqual("LAND", FlightActions.LandHow(VehicleClass.Copter, 2));
-            Assert.AreEqual("QLAND", FlightActions.LandHow(VehicleClass.Plane, 22));
+            Assert.AreEqual("LOITER2QLAND", FlightActions.LandHow(VehicleClass.Plane, 22));
+            Assert.AreEqual("Loiter to QLand", FlightActions.FindMode(new[] { "Auto", "Loiter to QLand", "QLand" }, "LOITER2QLAND"));
+            Assert.AreEqual("QLAND", FlightActions.FindMode(new[] { "AUTO", "QLAND" }, "LOITER2QLAND", "QLAND"));
             Assert.AreEqual("DO_LAND_START", FlightActions.LandHow(VehicleClass.Plane, 1));
             Assert.IsNull(FlightActions.LandHow(VehicleClass.Rover, 10));
         }

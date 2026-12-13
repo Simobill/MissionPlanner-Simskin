@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -76,7 +77,8 @@ namespace MissionPlanner.OpsGCS
 
             if (act == FlightActions.Land)
             {
-                Task.Run(() => RunLand(key, name, port, mav, cls));
+                var emergency = m.Value<bool?>("emergency") == true;
+                Task.Run(() => RunLand(key, name, port, mav, cls, emergency));
                 return true;
             }
 
@@ -451,26 +453,71 @@ namespace MissionPlanner.OpsGCS
             });
         }
 
-        /// <summary>LAND HERE: the landing each aircraft type can do from where it is (FlightActions.LandHow).</summary>
-        private void RunLand(string key, string name, MAVLinkInterface port, MAVState mav, VehicleClass cls)
+        /// <summary>
+        /// LAND HERE: the landing each aircraft type can do (FlightActions.LandHow). emergency (LAND ALL): a fixed-wing
+        /// plane with no approach in its mission tries AUTOLAND (Plane 4.6+), else RTL, and says it cannot land itself.
+        /// QuadPlane without LOITER to QLAND (older firmware) uses QLAND.
+        /// </summary>
+        private void RunLand(string key, string name, MAVLinkInterface port, MAVState mav, VehicleClass cls, bool emergency = false)
         {
-            string fail = null;
+            string fail = null, did = null;
             var how = FlightActions.LandHow(cls, (int)mav.aptype);
+            var modes = new List<string>();
+            try
+            {
+                modes = MissionPlanner.ArduPilot.Common.getModesList(mav.cs.firmware).Select(x => x.Value).ToList();
+            }
+            catch
+            {
+                // no list: names as they are
+            }
+
+            Func<string, bool> enter = m =>
+            {
+                port.setMode((byte)mav.sysid, mav.compid, m);
+                Thread.Sleep(2000);
+                Func<string, string> n = x => new string((x ?? "").ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray());
+                return n(mav.cs.mode) == n(m);
+            };
             try
             {
                 if (how == "DO_LAND_START")
                 {
-                    if (!port.doCommand((byte)mav.sysid, mav.compid, MAVLink.MAV_CMD.DO_LAND_START, 0, 0, 0, 0, 0, 0, 0))
+                    if (port.doCommand((byte)mav.sysid, mav.compid, MAVLink.MAV_CMD.DO_LAND_START, 0, 0, 0, 0, 0, 0, 0))
+                        did = "joins the landing approach in its mission";
+                    else if (emergency)
+                    {
+                        var al = FlightActions.FindMode(modes, "AUTOLAND");
+                        if (al != null && enter(al))
+                            did = "AUTOLAND: lands at home along its take-off direction";
+                        else if (enter(FlightActions.FindMode(modes, "RTL") ?? "RTL"))
+                        {
+                            did = "RTL: no landing approach in its mission, so it circles home; land it by hand";
+                            _alerts.Add(name, HealthLevel.Warning, "LAND ALL: " + name + " cannot land by itself (no DO_LAND_START approach). It returns and circles home");
+                        }
+                        else
+                            fail = "no landing approach, and RTL not entered";
+                    }
+                    else
                         fail = "a fixed-wing plane lands only along the landing approach in its mission, and this mission has none. " +
-                               "In PLAN add DO_LAND_START, approach waypoints into the wind, then NAV_LAND, and write it; or ORBIT and land it by hand";
+                               "In PLAN add the landing approach (DO_LAND_START ... NAV_LAND) and write it; or ORBIT and land it by hand";
+                }
+                else if (how == "LOITER2QLAND")
+                {
+                    var m = FlightActions.FindMode(modes, "LOITER2QLAND");
+                    if (m != null && enter(m))
+                        did = "circles down to Q_RTL_ALT, then lands vertically";
+                    else if (enter(FlightActions.FindMode(modes, "QLAND") ?? "QLAND"))
+                        did = "QLAND: lands vertically where it is";
+                    else
+                        fail = "LOITER to QLAND and QLAND not entered (now " + mav.cs.mode + "): is Q_ENABLE set?";
                 }
                 else if (how != null)
                 {
-                    port.setMode((byte)mav.sysid, mav.compid, how);
-                    Thread.Sleep(2000);
-                    var now = (mav.cs.mode ?? "").Replace(" ", "").ToUpperInvariant();
-                    if (now != how)
-                        fail = how + " not entered (now " + mav.cs.mode + ")" + (how == "QLAND" ? ": is Q_ENABLE set?" : "");
+                    if (enter(FlightActions.FindMode(modes, how) ?? how))
+                        did = "lands straight down where it is";
+                    else
+                        fail = how + " not entered (now " + mav.cs.mode + ")";
                 }
                 else
                 {
@@ -483,9 +530,9 @@ namespace MissionPlanner.OpsGCS
             }
 
             if (fail == null)
-                Track(key, "land", "LAND HERE", true, null);
+                Track(key, "land", emergency ? "LAND ALL" : "LAND HERE", true, null);
             _alerts.Add(name, fail == null ? HealthLevel.Ok : HealthLevel.Warning,
-                "LAND (" + (how == "DO_LAND_START" ? "mission landing approach" : how) + ")" + (fail == null ? " under way" : " refused: " + fail));
+                (emergency ? "LAND ALL: " : "LAND: ") + (fail == null ? did : "refused: " + fail));
             MainV2.instance.BeginInvokeIfRequired(() => PostActionResult(key, FlightActions.Land, fail == null, fail));
         }
 

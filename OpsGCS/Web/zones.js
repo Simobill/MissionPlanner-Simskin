@@ -1212,6 +1212,18 @@
       edit(function () { Z.shared.push(z); });
       return z;
     },
+    /** What a ground point lies in: no-fly zones, fence keep-outs and air threats' reach. */
+    pointHits: function (lat, lon) {
+      var o = [];
+      Z.shared.concat(Z.fence).forEach(function (z) {
+        if ((z.kind === 'nfz' || z.kind === 'fence-out') && contains(z, lat, lon)) o.push({ what: z.kind === 'nfz' ? 'no-fly zone' : 'fence keep-out', name: z.name });
+      });
+      airThreats().forEach(function (t) {
+        var r = t.radius || 0;
+        if (t.shape === 'polygon' ? contains(t, lat, lon) : r > 0 && dist(t.lat, t.lon, lat, lon) <= r) o.push({ what: 'the reach of', name: t.name });
+      });
+      return o;
+    },
     checks: checks, writeFence: writeFence, render: render,
     drawing: function () { return !!Z.draw; }
   };
