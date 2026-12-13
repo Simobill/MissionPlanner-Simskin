@@ -17,17 +17,10 @@
     <button class="nav-tab" data-nav="PLAN">PLAN</button>
     <button class="nav-tab" data-nav="ANALYZE" disabled title="Not built yet">ANALYZE</button>
     <button class="nav-tab" data-nav="FLEETS" title="Roles and capabilities: drag connected vehicles onto roles (fleet.json)">FLEET</button>
+    <button id="links" class="nav-tab linktab" aria-expanded="false" aria-controls="linkpanel" title="LINK MANAGER: connect, add and drop links. The flag counts the links that are connected">LINK MANAGER <b id="links-n" class="lflag mono">0</b></button>
     <button class="nav-tab" data-nav="PREFS" title="Units, voice, map, and (engineer) camera, terrain warning, link">PREFERENCES</button>
   </nav>
   <div class="spacer"></div>
-  <div class="link">
-    <label class="sr" for="port">Port</label>
-    <select id="port" class="mono"></select>
-    <label class="sr" for="baud">Baud</label>
-    <select id="baud" class="mono"></select>
-    <button id="connect" class="btn-connect" title="Connects or disconnects the selected vehicle's link">CONNECT</button>
-    <button id="links" class="btn-links" aria-expanded="false" aria-controls="linkpanel">LINKS <b id="links-n" class="mono">0</b></button>
-  </div>
   <nav class="engnav" id="engnav" aria-label="Engineer screens">
     <button data-eng="CONFIG" id="eng-params" title="PARAMETERS of the selected vehicle. Operator reads; changing them needs the engineer PIN.">PARAMETERS</button>
     <button data-eng="SIM" title="Simulator (SITL): start simulated vehicles on this map. Engineer PIN.">SIM</button>
@@ -44,11 +37,6 @@
 </section>
 
 <section class="planbar plan-only" id="planbar">
-  <div class="pb-name">
-    <label class="lbl" for="p-name">MISSION</label>
-    <input id="p-name" class="pb-title" value="Untitled mission" spellcheck="false" autocomplete="off">
-  </div>
-  <div class="vsep"></div>
   <label class="pb-field"><span class="lbl">VEHICLE</span><select id="p-veh"></select></label>
   <label class="pb-field"><span class="lbl">NEW ITEM</span><select id="p-type"></select></label>
   <div class="pb-field"><label class="lbl" for="p-alt">NEW ITEM ALTITUDE</label>
@@ -86,8 +74,7 @@
     <div class="p-actions i-pane">
       <button id="p-add" class="pbtn">Add item</button>
       <button id="p-del" class="pbtn" title="Delete (Del)">Delete</button>
-      <button id="p-up" class="pbtn sq" aria-label="Move item up" title="Move up">↑</button>
-      <button id="p-down" class="pbtn sq" aria-label="Move item down" title="Move down">↓</button>
+      <span class="p-draghint muted">Drag a row to reorder</span>
     </div>
   </aside>
 
@@ -111,7 +98,7 @@
       <button id="follow" class="small fly-only" title="Follow the selected vehicle (dragging the map turns it off)">FLW</button>
       <button id="orient" class="small fly-only" aria-pressed="false" title="Map orientation: north up. Click for vehicle up."><svg width="22" height="22" viewBox="-11 -11 22 22" aria-hidden="true"><g id="orient-needle"><path d="M0 -10 L4 1 L-4 1Z" fill="#E5484D"/><path d="M0 10 L4 1 L-4 1Z" fill="#8A96A6"/></g></svg><span id="orient-txt">N</span></button>
       <button id="p-addmode" class="small plan-only" aria-pressed="false" title="Click the map to add waypoints (Esc to stop)">+WP</button>
-      <button id="xy" class="small" aria-pressed="false" title="Coordinate cursor: WGS84 · EPSG:2100 · MGRS. Click the map to pin a point.">XY</button>
+      <button id="xy" class="small" aria-pressed="false" title="ROI tool: the cursor's coordinates (WGS84 · EPSG:2100 · MGRS). Click the map to pin a point, then add it as an ROI.">ROI</button>
     </div>
     <div class="xhair" id="xhair" hidden aria-hidden="true"><div class="xh-h" id="xh-h"></div><div class="xh-v" id="xh-v"></div></div>
     <div class="coordbox" id="coordbox" hidden>
@@ -120,8 +107,7 @@
       <button class="cb-row" data-sys="ggrs"><span class="k">EPSG:2100</span><span class="v" id="cb-ggrs">—</span></button>
       <button class="cb-row" data-sys="mgrs"><span class="k">MGRS</span><span class="v" id="cb-mgrs">—</span></button>
       <div class="cb-acts" id="cb-acts" hidden>
-        <button class="pbtn" id="cb-wp" title="Insert a waypoint here, after the selected item of the PLAN draft">+ Waypoint</button>
-        <button class="pbtn" id="cb-tgt" title="Insert a target here: DO_SET_ROI on the ground (0 m above terrain), after the selected item">+ Target</button>
+        <button class="pbtn" id="cb-roi" title="Add this point to ZONES · ROI (shared): it shows under TARGET on FLY and can become a threat or a camera point later">+ Add as ROI</button>
       </div>
       <div class="cb-hint" id="cb-hint">Click the map to pin · click a line to copy</div>
     </div>
@@ -143,7 +129,9 @@
           <label>HEADING °<input id="sim-hdg" type="number" min="0" max="359" value="0"></label>
         </div>
         <div class="sim-lbl">HOME</div>
-        <div class="sim-home"><span id="sim-home" class="mono">not set</span><button id="sim-pick" class="pbtn sm">Pick on map</button><button id="sim-here" class="pbtn sm" title="Centre of the map">Map centre</button></div>
+        <div class="sim-home"><span id="sim-home" class="mono">not set</span><button id="sim-pick" class="pbtn sm">Pick on map</button></div>
+        <div class="sim-from"><select id="sim-from" title="Take the simulator home from the PLAN home, a zone object, or typed coordinates"></select></div>
+        <div class="sim-coord" id="sim-coord" hidden><input id="sim-ll" class="mono" placeholder="lat, lon  e.g. 37.9364, 23.9445" autocomplete="off" spellcheck="false"><button id="sim-ll-ok" class="pbtn sm">Set</button></div>
         <div class="hint">Drag the S marker to move it. More vehicles line up 20 m apart, to the right of the heading.</div>
         <label class="chkrow"><input type="checkbox" id="sim-wipe"> Wipe saved parameters (start from the defaults)</label>
         <div class="sim-act"><button id="sim-start" class="sim-go">START</button><button id="sim-stop" class="pbtn">STOP</button></div>
@@ -300,7 +288,8 @@
         <div class="pf-card"><div class="pf-t">MAP DISPLAY</div>
           <div class="pf-rows">
             <label>Symbols<select id="symstyle"><option value="gcs">GCS icons</option><option value="app6">APP-6(D)</option></select></label>
-            <label title="Height of the aircraft above the ground used for the threat reach shading">Threat reach aircraft<span class="zcov-alt"><select id="zcov-src" title="Fixed height, or follow the selected vehicle's live height above ground"><option value="fixed">Fixed</option><option value="live">Live vehicle</option></select><input id="zcov-alt" class="mono" inputmode="decimal" autocomplete="off"><span id="zcov-u">m AGL</span></span></label>
+            <label title="Height of the aircraft above the ground used for the threat reach shading">Threat reach height<select id="zcov-src" title="Fixed height, or follow the selected vehicle's live height above ground"><option value="fixed">Fixed height</option><option value="live">Selected vehicle, live</option></select></label>
+            <label><span>Fixed height · <span id="zcov-u">m AGL</span></span><input id="zcov-alt" class="mono" inputmode="decimal" autocomplete="off"></label>
             <label>Line-of-sight rays<select id="los-every">
               <option value="wp">At each waypoint</option><option value="0.5">Every 0.5 km</option><option value="1">Every 1 km</option>
               <option value="2">Every 2 km</option><option value="5">Every 5 km</option></select></label>
@@ -470,7 +459,16 @@
 </footer>
 
 <div class="linkpanel" id="linkpanel" role="dialog" aria-label="Links" hidden>
-  <div class="lp-hd"><span class="sec-title">LINKS</span><button id="lp-x" class="lp-x" aria-label="Close links panel">×</button></div>
+  <div class="lp-hd"><span class="sec-title">LINK MANAGER</span><button id="lp-x" class="lp-x" aria-label="Close link manager">×</button></div>
+  <div class="sec-title lp-sub">SELECTED VEHICLE'S LINK</div>
+  <div class="lp-conn">
+    <label class="sr" for="port">Port</label>
+    <select id="port" class="mono"></select>
+    <label class="sr" for="baud">Baud</label>
+    <select id="baud" class="mono"></select>
+    <button id="connect" class="btn-connect" title="Connects or disconnects the selected vehicle's link">CONNECT</button>
+  </div>
+  <div class="sec-title lp-sub">LINKS</div>
   <div class="lp-list" id="lp-list"></div>
   <div class="sec-title lp-sub">ADD LINK</div>
   <div class="lp-form">
@@ -486,11 +484,12 @@
     <label id="lp-baud-l">BAUD<select id="lp-baud" class="mono"></select></label>
     <button id="lp-add" class="pbtn primary full">Add link</button>
   </div>
-  <div class="lp-note">Every vehicle heard on a link joins FLEET; each needs its own SYSID_THISMAV. CONNECT in the top bar acts on the selected vehicle's link.</div>
+  <div class="lp-note">Every vehicle heard on a link joins FLEET; each needs its own SYSID_THISMAV. CONNECT above acts on the selected vehicle's link.</div>
 </div>
 
 <div class="mpanel" id="mpanel" role="dialog" aria-label="Mission library" hidden>
   <div class="lp-hd"><span class="sec-title">MISSIONS</span><button id="mp-x" class="lp-x" aria-label="Close mission library">×</button></div>
+  <label class="mp-name"><span class="lbl">MISSION NAME</span><input id="p-name" class="pb-title" value="Untitled mission" spellcheck="false" autocomplete="off"></label>
   <div class="mp-cur" id="mp-cur"></div>
   <div class="mp-actions">
     <button id="mp-save" class="pbtn primary">Save</button>

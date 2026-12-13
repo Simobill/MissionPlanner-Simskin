@@ -509,6 +509,7 @@ namespace MissionPlanner.OpsGCS
             try
             {
                 var main = MainV2.instance;
+                SetWindowIcon(main);
                 OpsSkin.StyleMenu(main, string.IsNullOrWhiteSpace(_cfg.Unit) ? _cfg.ProductName : _cfg.ProductName + " · " + _cfg.Unit);
                 OpsSkin.ApplyTree(main);
                 OpsSkin.StyleHud(FlightData.myhud);
@@ -522,18 +523,78 @@ namespace MissionPlanner.OpsGCS
             }
         }
 
+        private bool _iconSet;
+
+        /// <summary>
+        /// The window's icon from the multi-size mpdesktop.ico next to the exe (the HCDI mark), so the taskbar and
+        /// Alt-Tab get a proper large icon. Upstream sets it from a single 32 px bitmap, which the taskbar can drop.
+        /// </summary>
+        private void SetWindowIcon(Form main)
+        {
+            if (_iconSet || main == null)
+                return;
+            _iconSet = true;
+            try
+            {
+                var p = System.IO.Path.Combine(Settings.GetRunningDirectory(), "mpdesktop.ico");
+                if (System.IO.File.Exists(p))
+                    main.Icon = new System.Drawing.Icon(p);
+            }
+            catch (Exception ex)
+            {
+                log.Warn("OpsGCS icon", ex);
+            }
+        }
+
         private void EnsureOpsTab(bool select)
         {
             if (_opsTab == null || FlightData.instance == null)
                 return;
 
             var tabs = FlightData.instance.tabControlactions;
-            if (!tabs.TabPages.Contains(_opsTab))
-                tabs.TabPages.Insert(0, _opsTab);
-            if (_layersTab != null && !tabs.TabPages.Contains(_layersTab))
-                tabs.TabPages.Insert(Math.Min(1, tabs.TabPages.Count), _layersTab);
+            // WinForms' TabControl can throw IndexOutOfRange from Insert when its selected index is stale (upstream
+            // removes / re-adds tabs from its own config). Fall back to Add, and never let this stop the GCS.
+            AddTab(tabs, _opsTab, 0);
+            if (_layersTab != null)
+                AddTab(tabs, _layersTab, 1);
             if (select)
-                tabs.SelectedTab = _opsTab;
+            {
+                try
+                {
+                    if (tabs.TabPages.Contains(_opsTab))
+                        tabs.SelectedTab = _opsTab;
+                }
+                catch (Exception ex)
+                {
+                    log.Warn("OpsGCS tab select", ex);
+                }
+            }
+        }
+
+        private static void AddTab(TabControl tabs, TabPage page, int index)
+        {
+            if (page == null || tabs.TabPages.Contains(page))
+                return;
+            try
+            {
+                if (tabs.TabPages.Count == 0 || index >= tabs.TabPages.Count)
+                    tabs.TabPages.Add(page);
+                else
+                    tabs.TabPages.Insert(Math.Max(0, index), page);
+            }
+            catch (Exception ex)
+            {
+                log.Warn("OpsGCS tab insert, adding at the end instead", ex);
+                try
+                {
+                    if (!tabs.TabPages.Contains(page))
+                        tabs.TabPages.Add(page);
+                }
+                catch (Exception ex2)
+                {
+                    log.Error("OpsGCS tab add", ex2);
+                }
+            }
         }
 
         private bool FilterShortcut(Keys key)

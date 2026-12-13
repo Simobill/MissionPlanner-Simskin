@@ -88,7 +88,7 @@
   }
   function normItem(it) {
     return { cmd: +it.cmd || 16, frame: it.frame == null ? 3 : +it.frame, lat: +it.lat || 0, lon: +it.lon || 0, alt: +it.alt || 0,
-      p1: +it.p1 || 0, p2: +it.p2 || 0, p3: +it.p3 || 0, p4: +it.p4 || 0 };
+      p1: +it.p1 || 0, p2: +it.p2 || 0, p3: +it.p3 || 0, p4: +it.p4 || 0, note: it.note ? String(it.note) : undefined };
   }
 
   function snapshot() {
@@ -174,6 +174,14 @@
   Ops.on('planProgress', function (m) { P.busy = { op: m.op, pct: m.pct, text: m.text }; renderStatus(); renderButtons(); });
   Ops.on('planResult', function (m) {
     P.busy = null;
+    if (P.wq && m.op === 'write') {           // writing to a fleet group: record, then the next vehicle
+      (m.ok ? P.wq.ok : P.wq.bad).push(P.wq.names[P.wq.i]);
+      if (m.ok && P.wq.i === 0 && P.lastWriteText) archive('written', P.lastWriteVeh, P.lastWriteText, P.lastWriteItems);
+      if (m.ok) { P.baseline = P.lastWriteSig; P.baselineFrom = P.lastWriteVeh; save(); }
+      P.wq.i++;
+      setTimeout(writeNext, 400);
+      return;
+    }
     if (m.ok && m.op === 'write') {
       P.baseline = P.lastWriteSig; P.baselineFrom = P.lastWriteVeh; save();
       if (P.lastWriteText) archive('written', P.lastWriteVeh, P.lastWriteText, P.lastWriteItems);
@@ -193,6 +201,8 @@
   function writeToVehicle() {
     var v = target(), c = checks();
     if (!v || !c.canWrite) return;
+    var grp = P.writeGroup ? groupKeys() : null;
+    if (grp && grp.length) return writeToGroup(grp, c);
     var navs = P.items.filter(flownPos), alts = navs.map(function (it) { return it.alt; });
     var frames = {};
     navs.forEach(function (it) { frames[FRAME_SHORT[it.frame] || it.frame] = 1; });
@@ -216,6 +226,43 @@
         render();
       }
     });
+  }
+
+  /** The same mission to every connected vehicle of a fleet group, one after another. */
+  function writeToGroup(vs, c) {
+    var armed = vs.filter(function (x) { return x.armed; });
+    var fence = Ops.zones ? Ops.zones.writeFence() : null;
+    var items = JSON.parse(JSON.stringify(P.items)), home = JSON.parse(JSON.stringify(P.home)), override = c.overridden;
+    if (home.alt == null) home.alt = homeAmsl();
+    var facts = [['Items', P.items.length + ''], ['Route', P.prof && P.prof.totalM ? Ops.fmtDist(P.prof.totalM) : '--'],
+      ['Vehicles', vs.map(function (x) { return x.name; }).join(', ')],
+      ['Armed now', armed.length ? armed.map(function (x) { return x.name; }).join(', ') : 'none', armed.length ? 'caution' : null],
+      ['Order', 'one vehicle after another; a failure is reported and the rest continue']];
+    if (fence) facts.push(['Fence', fence.summary, fence.clear ? 'caution' : null]);
+    Ops.confirmHold({
+      kicker: 'CONFIRM MISSION WRITE · ' + vs.length + ' VEHICLES', title: 'Write "' + P.name + '" to ' + vs.length, veh: vs.map(function (x) { return x.name; }).join(', '),
+      facts: facts, hold: 'Hold to write to ' + vs.length + ' vehicles',
+      vdet: '<span class="muted">Replaces the mission on each of them. Home in the mission is replaced by each vehicle\'s own home when it arms.</span>',
+      onConfirm: function () {
+        P.lastWriteSig = sig(); P.lastWriteVeh = vs.length + ' vehicles'; P.lastWriteText = toWaypoints(); P.lastWriteItems = P.items.length;
+        P.wq = { keys: vs.map(function (x) { return x.key; }), names: vs.map(function (x) { return x.name; }), i: 0, ok: [], bad: [],
+          msg: { home: home, items: items, override: override, fence: fence ? fence.msg : null } };
+        writeNext();
+      }
+    });
+  }
+  function writeNext() {
+    var q = P.wq;
+    if (!q) return;
+    if (q.i >= q.keys.length) {
+      P.wq = null;
+      Ops.toast('Mission written to ' + q.ok.length + ' of ' + q.keys.length + (q.bad.length ? ' · failed: ' + q.bad.join(', ') : ''), q.bad.length ? 9000 : 5000);
+      render();
+      return;
+    }
+    P.busy = { op: 'write', pct: 0, text: 'Writing to ' + q.names[q.i] + ' (' + (q.i + 1) + '/' + q.keys.length + ')' };
+    send(Object.assign({ type: 'planWrite', key: q.keys[q.i] }, q.msg));
+    render();
   }
 
   // ---------------------------------------------------------------- editing
@@ -250,13 +297,13 @@
   function newItem(cmd, lat, lon) {
     return { cmd: cmd, frame: defFrame(), lat: lat || 0, lon: lon || 0, alt: cmdOf(cmd).alt ? defAlt() : 0, p1: cmd === 22 ? 15 : 0, p2: 0, p3: 0, p4: 0 };
   }
-  function insertAfterSel(it) {
+  function insertAfterSel(it, noZone) {
     pushUndo();
     var at = P.sel >= 0 ? P.sel + 1 : P.items.length;
     P.items.splice(at, 0, it);
     P.sel = at; P.homeSel = false;
     // a mission ROI also joins the shared zone picture (ZONES · ROI), in the same undo step
-    if (it.cmd === 201 && hasPos(it) && Ops.zones && Ops.zones.addRoi) Ops.zones.addRoi(it.lat, it.lon);
+    if (it.cmd === 201 && hasPos(it) && !noZone && Ops.zones && Ops.zones.addRoi) Ops.zones.addRoi(it.lat, it.lon);
     changed();
     afterAdd(it);
   }
@@ -296,6 +343,20 @@
     pushUndo();
     var t = P.items[i]; P.items[i] = P.items[j]; P.items[j] = t;
     P.sel = j;
+    changed();
+  }
+  /** Moves item from → to (indexes); DO_JUMP targets follow the items they pointed at. */
+  function moveTo(from, to) {
+    if (from === to || from < 0 || to < 0 || from >= P.items.length || to >= P.items.length) return;
+    pushUndo();
+    var order = P.items.map(function (_, k) { return k; });
+    var it = P.items.splice(from, 1)[0];
+    P.items.splice(to, 0, it);
+    order.splice(to, 0, order.splice(from, 1)[0]);
+    var newSeq = {};                                   // old seq -> new seq
+    order.forEach(function (old, k) { newSeq[old + 1] = k + 1; });
+    P.items.forEach(function (x) { if (x.cmd === 177 && newSeq[x.p1]) x.p1 = newSeq[x.p1]; });
+    P.sel = to; P.homeSel = false;
     changed();
   }
   /** Keeps DO_JUMP targets pointing at the same items after a delete. */
@@ -654,14 +715,20 @@
 
   function renderToolbar() {
     var st = Ops.state() || {}, vs = st.vehicles || [], a = Ops.active();
-    var html = vs.length ? vs.map(function (v) {
-      return '<option value="' + esc(v.key) + '"' + (v.active ? ' selected' : '') + '>' + esc(v.name) + ' · ' + esc(v.firmware) + (v.connected ? '' : ' (lost)') + '</option>';
-    }).join('') : '<option value="">No vehicle</option>';
+    var groups = vs.length > 1 && Ops.fleetGroups ? Ops.fleetGroups() : [];
+    if (P.writeGroup && !groups.some(function (g) { return g.id === P.writeGroup; })) P.writeGroup = null;
+    var html = vs.length ? '<optgroup label="Vehicle">' + vs.map(function (v) {
+      return '<option value="' + esc(v.key) + '"' + (v.active && !P.writeGroup ? ' selected' : '') + '>' + esc(v.name) + ' · ' + esc(v.firmware) + (v.connected ? '' : ' (lost)') + '</option>';
+    }).join('') + '</optgroup>' +
+      (groups.length ? '<optgroup label="Write to a fleet group">' + groups.map(function (g) {
+        return '<option value="g:' + esc(g.id) + '"' + (P.writeGroup === g.id ? ' selected' : '') + '>' + (g.id === 'all' ? 'ALL FLEET' : esc(g.label)) + ' · ' + g.keys.length + ' vehicles</option>';
+      }).join('') + '</optgroup>' : '') : '<option value="">No vehicle</option>';
     var sel = $('p-veh');
     if (document.activeElement !== sel) setHtml(sel, html);
     sel.disabled = !vs.length;
     $('p-read').textContent = a ? 'Read from ' + a.name : 'Read';
-    $('p-write').textContent = a ? 'Write to ' + a.name + '…' : 'Write…';
+    var wg = P.writeGroup ? groupKeys() : null;
+    $('p-write').textContent = wg ? 'Write to ' + wg.length + ' vehicles…' : a ? 'Write to ' + a.name + '…' : 'Write…';
     if (document.activeElement !== $('p-name')) $('p-name').value = P.name;
     $('p-minclr').textContent = U.a(P.defaults.minClearance);
   }
@@ -679,6 +746,7 @@
     var c = cmdOf(it.cmd), n = c.n;
     switch (it.cmd) {
       case 22: return n + (it.p1 ? ' ' + it.p1 + '°' : '');
+      case 201: return n + (it.note ? ' · ' + it.note : '');
       case 19: return n + ' ' + it.p1 + ' s';
       case 18: return n + ' ' + it.p1 + '×';
       case 16: case 82: return n + (it.p1 ? ' hold ' + it.p1 + ' s' : '');
@@ -736,9 +804,52 @@
     if (same && Ops.flyItem.isOpen()) Ops.flyItem.close();
     else Ops.flyItem.open(selRow);
   }
-  $('p-list').addEventListener('click', function (e) {
+  // drag a row to reorder (home stays first). A press without movement is an ordinary click.
+  var DR = null;
+  $('p-list').addEventListener('pointerdown', function (e) {
     var b = e.target.closest('.p-row[data-i]');
-    if (!b) return;
+    if (!b || e.button !== 0 || +b.dataset.i < 0) return;
+    DR = { from: +b.dataset.i, y: e.clientY, on: false, to: +b.dataset.i, id: e.pointerId };
+  });
+  $('p-list').addEventListener('pointermove', function (e) {
+    if (!DR || e.pointerId !== DR.id) return;
+    var list = $('p-list');
+    if (!DR.on) {
+      if (Math.abs(e.clientY - DR.y) < 6) return;
+      DR.on = true;
+      list.setPointerCapture(e.pointerId);
+      list.classList.add('dragging');
+    }
+    var rows = Array.prototype.slice.call(list.querySelectorAll('.p-row[data-i]')).filter(function (r) { return +r.dataset.i >= 0; });
+    // insertion point: before the first row whose middle is below the pointer
+    var ins = rows.length;
+    for (var k = 0; k < rows.length; k++) { var R = rows[k].getBoundingClientRect(); if (e.clientY < R.top + R.height / 2) { ins = k; break; } }
+    DR.to = Math.max(0, Math.min(P.items.length - 1, ins > DR.from ? ins - 1 : ins));
+    rows.forEach(function (r) { r.classList.remove('drop-above', 'drop-below', 'dragged'); });
+    if (rows[DR.from]) rows[DR.from].classList.add('dragged');
+    if (DR.to !== DR.from) { if (ins < rows.length) rows[ins].classList.add('drop-above'); else rows[rows.length - 1].classList.add('drop-below'); }
+    // scroll near the edges
+    var LR = list.getBoundingClientRect();
+    if (e.clientY < LR.top + 24) list.scrollTop -= 12; else if (e.clientY > LR.bottom - 24) list.scrollTop += 12;
+  });
+  function dragEnd(e) {
+    if (!DR) return;
+    var d = DR;
+    DR = null;
+    if (!d.on) return;
+    var list = $('p-list');
+    list.classList.remove('dragging');
+    list.querySelectorAll('.p-row').forEach(function (r) { r.classList.remove('drop-above', 'drop-below', 'dragged'); });
+    try { list.releasePointerCapture(e.pointerId); } catch (x) { /* already released */ }
+    P.dragJustEnded = Date.now();
+    if (d.to !== d.from) { moveTo(d.from, d.to); Ops.toast('Item ' + (d.from + 1) + ' moved to ' + (d.to + 1) + '. Ctrl+Z undoes it.', 2500); }
+  }
+  $('p-list').addEventListener('pointerup', dragEnd);
+  $('p-list').addEventListener('pointercancel', dragEnd);
+  $('p-list').addEventListener('click', function (e) {
+    if (P.dragJustEnded && Date.now() - P.dragJustEnded < 300) return;
+    var b = e.target.closest('.p-row[data-i]');
+    if (!b) { if (Ops.flyItem.isOpen()) Ops.flyItem.close(); return; }   // empty part of the list closes the editor
     var i = +b.dataset.i;
     pickItem(i);
     var it = i < 0 ? P.home : P.items[i];
@@ -931,10 +1042,14 @@
     P.items.forEach(function (it, i) {
       if (!hasPos(it)) return;
       var seq = i + 1, sel = i === P.sel && !P.homeSel, roi = it.cmd === 201;
+      // a camera point (DO_SET_ROI) is drawn beside its point with a leader, so the object it points at stays visible
       var mk = L.marker([it.lat, it.lon], {
         draggable: true, keyboard: false, zIndexOffset: sel ? 1000 : 0,
-        icon: L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12],
-          html: '<div class="pwp' + (sel ? ' sel' : '') + (bad[seq] ? ' bad' : '') + (roi ? ' roi' : '') + '">' + seq + '</div>' })
+        icon: roi ? L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [-12, 40],
+          html: '<svg class="roi-lead" width="1" height="1" aria-hidden="true"><line x1="2" y1="22" x2="-12" y2="40"/><circle cx="-12" cy="40" r="3"/></svg>' +
+            '<div class="pwp roi' + (sel ? ' sel' : '') + (bad[seq] ? ' bad' : '') + '" title="' + esc('Camera point' + (it.note ? ' on ' + it.note : '')) + '">' + seq + '</div>' })
+          : L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12],
+          html: '<div class="pwp' + (sel ? ' sel' : '') + (bad[seq] ? ' bad' : '') + '">' + seq + '</div>' })
       }).addTo(lyr);
       if (sel) mk.bindTooltip((bad[seq] ? 'Low clearance · ' : '') + 'Item ' + seq + ' · ' + U.a(it.alt) + ' ' + (FRAME_SHORT[it.frame] || '') + ' · drag to move',
         { permanent: true, direction: 'right', offset: [14, 0], className: 'ptip' + (bad[seq] ? ' bad' : '') });
@@ -1052,8 +1167,6 @@
     $('p-write').disabled = !c.canWrite;
     $('p-read').disabled = !v || !!P.busy;
     $('p-del').disabled = P.sel < 0;
-    $('p-up').disabled = P.sel <= 0;
-    $('p-down').disabled = P.sel < 0 || P.sel >= P.items.length - 1;
     $('mp-save').disabled = $('mp-copy').disabled = $('mp-export').disabled = !P.items.length;
   }
 
@@ -1203,8 +1316,6 @@
   // ---------------------------------------------------------------- wiring
   $('p-add').onclick = addItem;
   $('p-del').onclick = delSel;
-  $('p-up').onclick = function () { move(-1); };
-  $('p-down').onclick = function () { move(1); };
   $('p-read').onclick = readFromVehicle;
   $('p-write').onclick = writeToVehicle;
   $('p-addmode').onclick = function () { setMode(!P.addMode); };
@@ -1219,7 +1330,18 @@
   }
   $('p-name').onchange = function () { pushUndo(); P.name = this.value.trim() || 'Untitled mission'; save(); render(); };
   $('p-name').onkeydown = function (e) { if (e.key === 'Enter') this.blur(); };
-  $('p-veh').onchange = function () { if (this.value) send({ type: 'select', key: this.value }); };
+  $('p-veh').onchange = function () {
+    if (!this.value) return;
+    if (this.value.indexOf('g:') === 0) { P.writeGroup = this.value.slice(2); render(); return; }
+    P.writeGroup = null;
+    send({ type: 'select', key: this.value });
+  };
+  /** Connected vehicles of the chosen fleet group, in fleet order. */
+  function groupKeys() {
+    var g = (Ops.fleetGroups ? Ops.fleetGroups() : []).filter(function (x) { return x.id === P.writeGroup; })[0];
+    var vs = (Ops.state() || {}).vehicles || [];
+    return g ? vs.filter(function (v) { return g.keys.indexOf(v.key) >= 0 && v.connected; }) : [];
+  }
   $('p-alt').onchange = function () { var v = parseFloat(this.value); if (isFinite(v)) Ops.store('opsgcs.plan.altm', String(Math.round(U.aIn(v) * 100) / 100)); };
   U.onChange(function () { unitLabels(); showNewAlt(); edSig = ''; mapSig = ''; render(); });
   unitLabels();
@@ -1275,7 +1397,8 @@
   Ops.planChanged = function (keepProfile) { changed(keepProfile); };
   Ops.planMeta = function () { return { home: P.home, items: P.items, defaults: P.defaults, flown: flownPos, prof: P.prof && P.profRev === P.rev ? P.prof : null }; };
   /** Adds a waypoint or a target (DO_SET_ROI on the ground) after the selected item; used by the coordinate cursor. */
-  Ops.planAddPoint = function (lat, lon, kind) {
+  Ops.planAddPoint = function (lat, lon, kind, opts) {
+    opts = opts || {};
     if (!P.home) {
       var v = Ops.active();
       if (v && v.home) P.home = { lat: v.home.lat, lon: v.home.lon, alt: v.home.alt != null ? v.home.alt : null };
@@ -1285,10 +1408,10 @@
       return 'No home yet: this point is now Home. Pin the next point to add a waypoint.';
     }
     var it = newItem(kind === 'target' ? 201 : kind === 'land' ? 21 : 16, lat, lon);
-    if (kind === 'target') { it.frame = 10; it.alt = 0; }
+    if (kind === 'target') { it.frame = 10; it.alt = 0; if (opts.name) it.note = opts.name; }
     if (kind === 'land') { it.frame = 3; it.alt = 0; }
-    insertAfterSel(it);
-    return (kind === 'target' ? 'Target (ROI) added as item ' : kind === 'land' ? 'LAND added as item ' : 'Waypoint added as item ') + (P.sel + 1) +
+    insertAfterSel(it, !!opts.noZone);
+    return (kind === 'target' ? 'Camera point (DO_SET_ROI' + (opts.name ? ' on ' + opts.name : '') + ') added as item ' : kind === 'land' ? 'LAND added as item ' : 'Waypoint added as item ') + (P.sel + 1) +
       (Ops.screen() === 'PLAN' ? '.' : ' of the PLAN draft.');
   };
   Ops.planHome = function () { return P.home ? { lat: P.home.lat, lon: P.home.lon } : null; };

@@ -64,6 +64,17 @@
     return z;
   }
 
+  /** Where a zone object is, for pointing a camera at it: its point, circle centre or polygon centroid. */
+  function zoneCentre(z) {
+    if (isFinite(z.lat) && isFinite(z.lon)) return [z.lat, z.lon];
+    if (z.points && z.points.length) {
+      var a = 0, b = 0;
+      z.points.forEach(function (p) { a += p[0]; b += p[1]; });
+      return [a / z.points.length, b / z.points.length];
+    }
+    return null;
+  }
+
   // ---------------------------------------------------------------- geometry (local flat projection)
   var R = 6371000, D2R = Math.PI / 180;
   function proj(lat0) { var k = Math.cos(lat0 * D2R) * R * D2R; return function (lat, lon) { return [lon * k, lat * R * D2R]; }; }
@@ -759,6 +770,7 @@
         '<div class="hint">A threat keeps this name and position and takes the type\'s notional range and heights: set real figures after. ' +
         'ROIs within sensor range are listed under TARGET on FLY (orbit, point camera).</div>';
     }
+    if (z.kind !== 'roi' && zoneCentre(z)) h += '<div class="row z-edbtns"><button class="pbtn" id="ze-roi" title="Adds DO_SET_ROI on this object after the selected mission item: the camera points at it from there on">Camera on it (DO_SET_ROI)</button></div>';
     h += '<div class="row z-edbtns"><button class="pbtn" id="ze-zoom">Zoom to</button><button class="pbtn danger" id="ze-del">Delete</button></div>';
     if (isShared(z)) h += '<div class="hint">Shared zone: changes apply to every mission and to the FLY alerts.</div>';
     ed.innerHTML = h;
@@ -812,7 +824,12 @@
       Ops.toast(z.name + ' is now a threat (' + p.n + ', ' + Ops.fmtDist(p.range) + ' notional). Ctrl+Z undoes it.', 5000);
     };
     if ($('ze-tomis')) $('ze-tomis').onclick = function () {
-      if (Ops.planAddPoint) Ops.toast(Ops.planAddPoint(z.lat, z.lon, 'target'), 4000);
+      if (Ops.planAddPoint) Ops.toast(Ops.planAddPoint(z.lat, z.lon, 'target', { noZone: true, name: z.name }), 4000);
+    };
+    // any zone object: DO_SET_ROI on it in the mission; no extra ROI zone is made, the object itself is the target
+    if ($('ze-roi')) $('ze-roi').onclick = function () {
+      var c = zoneCentre(z);
+      if (c && Ops.planAddPoint) Ops.toast(Ops.planAddPoint(c[0], c[1], 'target', { noZone: true, name: z.name }), 4000);
     };
     $('ze-del').onclick = function () {
       edit(function () {
@@ -871,6 +888,9 @@
     var v = (s && s.vehicles || []).filter(function (x) { return x.active; })[0];
     if (!v || !v.connected) return;
     var h = Math.max(0, v.agl != null ? v.agl : v.alt);
+    // a vehicle on the ground (a SIM vehicle just started, or before take-off) would shrink the reach to nothing and
+    // the overlay would vanish: below 10 m use the fixed height instead
+    if (h < 10 || !v.armed) h = Z.cov.fixed != null ? Z.cov.fixed : Z.cov.alt;
     var q = Math.round(h / LIVE_STEP) * LIVE_STEP;
     Z.cov.liveName = v.name;
     if (force || Math.abs(q - Z.cov.alt) >= LIVE_STEP) { Z.cov.alt = q; covSig = ''; if (Z.cov.on) render(); }
@@ -1182,6 +1202,14 @@
       if (near) return near;
       var z = norm({ kind: 'roi', shape: 'point', lat: lat, lon: lon, name: 'ROI ' + (Z.shared.filter(function (x) { return x.kind === 'roi'; }).length + 1) });
       edit(function () { Z.shared.push(z); }, true);
+      return z;
+    },
+    /** ROI tool: a new shared ROI at the pinned point, as its own undo step. Null when one is within 10 m. */
+    addRoiPoint: function (lat, lon) {
+      if (!isFinite(lat) || !isFinite(lon)) return null;
+      if (Z.shared.some(function (z) { return z.kind === 'roi' && dist(z.lat, z.lon, lat, lon) < 10; })) return null;
+      var z = norm({ kind: 'roi', shape: 'point', lat: lat, lon: lon, name: 'ROI ' + (Z.shared.filter(function (x) { return x.kind === 'roi'; }).length + 1) });
+      edit(function () { Z.shared.push(z); });
       return z;
     },
     checks: checks, writeFence: writeFence, render: render,

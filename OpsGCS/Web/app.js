@@ -313,6 +313,8 @@
     LP.open = open;
     $('linkpanel').hidden = !open;
     $('links').setAttribute('aria-expanded', open ? 'true' : 'false');
+    $('links').classList.toggle('active', open);
+    if (open) { var r = $('links').getBoundingClientRect(); $('linkpanel').style.left = Math.max(8, Math.min(innerWidth - 420, r.left)) + 'px'; $('linkpanel').style.right = 'auto'; }
     if (open) { renderLinks(S.st || {}); lpKind(); }
   }
   $('links').onclick = function (e) { e.stopPropagation(); linkPanel(!LP.open); };
@@ -356,6 +358,7 @@
   function renderLinks(st) {
     var ls = st.links || [], open = ls.filter(function (l) { return !l.connecting; });
     $('links-n').textContent = open.length;
+    $('links-n').classList.toggle('on', open.length > 0);
     if (!LP.open) return;
     var html = ls.map(function (l) {
       var cls, status, btn;
@@ -563,7 +566,9 @@
       return '<button class="fg' + (on ? ' on' : '') + '" data-g="' + esc(g.id) + '" title="' + esc((g.title || 'All vehicles') + ': command these ' + g.keys.length + ' together') + '">' + esc(g.label) + '<small>' + g.keys.length + '</small></button>';
     }).join('') + (S.set.length ? '<button class="fg clr" id="fg-clear" title="Back to the focused vehicle only">× ' + S.set.length + '</button>' : '');
   }
-  $('fleet-groups').addEventListener('click', function (e) {
+  // pointerdown, not click: the fleet redraws 4×/s and a click on a redrawn chip is lost
+  $('fleet-groups').addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) return;
     if (e.target.closest('#fg-clear')) { S.set = []; setChanged(); return; }
     var b = e.target.closest('[data-g]');
     if (!b) return;
@@ -668,6 +673,20 @@
     return '<div class="cmdl' + (bad ? ' bad' : '') + '" title="' + esc(c.stage === 'failed' ? 'Refused: ' + (c.why || 'no reason given') : c.stage === 'late' ? 'Sent ' + c.age + ' s ago; the vehicle has not reached the expected state' : 'Last command') + '">' +
       '<b class="mono">' + esc(c.label) + '</b>' + marks + (c.stage === 'failed' ? '<em>refused</em>' : c.stage === 'late' ? '<em>not in effect</em>' : '') + '</div>';
   }
+
+  // the arrow icon is replaced on every update, so Leaflet never sees mouseout: close hover boxes by pointer position
+  map.on('mousemove', function (e) {
+    var t = e.originalEvent && e.originalEvent.target;
+    var on = t && t.closest ? t.closest('.leaflet-marker-icon') : null;
+    Object.keys(vehMarkers).forEach(function (k) {
+      var m = vehMarkers[k];
+      if (!m || !m.arrow) return;
+      var el = m.arrow.getElement();
+      if (el && el === on) { if (!m.arrow.isTooltipOpen()) m.arrow.openTooltip(); }
+      else if (m.arrow.isTooltipOpen()) m.arrow.closeTooltip();
+    });
+  });
+  map.on('mouseout', function () { Object.keys(vehMarkers).forEach(function (k) { var m = vehMarkers[k]; if (m && m.arrow && m.arrow.isTooltipOpen()) m.arrow.closeTooltip(); }); });
 
   function vehTip(v) {
     var r = [['TASK', v.task ? esc(v.task.text) : '--'], ['MODE', esc((v.mode || '--').toUpperCase()) + (v.paused ? ' · PAUSED' : '')], ['ALT', U.a(v.alt) + ' rel'], ['SPEED', U.s(v.gs || 0)],
@@ -1101,6 +1120,7 @@
     var v = active(S.st);
     if (!v || !v.verbs) return;
     var pop = $('vb-pop'), r = e.target.closest('#vb-more').getBoundingClientRect();
+    if (!pop.hidden) { pop.hidden = true; return; }     // ⋯ again closes it
     var R = v.verbs.restart, K = v.verbs.skip, items = Math.max(1, (v.wpCount || 2) - 1);
     pop.innerHTML = '<div class="hd">MISSION · ' + esc(v.name) + '</div>' +
       (R ? '<div class="vbrow"><span>Restart from WP 1</span><button class="vbh" data-verb="restart" data-label="RESTART"' + (R.ok ? '' : ' disabled') + ' title="' + esc(R.ok ? 'Sends: ' + R.sends : R.why) + '">RESTART<i></i></button></div>' : '') +
@@ -1117,8 +1137,9 @@
     if (!b || b.disabled) return;
     var verb = b.dataset.pick;
     var on = !(GO.on && GO.verb === verb);
-    gotoArm(on, verb);
+    // list the targets first: arming redraws the bar, and a detached button has no position
     if (on && verb !== 'goto' && Ops.showTargets) Ops.showTargets(b, verb === 'orbit' ? 'orbit' : 'cam');
+    gotoArm(on, verb);
   });
 
   function renderModeBar(s, v) {
@@ -1303,8 +1324,9 @@
     mbSig = '';
   }
   // several vehicles: what each will get, then one more hold to send it to all
-  function setPreview(verb, label, args) {
-    var vs = ((S.st && S.st.vehicles) || []).filter(function (x) { return S.set.indexOf(x.key) >= 0; });
+  function setPreview(verb, label, args, keys) {
+    keys = keys || S.set;
+    var vs = ((S.st && S.st.vehicles) || []).filter(function (x) { return keys.indexOf(x.key) >= 0; });
     var M = Ops.multi || { spacing: 100, step: 15, startSec: 60 };
     var go = vs.filter(function (x) { return x.verbs && x.verbs[verb] && x.verbs[verb].ok; });
     var facts = vs.map(function (x) {
@@ -1315,7 +1337,7 @@
     if (verb === 'return' && go.length > 1) facts.push(['Altitudes', 'GUIDED to home at RTL altitude + ' + M.step + ' m per vehicle (fleet order), then RTL on arrival; rovers RTL directly']);
     if (verb === 'goto' && go.length > 1) facts.push(['Spread', 'ring of ' + go.length + ' slots, ' + M.spacing + ' m apart, round the point']);
     confirmHold({
-      kicker: 'COMMAND SET · ' + vs.length + ' VEHICLES', title: label + ' → ' + go.length + ' of ' + vs.length, veh: go.map(function (x) { return x.name; }).join(', ') || 'none',
+      kicker: (keys === S.set ? 'COMMAND SET · ' : 'ALL VEHICLES · ') + vs.length, title: label + ' → ' + go.length + ' of ' + vs.length, veh: go.map(function (x) { return x.name; }).join(', ') || 'none',
       facts: facts, hold: 'Hold to send ' + label + ' to ' + go.length,
       vdet: '<span class="muted">Each vehicle is checked again when it is sent; GO TO and ORBIT also against terrain.</span>',
       onConfirm: function () { if (go.length) send({ type: 'verb', verb: verb, keys: go.map(function (x) { return x.key; }), args: args || {} }); }
@@ -1338,7 +1360,7 @@
       if (p < 1) return;
       mbStop(false);
       var cmd = b.dataset.cmd, verb = b.dataset.verb;
-      if (verb && b.dataset.all) { send({ type: 'verb', verb: verb, keys: (S.st.vehicles || []).map(function (x) { return x.key; }) }); return; }
+      if (verb && b.dataset.all) { setPreview(verb, 'HOLD ALL', null, (S.st.vehicles || []).map(function (x) { return x.key; })); return; }
       if (cmd === 'holdAll') { send({ type: 'holdAll' }); toast('HOLD ALL sent…', 3000); return; }
       var now = active(S.st);
       if (!now || now.key !== key) { toast('Selected vehicle changed: ' + label + ' not sent', 4000); return; }
@@ -1397,6 +1419,14 @@
   });
 
   // terrain: projected ground contact / low clearance / possible impact, per vehicle (host checks every 2 s)
+  // ---------------------------------------------------------------- toolbox hover labels: the title as a styled label
+  // beside the button (native tooltips are slow and easy to miss over the map)
+  document.querySelectorAll('.map-tools button').forEach(function (b) {
+    var sync = function () { if (b.title) { b.dataset.tip = b.title; b.removeAttribute('title'); } };
+    sync();
+    new MutationObserver(sync).observe(b, { attributes: true, attributeFilter: ['title'] });
+  });
+
   // ---------------------------------------------------------------- map alerts toggle (caution triangle in the toolbox)
   // Off hides the zone and terrain banners on the map; the triangle keeps the count and flashes while something is
   // hidden. A terrain WARNING (impact predicted) is never hidden. Alerts in the right panel are not affected.
@@ -1698,7 +1728,9 @@
     screen: function () { return S.screen; }, setScreen: function (n) { setScreen(n); },
     on: function (type, f) { (listeners[type] = listeners[type] || []).push(f); },
     onState: function (f) { stateHooks.push(f); }, onScreen: function (f) { screenHooks.push(f); },
-    confirmHold: confirmHold, profileSvg: profileSvg, planFit: null, planAddMode: null, u: U
+    confirmHold: confirmHold, profileSvg: profileSvg, planFit: null, planAddMode: null, u: U,
+    fleetGroups: function () { return groupsOf((S.st && S.st.vehicles) || []); },
+    setKeys: function () { return setKeys().slice(); }
   };
 
   // UNITS selectors (MAP LAYERS); a change redraws what shows units
@@ -1801,14 +1833,14 @@
   Ops.xyOn = function () { return XY.on; };
   Ops.setXY = function (on) { if (XY.on !== on) setXY(on); };
   $('cb-unpin').onclick = function () { XY.pin = null; xyPinRender(); xyCross(null); };
-  function xyAdd(kind) {
-    if (!XY.pin || !Ops.planAddPoint) return;
-    toast(Ops.planAddPoint(XY.pin.lat, XY.pin.lng, kind), 4000);
+  function xyAdd() {
+    if (!XY.pin || !Ops.zones || !Ops.zones.addRoiPoint) return;
+    var z = Ops.zones.addRoiPoint(XY.pin.lat, XY.pin.lng);
+    toast(z ? z.name + ' added to ZONES · ROI. Ctrl+Z undoes it.' : 'An ROI is already within 10 m of this point.', 4000);
     // point used: unpin so the cross follows the pointer again for the next one
     XY.pin = null; xyPinRender(); xyCross(null);
   }
-  $('cb-wp').onclick = function () { xyAdd('wp'); };
-  $('cb-tgt').onclick = function () { xyAdd('target'); };
+  $('cb-roi').onclick = function () { xyAdd(); };
   map.on('mousemove', function (e) {
     if (!XY.on) return;
     $('mapwrap').classList.toggle('xy-add', xyAdding());

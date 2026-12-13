@@ -109,11 +109,25 @@
     st.classList.toggle('armed', !!(c && c.armed));
     st.classList.toggle('disarmed', !!(c && !c.armed));
     $('a-statetxt').textContent = !c ? 'NO VEHICLE' : c.armed ? (c.inAir ? 'ARMED · AIR' : 'ARMED') : 'DISARMED';
-    var armAct = c && c.armed ? 'disarm' : 'arm';
-    arm.dataset.act = armAct;
-    arm.textContent = armAct === 'arm' ? 'ARM' : 'DISARM';
-    arm.classList.toggle('disarm', armAct === 'disarm');
-    setBtn(arm, armAct, false, c);
+    var set = setVehicles();
+    if (set.length > 1) {
+      // command set (ctrl-click or a fleet group): ARM / DISARM all of them, each checked on its own
+      var dis = set.filter(function (v) { return !v.armed; }).length;
+      var sAct = dis ? 'arm' : 'disarm';
+      arm.dataset.act = sAct;
+      arm.dataset.set = '1';
+      arm.textContent = (sAct === 'arm' ? 'ARM ' : 'DISARM ') + (sAct === 'arm' ? dis : set.length) + '/' + set.length;
+      arm.classList.toggle('disarm', sAct === 'disarm');
+      arm.disabled = false;
+      arm.title = 'Command set: ' + set.map(function (v) { return v.name + (v.armed ? ' armed' : ' disarmed'); }).join(', ');
+    } else {
+      delete arm.dataset.set;
+      var armAct = c && c.armed ? 'disarm' : 'arm';
+      arm.dataset.act = armAct;
+      arm.textContent = armAct === 'arm' ? 'ARM' : 'DISARM';
+      arm.classList.toggle('disarm', armAct === 'disarm');
+      setBtn(arm, armAct, false, c);
+    }
 
     // WP list follows the vehicle's mission (home is item 0 and is not offered)
     var s = Ops.state(), m = s && s.mission, n = c ? c.count : 0;
@@ -176,10 +190,35 @@
     var b = e.target.closest('#armrow button[data-act], #acts button[data-act]');
     if (!b || b.disabled) return;
     var act = b.dataset.act, force = b.dataset.force === '1', c = ctx(), val = valueOf(act);
+    if (b.dataset.set && (act === 'arm' || act === 'disarm')) { confirmSet(act); return; }
     var w = why(act, val, force, c);
     if (w) { Ops.toast(w, 4000); return; }
     confirmAction(act, val, force, c);
   });
+
+  function setVehicles() {
+    var keys = Ops.setKeys ? Ops.setKeys() : [];
+    if (keys.length < 2) return [];
+    return ((Ops.state() || {}).vehicles || []).filter(function (v) { return keys.indexOf(v.key) >= 0 && v.connected; });
+  }
+  /** ARM / DISARM for the command set: who gets it, who is skipped and why, then one hold for all. */
+  function confirmSet(act) {
+    var vs = setVehicles();
+    var go = [], facts = [];
+    vs.forEach(function (v) {
+      var skip = act === 'arm' ? (v.armed ? 'already armed' : null)
+        : !v.armed ? 'already disarmed' : v.inAir ? 'looks airborne: land first' : null;
+      if (!skip) go.push(v);
+      facts.push([v.name, skip ? 'skipped: ' + skip : (act === 'arm' ? 'arm' : 'disarm') + ' · ' + (v.mode || '?').toUpperCase() + ' · batt ' + (v.battPct >= 0 ? v.battPct + '%' : '--'), skip ? 'caution' : null]);
+    });
+    if (!go.length) { Ops.toast('No vehicle in the set to ' + act + ': ' + facts.map(function (f) { return f[0] + ' ' + f[1]; }).join('; '), 5000); return; }
+    Ops.confirmHold({
+      kicker: 'CONFIRM ACTION · COMMAND SET', title: (act === 'arm' ? 'Arm ' : 'Disarm ') + go.length + ' of ' + vs.length, veh: go.map(function (v) { return v.name; }).join(', '),
+      facts: facts, hold: 'Hold to ' + act.toUpperCase() + ' ' + go.length,
+      vdet: '<span class="muted">Each vehicle runs its own pre-arm checks; one that refuses is reported and the rest go ahead.</span>',
+      onConfirm: function () { go.forEach(function (v, i) { setTimeout(function () { Ops.send({ type: 'action', key: v.key, act: act, force: false }); }, i * 150); }); }
+    });
+  }
 
   function label(act, val, force) {
     var f = force ? ' (FORCE)' : '';

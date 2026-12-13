@@ -924,3 +924,51 @@ body.malerts-off #zonehits,body.malerts-off #terrhit.caution{display:none !impor
 .veh .pendl .x:hover{color:var(--warning)}
 .modebar .who.set{max-width:200px;color:#8FD3FF}
 .modebar .who.set b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;color:var(--text);font-size:11px}
+
+/* PLAN list: drag to reorder */
+#p-list .p-row[data-i]:not([data-i="-1"]){cursor:grab}
+#p-list.dragging,#p-list.dragging .p-row{cursor:grabbing}
+#p-list .p-row.dragged{opacity:.45}
+#p-list .p-row.drop-above{box-shadow:inset 0 2px 0 var(--accent)}
+#p-list .p-row.drop-below{box-shadow:inset 0 -2px 0 var(--accent)}
+.p-draghint{font-size:11px;align-self:center;margin-left:auto}
+.mp-name{display:flex;flex-direction:column;gap:4px;padding:4px 0 10px}
+.mp-name input{height:32px;background:var(--deep);border:1px solid var(--border);border-radius:4px;color:var(--text);font:600 15px "Inter",sans-serif;padding:0 8px}
+svg.roi-lead{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+svg.roi-lead line{stroke:#E0A832;stroke-width:1.5;stroke-dasharray:3 2}
+svg.roi-lead circle{fill:none;stroke:#E0A832;stroke-width:1.5}
+
+/* toolbox hover labels */
+.map-tools button{position:relative}
+.map-tools button[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:calc(100% + 10px);top:50%;transform:translateY(-50%);width:max-content;max-width:280px;white-space:normal;text-align:left;background:#0B1017F2;color:var(--text);border:1px solid var(--accent);border-radius:4px;padding:6px 9px;font:500 12px/1.35 'Inter',sans-serif;letter-spacing:0;z-index:1300;pointer-events:none;box-shadow:0 4px 14px #0008}
+
+/* dark scrollbars everywhere (WebView2 / Chromium) */
+:root{color-scheme:dark}
+*{scrollbar-width:thin;scrollbar-color:#2C3747 transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#2C3747;border-radius:5px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:#3E4D62;background-clip:padding-box}
+::-webkit-scrollbar-corner{background:transparent}
+.pf-group{display:flex;align-items:baseline;gap:12px;margin:22px 0 10px;border-bottom:1px solid var(--border);padding-bottom:6px}
+.pf-group:first-of-type{margin-top:6px}
+.pf-group h3{margin:0;font:700 13px "Inter",sans-serif;letter-spacing:.14em;color:var(--accent)}
+.pf-group .muted{font-size:12px}
+
+/* LINK MANAGER tab and panel */
+.nav-tab.linktab{display:inline-flex;align-items:center;gap:8px}
+.lflag{min-width:20px;height:18px;padding:0 5px;border-radius:9px;background:#2A3340;color:var(--muted);font-size:11px;line-height:18px;text-align:center}
+.lflag.on{background:#1C4D30;color:#7FE0A3;box-shadow:0 0 0 1px #3FB96E}
+.lp-conn{display:grid;grid-template-columns:1fr 100px auto;gap:6px;padding:0 14px 8px}
+.lp-conn select{height:32px}
+.lp-conn select{background:var(--raised);border:1px solid var(--border);border-radius:4px;padding:0 6px;color:var(--text);width:100%}
+.lp-conn #port,.lp-conn #baud{width:100%}
+.lp-conn .btn-connect{height:32px}
+.sim-from select{width:100%;height:30px;margin-top:6px}
+.sim-coord{display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:6px}
+.sim-coord input{height:30px;background:var(--deep);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:0 8px}
+/* FLEET: vehicles with a role vs without */
+.fl-v.bound{border-left:4px solid var(--accent);background:linear-gradient(90deg,#2A231280,var(--raised) 40%)}
+.fl-v.free{border-left:4px dashed #5A6676;background:var(--deep)}
+.fl-v.free .fl-vt b{color:var(--soft)}
+.fl-v.free::after{content:'NO ROLE · drag onto a role';display:block;margin-top:4px;font:700 10px 'JetBrains Mono',monospace;letter-spacing:.06em;color:var(--muted)}

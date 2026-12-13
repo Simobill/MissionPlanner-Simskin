@@ -86,7 +86,40 @@
     if (on && Ops.setXY) Ops.setXY(false);
   }
   $('sim-pick').onclick = function () { setPick(!P.pick); };
-  $('sim-here').onclick = function () { useCentre(true); };
+  // other ways to set home: the PLAN home, any zone object with a position, or typed coordinates
+  function fromList() {
+    var o = ['<option value="">Set home from…</option>'];
+    var ph = Ops.planHome ? Ops.planHome() : null;
+    if (ph) o.push('<option value="plan">PLAN home · ' + ph.lat.toFixed(5) + ', ' + ph.lon.toFixed(5) + '</option>');
+    var zs = Ops.zones && Ops.zones.sharedGet ? (Ops.zones.sharedGet() || []) : [];
+    var pts = zs.filter(function (z) { return isFinite(z.lat) && isFinite(z.lon); });
+    if (pts.length) o.push('<optgroup label="Zone objects">' + pts.map(function (z) { return '<option value="z:' + Ops.esc(z.id) + '">' + Ops.esc(z.name || z.kind) + '</option>'; }).join('') + '</optgroup>');
+    o.push('<option value="ll">Type coordinates…</option>');
+    $('sim-from').innerHTML = o.join('');
+  }
+  fromList();
+  $('sim-from').onfocus = fromList;
+  $('sim-from').onmousedown = fromList;
+  $('sim-from').onchange = function () {
+    var v = this.value;
+    $('sim-coord').hidden = v !== 'll';
+    if (v === 'plan') { var ph = Ops.planHome(); if (ph) { P.home = { lat: ph.lat, lon: ph.lon }; saveHome(); Ops.toast('Simulator home at the PLAN home', 2000); } }
+    else if (v.indexOf('z:') === 0) {
+      var z = ((Ops.zones && Ops.zones.sharedGet()) || []).filter(function (x) { return x.id === v.slice(2); })[0];
+      if (z) { P.home = { lat: z.lat, lon: z.lon }; saveHome(); Ops.toast('Simulator home at ' + (z.name || 'the zone'), 2000); }
+    } else if (v === 'll') { $('sim-ll').focus(); return; }
+    this.value = '';
+  };
+  $('sim-ll-ok').onclick = function () {
+    var m = $('sim-ll').value.split(/[ ,;]+/).map(parseFloat);
+    if (m.length < 2 || !isFinite(m[0]) || !isFinite(m[1]) || Math.abs(m[0]) > 90 || Math.abs(m[1]) > 180) { Ops.toast('Type latitude, longitude in degrees, e.g. 37.9364, 23.9445', 4000); return; }
+    P.home = { lat: m[0], lon: m[1] };
+    saveHome();
+    $('sim-coord').hidden = true;
+    $('sim-from').value = '';
+    map.panTo([m[0], m[1]]);
+  };
+  $('sim-ll').onkeydown = function (e) { if (e.key === 'Enter') $('sim-ll-ok').click(); };
   map.on('click', function (e) {
     if (!P.pick || $('simpanel').hidden) return;
     P.home = { lat: e.latlng.lat, lon: e.latlng.lng };

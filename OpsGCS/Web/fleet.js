@@ -72,7 +72,7 @@
     var opts = '<option value="">No role</option>' + roles.map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>'; }).join('');
     $('fl-vlist').innerHTML = veh.length ? veh.map(function (v) {
       var r = roles.filter(function (x) { return x.id === v.role; })[0];
-      return '<div class="fl-v' + (v.connected ? '' : ' off') + '" draggable="true" data-sys="' + v.sysid + '">' +
+      return '<div class="fl-v' + (v.connected ? '' : ' off') + (r ? ' bound' : ' free') + '" draggable="true" data-sys="' + v.sysid + '">' +
         '<div class="fl-vt"><b class="mono">' + esc(v.name) + '</b><span class="muted mono">SYS ' + v.sysid + ' · ' + esc(v.type) + '</span></div>' +
         '<div class="muted mono fl-vs">' + esc(v.link || '') + (v.connected ? '' : ' · no link') + '</div>' +
         '<label class="fl-vr">Role<select data-sys="' + v.sysid + '">' + opts.replace('value="' + esc(v.role || '') + '"', 'value="' + esc(v.role || '') + '" selected') + '</select></label>' +

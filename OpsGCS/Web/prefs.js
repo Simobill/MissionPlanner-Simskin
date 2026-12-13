@@ -32,6 +32,30 @@
   });
   window.addEventListener('resize', function () { if (P.open) place(); });
 
+  // ---------------------------------------------------------------- two groups: operational settings, then the app's own
+  (function () {
+    var grid = document.querySelector('#prefs .pf-grid');
+    if (!grid) return;
+    var OPS = ['PAUSE / HOLD LIMIT', 'SEVERAL VEHICLES', 'COMMANDS', 'TERRAIN WARNING', 'CAMERA', 'MAP DISPLAY', 'ADS-B TRAFFIC'];
+    var cards = Array.prototype.slice.call(grid.querySelectorAll(':scope > .pf-card'));
+    var title = function (c) { var t = c.querySelector('.pf-t'); return t ? (t.childNodes[0].textContent || '').trim().toUpperCase() : ''; };
+    var mk = function (h, note) {
+      var d = document.createElement('div');
+      d.className = 'pf-group';
+      d.innerHTML = '<h3>' + h + '</h3><span class="muted">' + note + '</span>';
+      return d;
+    };
+    var g2 = document.createElement('div');
+    g2.className = 'pf-grid';
+    grid.parentNode.insertBefore(mk('OPERATIONAL', 'how the vehicles are commanded and protected'), grid);
+    grid.parentNode.insertBefore(g2, grid.nextSibling);
+    grid.parentNode.insertBefore(mk('APP', 'how this GCS looks, sounds, logs and connects'), g2);
+    var ops = cards.filter(function (c) { return OPS.indexOf(title(c)) >= 0; }).sort(function (a, b) { return OPS.indexOf(title(a)) - OPS.indexOf(title(b)); });
+    var app = cards.filter(function (c) { return OPS.indexOf(title(c)) < 0; });
+    ops.forEach(function (c) { grid.appendChild(c); });
+    app.forEach(function (c) { g2.appendChild(c); });
+  })();
+
   // ---------------------------------------------------------------- several vehicles (applied by the host)
   var MV = { spacing: 100, step: 15, startSec: 60 };
   try { var sm = JSON.parse(store('opsgcs.multi') || 'null'); if (sm) Object.keys(MV).forEach(function (k) { if (sm[k] != null) MV[k] = +sm[k]; }); } catch (e) { /* defaults */ }
