@@ -56,7 +56,7 @@
     if (reachM > 0 && r < reachM) facts.push(['WARNING', 'Orbit is inside this threat\'s reach (' + U.a(reachM) + ')', 'warning']);
     Ops.confirmHold({
       title: 'Orbit ' + (name || 'this point'), veh: v.name, facts: facts, hold: 'Hold to send ORBIT', vdet: vdet(v),
-      onConfirm: function () { sendVerb(v, 'orbit', { lat: ll.lat, lon: ll.lng, value: r, alt: alt, cam: true }, 'orbit'); },
+      onConfirm: function () { if (Ops.orbitSent) Ops.orbitSent(v.key, ll.lat, ll.lng, r); sendVerb(v, 'orbit', { lat: ll.lat, lon: ll.lng, value: r, alt: alt, cam: true }, 'orbit'); },
       onCancel: function () { marks.clearLayers(); }
     });
   }
@@ -105,6 +105,7 @@
     if (a === 'orbit') orbit(v, t, name, reach);
     if (a === 'cam') camera(v, t, name);
     if (a === 'free') cameraFree(v);
+    if (a === 'gim' && Ops.actionConfirm) Ops.actionConfirm(v.gimLock ? 'gimbalFollow' : 'gimbalLock');
   });
   function gotoHere(v, ll) {
     var alt = v.vclass === 'Rover' ? 0 : Math.max(v.vclass === 'Plane' ? 30 : 5, Math.round(v.alt));
@@ -139,6 +140,13 @@
     if (!v) return;
     var items = m.items || [];
     var html = '<div class="hd">TARGETS · ' + esc(v.name) + ' · within ' + Ops.fmtDist(m.rangeM) + (tgAt.only ? ' · or press and hold a map point' : '') + '</div>';
+    if (tgAt.only === 'cam') {
+      // LOOK AT carries every camera control: heading lock, and freeing the camera from a point
+      var gl = !!v.gimLock, cp = Ops.camPointOf && Ops.camPointOf(v.key);
+      html += '<div class="camctl"><span class="k">CAMERA</span>' +
+        '<button data-a="gim" class="' + (gl ? 'on' : '') + '" title="' + (gl ? 'Camera holds its compass heading while the vehicle turns. Press: turn with the nose' : 'Camera turns with the nose. Press: hold its present compass heading') + '">HEADING LOCK · ' + (gl ? 'ON' : 'OFF') + '</button>' +
+        '<button data-a="free"' + (cp ? '' : ' disabled') + ' title="Clear the camera point (DO_SET_ROI_NONE)">CAMERA FREE</button></div>';
+    }
     if (!items.length) html += '<div class="empty">No zone objects within sensor range (' + Ops.fmtDist(m.rangeM) + ').</div>';
     items.forEach(function (t) {
       var los = t.los === true ? '<span class="ok">line of sight</span>' : t.los === false ? '<span class="no">masked by terrain</span>' : 'terrain loading';

@@ -196,6 +196,8 @@ namespace MissionPlanner.OpsGCS
             var s = active != null ? active.Snapshot : null;
             if (key == null || s == null || !s.HasPosition)
             {
+                if (_camAuto)
+                    _vsStatus = key == null ? "Camera view: select a vehicle" : "Camera view: no position from " + active.Name;
                 CameraClearOverlay();
                 return;
             }
@@ -206,6 +208,8 @@ namespace MissionPlanner.OpsGCS
                 // to the nose) where it reports one, else the nose direction at the default pitch.
                 if (!_camAuto || s.AltM < 2)
                 {
+                    if (_camAuto)
+                        _vsStatus = "Camera view: " + active.Name + " is on the ground; drawn once it flies";
                     CameraClearOverlay();
                     return;
                 }
@@ -227,8 +231,11 @@ namespace MissionPlanner.OpsGCS
                 var below = Terrain(s.Lat, s.Lon) ?? (s.AltAmsl - s.AltM);
                 CameraView.Boresight(s.Lat, s.Lon, s.AltAmsl, below, yaw, pitch, _cfg.Camera.MaxRangeM, out bl, out bn);
                 p = new CamPoint { Lat = bl, Lon = bn, Name = (reported ? "gimbal " : "nose, assumed ") + Math.Round(yaw) + "°, " + Math.Round(pitch) + "°", Auto = true };
+                _vsStatus = "Camera view · " + active.Name + " · " + p.Name;
             }
 
+            if (_camAuto && !p.Auto)
+                _vsStatus = "Camera view · " + active.Name + " · on " + (p.Name ?? "the camera point");
             // a vehicle bound to a FLEET role uses that role's sensor field of view
             var cfg = _cfg.Camera;
             var roleFov = Fleet().CameraFovOf((int)active.Mav.sysid);

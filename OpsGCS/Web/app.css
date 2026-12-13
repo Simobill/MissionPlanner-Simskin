@@ -932,8 +932,12 @@ body.malerts-off #zonehits,body.malerts-off #terrhit.caution{display:none !impor
 #p-list .p-row.drop-above{box-shadow:inset 0 2px 0 var(--accent)}
 #p-list .p-row.drop-below{box-shadow:inset 0 -2px 0 var(--accent)}
 .p-draghint{font-size:11px;align-self:center;margin-left:auto}
-.mp-name{display:flex;flex-direction:column;gap:4px;padding:4px 0 10px}
-.mp-name input{height:32px;background:var(--deep);border:1px solid var(--border);border-radius:4px;color:var(--text);font:600 15px "Inter",sans-serif;padding:0 8px}
+.mp-name{display:flex;flex-direction:column;gap:4px;padding:2px 14px 10px}
+.mp-name input{height:34px;width:100%;box-sizing:border-box;background:var(--raised);border:1px solid var(--border);border-radius:4px;color:var(--text);font:600 15px "Inter",sans-serif;padding:0 10px}
+.mp-name input:focus{outline:1px solid var(--accent);outline-offset:-1px}
+.planbar .pb-name{all:unset;display:flex;flex-direction:column;gap:2px;min-width:0;max-width:260px;cursor:pointer;padding:2px 4px;border-radius:4px}
+.planbar .pb-name:hover{background:var(--raised)}
+.pb-namev{font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 svg.roi-lead{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 svg.roi-lead line{stroke:#E0A832;stroke-width:1.5;stroke-dasharray:3 2}
 svg.roi-lead circle{fill:none;stroke:#E0A832;stroke-width:1.5}
@@ -972,3 +976,25 @@ svg.roi-lead circle{fill:none;stroke:#E0A832;stroke-width:1.5}
 .fl-v.free{border-left:4px dashed #5A6676;background:var(--deep)}
 .fl-v.free .fl-vt b{color:var(--soft)}
 .fl-v.free::after{content:'NO ROLE · drag onto a role';display:block;margin-top:4px;font:700 10px 'JetBrains Mono',monospace;letter-spacing:.06em;color:var(--muted)}
+/* SIM panel: rows keep their height and the body scrolls (they were squeezed on top of each other) */
+.sim-body > *{flex-shrink:0}
+.ctxmenu .camctl{display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center;padding:6px 12px 8px;border-top:1px solid var(--border)}
+.ctxmenu .camctl .k{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--muted)}
+.ctxmenu .camctl button{height:30px;padding:0 10px;background:var(--raised);border:1px solid var(--border);border-radius:4px;color:var(--text);font:700 11px 'JetBrains Mono',monospace;cursor:pointer}
+.ctxmenu .camctl button.on{border-color:var(--accent);color:var(--accent)}
+.ctxmenu .camctl button:disabled{opacity:.4;cursor:default}
+.uitip{position:fixed;z-index:3000;max-width:320px;width:max-content;background:#0B1017F2;color:var(--text);border:1px solid var(--accent);border-radius:4px;padding:6px 9px;font:500 12px/1.35 'Inter',sans-serif;letter-spacing:0;pointer-events:none;box-shadow:0 4px 14px #0008;white-space:normal}
+.uitip[hidden]{display:none}
+.leaflet-tooltip.orbtip{background:#0B1017E6;border:1px solid #8FD3FF;color:#CDEBFF;font:700 11px 'JetBrains Mono',monospace;padding:2px 6px;box-shadow:none}
+.leaflet-tooltip.orbtip::before{display:none}
+/* FLY fleet cards: one line for name + state, one line of numbers, nothing stretches */
+.veh .top{align-items:center;flex-wrap:nowrap;min-width:0}
+.veh .top .name{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.veh .top .tchip,.veh .top .st{flex:0 1 auto;min-width:0;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.veh .nums{flex-wrap:nowrap;gap:10px;white-space:nowrap;overflow:hidden}
+.veh .nums span{white-space:nowrap}
+.fgroups{flex-wrap:nowrap !important;overflow-x:auto;scrollbar-width:none}
+.fgroups::-webkit-scrollbar{display:none}
+.fgroups .fg{flex:0 0 auto}
+.sim-coord[hidden]{display:none}
+.sim-from select{background:var(--raised);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:0 8px;font:600 13px 'Inter',sans-serif}

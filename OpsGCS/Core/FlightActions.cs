@@ -49,11 +49,12 @@ namespace MissionPlanner.OpsGCS.Core
         public const string Roi = "roi";
         public const string RoiNone = "roiNone";
         public const string Orbit = "orbit";
+        public const string Land = "land";
 
         public static readonly string[] All =
         {
             Arm, Disarm, Takeoff, MissionStart, SetWp, Speed, Alt, Reboot, CalBaro, OrbitRadius, RtlAlt, GimbalLock, GimbalFollow, Goto,
-            Roi, RoiNone, Orbit
+            Roi, RoiNone, Orbit, Land
         };
 
         private static readonly HashSet<string> EngineerOnly = new HashSet<string> { Reboot, CalBaro };
@@ -64,6 +65,20 @@ namespace MissionPlanner.OpsGCS.Core
         public const double OrbitMinM = 10, OrbitMaxM = 5000;
         public const double RtlMinM = 10, RtlMaxM = 3000;
         public const double GotoMaxKm = 50;
+
+        /// <summary>
+        /// How an aircraft lands from where it is. Copter: LAND mode (straight down). QuadPlane (a VTOL MAV_TYPE,
+        /// 19..25): QLAND (VTOL descent where it is). Fixed-wing plane: it cannot land where it is; DO_LAND_START
+        /// sends it to the landing approach in its mission (DO_LAND_START ... NAV_LAND), refused when there is none.
+        /// </summary>
+        public static string LandHow(VehicleClass cls, int mavType)
+        {
+            if (cls == VehicleClass.Copter)
+                return "LAND";
+            if (cls == VehicleClass.Plane)
+                return mavType >= 19 && mavType <= 25 ? "QLAND" : "DO_LAND_START";
+            return null;
+        }
 
         /// <summary>Vehicle class from Mission Planner's firmware name (ArduPlane, ArduCopter2, ArduRover, ...).</summary>
         public static VehicleClass Classify(string firmware)
@@ -178,6 +193,13 @@ namespace MissionPlanner.OpsGCS.Core
 
                 case Roi:
                 case RoiNone:
+                    return null;
+
+                case Land:
+                    if (c.Class == VehicleClass.Rover || c.Class == VehicleClass.Other)
+                        return "land is for aircraft";
+                    if (!c.Armed)
+                        return "not armed: already down";
                     return null;
 
                 case Orbit:
@@ -352,6 +374,7 @@ namespace MissionPlanner.OpsGCS.Core
                 case Roi: return "POINT CAMERA";
                 case RoiNone: return "CAMERA FREE";
                 case Orbit: return "ORBIT POINT r " + value.ToString("0", inv) + " m";
+                case Land: return "LAND";
             }
 
             return act;

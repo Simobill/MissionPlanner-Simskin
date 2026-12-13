@@ -164,7 +164,6 @@
     P.loadedOnce = true;
     P.baseline = sig();
     P.baselineFrom = m.vehicle || m.key;
-    if (fromVehicle || P.name === 'Untitled mission') P.name = (m.vehicle || 'Vehicle') + ' mission';
     changed();
     fit();
     if (hadDraft && fromVehicle) Ops.toast('Draft replaced by the mission on ' + m.vehicle + '. Ctrl+Z restores it.');
@@ -730,6 +729,7 @@
     var wg = P.writeGroup ? groupKeys() : null;
     $('p-write').textContent = wg ? 'Write to ' + wg.length + ' vehicles…' : a ? 'Write to ' + a.name + '…' : 'Write…';
     if (document.activeElement !== $('p-name')) $('p-name').value = P.name;
+    $('p-namev').textContent = P.name;
     $('p-minclr').textContent = U.a(P.defaults.minClearance);
   }
 
@@ -1216,7 +1216,11 @@
   function saveToLibrary(copy) {
     if (!P.items.length) return;
     // a copy gets its own name, and the draft continues as the copy
-    if (copy) { pushUndo(); P.name = /\bcopy$/.test(P.name) ? P.name + ' 2' : P.name + ' copy'; save(); renderToolbar(); }
+    // the name typed in the panel becomes the mission's name when it is saved (the left label follows)
+    var typed = ($('p-name').value || '').trim();
+    if (typed && typed !== P.name) { pushUndo(); P.name = typed; }
+    if (copy) { pushUndo(); P.name = /\bcopy$/.test(P.name) ? P.name + ' 2' : P.name + ' copy'; }
+    save(); renderToolbar();
     send({ type: 'missionSave', source: 'saved', name: P.name, text: toWaypoints(), items: P.items.length, routeM: routeM(), replaceId: copy ? null : P.repoId || null });
     P.savingSig = sig();
   }
@@ -1328,8 +1332,8 @@
     changed();
     Ops.toast('New mission. Ctrl+Z brings the previous one back.');
   }
-  $('p-name').onchange = function () { pushUndo(); P.name = this.value.trim() || 'Untitled mission'; save(); render(); };
-  $('p-name').onkeydown = function (e) { if (e.key === 'Enter') this.blur(); };
+  $('p-name').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); saveToLibrary(false); } };
+  $('p-namebtn').onclick = function () { missionPanel(true); setTimeout(function () { $('p-name').select(); }, 0); };
   $('p-veh').onchange = function () {
     if (!this.value) return;
     if (this.value.indexOf('g:') === 0) { P.writeGroup = this.value.slice(2); render(); return; }

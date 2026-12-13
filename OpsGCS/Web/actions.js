@@ -34,7 +34,8 @@
     '<div class="actsub">IN FLIGHT · any mode, mission included</div>' +
     row('orbitRadius', 'ORBIT R', num('orbitRadius'), 'SET') +
     row('rtlAlt', 'RTL ALT', num('rtlAlt'), 'SET') +
-    '<div class="actrow" id="r-gimbal"><span class="k">GIMBAL</span><span class="in">' +
+    // gimbal heading lock lives in LOOK AT (verb bar) with the other camera controls; this hidden button keeps its state
+    '<div class="actrow" id="r-gimbal" hidden><span class="k">GIMBAL</span><span class="in">' +
     '<button id="a-gimbal" class="gimtog" data-act="gimbalLock" aria-pressed="false">HEADING LOCK · OFF</button></span><span></span></div>' +
     '<div class="engacts" id="engacts" hidden><span class="lbl">ENGINEER</span>' +
     '<button id="a-forceArm" data-act="arm" data-force="1" class="danger">FORCE ARM</button>' +
@@ -219,6 +220,15 @@
       onConfirm: function () { go.forEach(function (v, i) { setTimeout(function () { Ops.send({ type: 'action', key: v.key, act: act, force: false }); }, i * 150); }); }
     });
   }
+
+  /** Run one ACTIONS command (with its checks and hold-to-confirm) from elsewhere, e.g. the LOOK AT menu. */
+  Ops.actionConfirm = function (act) {
+    var c = ctx();
+    if (!c) { Ops.toast('No vehicle selected'); return; }
+    var val = valueOf(act), w = why(act, val, false, c);
+    if (w) { Ops.toast(w, 4000); return; }
+    confirmAction(act, val, false, c);
+  };
 
   function label(act, val, force) {
     var f = force ? ' (FORCE)' : '';

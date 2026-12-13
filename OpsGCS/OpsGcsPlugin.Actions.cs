@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -73,6 +74,12 @@ namespace MissionPlanner.OpsGCS
                 lon = tLon;
             }
 
+            if (act == FlightActions.Land)
+            {
+                Task.Run(() => RunLand(key, name, port, mav, cls));
+                return true;
+            }
+
             if (act == FlightActions.Orbit)
             {
                 var vLat = row.Snapshot.Lat;
@@ -80,6 +87,12 @@ namespace MissionPlanner.OpsGCS
                 var alt = double.IsNaN(orbitAlt) ? row.Snapshot.AltM : orbitAlt;
                 Task.Run(() => RunOrbit(key, name, what, port, mav, cls, lat, lon, value, alt, vLat, vLon, camOnCentre));
                 return true;
+            }
+
+            if (act == FlightActions.OrbitRadius)
+            {
+                double gone;
+                _orbitRadOrig.TryRemove(key, out gone); // set by hand: this is the radius from now on
             }
 
             Task.Run(() =>
@@ -352,6 +365,10 @@ namespace MissionPlanner.OpsGCS
                 string why;
                 if (cls == VehicleClass.Plane)
                 {
+                    // WP_LOITER_RAD also sizes LOITER (the hold) and the RTL circle: remember it, put back when the orbit ends
+                    if (mav.param.ContainsKey("WP_LOITER_RAD") && !_orbitRadOrig.ContainsKey(key))
+                        _orbitRadOrig[key] = mav.param["WP_LOITER_RAD"].Value;
+                    _orbitSentAt[key] = DateTime.UtcNow;
                     if (!SendSetting(port, mav, cls, FlightActions.OrbitRadius, radius, out why))
                         throw new Exception("orbit radius not set: " + why);
                     port.setGuidedModeWP(sysid, compid, new Locationwp { id = (ushort)MAVLink.MAV_CMD.WAYPOINT, lat = cLat, lng = cLon, alt = (float)alt }, true);
@@ -395,6 +412,81 @@ namespace MissionPlanner.OpsGCS
 
             _alerts.Add(name, fail == null ? HealthLevel.Ok : HealthLevel.Warning, what + (fail == null ? " under way" : " failed: " + fail));
             MainV2.instance.BeginInvokeIfRequired(() => PostActionResult(key, FlightActions.Orbit, fail == null, fail));
+        }
+
+        private readonly ConcurrentDictionary<string, double> _orbitRadOrig = new ConcurrentDictionary<string, double>();
+        private readonly ConcurrentDictionary<string, DateTime> _orbitSentAt = new ConcurrentDictionary<string, DateTime>();
+
+        /// <summary>
+        /// Per state tick: a plane's ORBIT changed WP_LOITER_RAD; once it leaves GUIDED (the orbit ended: HOLD, RETURN,
+        /// MISSION, a failsafe) the radius it had before goes back, so the hold and the RTL circle are not the orbit's.
+        /// </summary>
+        private void OrbitRadiusTick(FleetRow r)
+        {
+            var key = r.Mav.sysid + ":" + r.Mav.compid;
+            double orig;
+            DateTime at;
+            if (!_orbitRadOrig.TryGetValue(key, out orig) || !_orbitSentAt.TryGetValue(key, out at))
+                return;
+            if ((DateTime.UtcNow - at).TotalSeconds < 6 || r.Snapshot == null || !r.Snapshot.Connected)
+                return;
+            if (string.Equals((r.Snapshot.Mode ?? "").Trim(), "GUIDED", StringComparison.OrdinalIgnoreCase))
+                return;
+            _orbitRadOrig.TryRemove(key, out orig);
+            var port = r.Port;
+            var mav = r.Mav;
+            var name = r.Name;
+            Task.Run(() =>
+            {
+                try
+                {
+                    var ok = port.setParam((byte)mav.sysid, mav.compid, "WP_LOITER_RAD", orig);
+                    _alerts.Add(name, ok ? HealthLevel.Unknown : HealthLevel.Caution,
+                        ok ? "Orbit ended: loiter radius back to " + Math.Abs(Math.Round(orig)) + " m (WP_LOITER_RAD)" : "Orbit ended: loiter radius not put back (WP_LOITER_RAD " + orig + ")");
+                }
+                catch (Exception ex)
+                {
+                    log.Debug("OpsGCS orbit radius restore", ex);
+                }
+            });
+        }
+
+        /// <summary>LAND HERE: the landing each aircraft type can do from where it is (FlightActions.LandHow).</summary>
+        private void RunLand(string key, string name, MAVLinkInterface port, MAVState mav, VehicleClass cls)
+        {
+            string fail = null;
+            var how = FlightActions.LandHow(cls, (int)mav.aptype);
+            try
+            {
+                if (how == "DO_LAND_START")
+                {
+                    if (!port.doCommand((byte)mav.sysid, mav.compid, MAVLink.MAV_CMD.DO_LAND_START, 0, 0, 0, 0, 0, 0, 0))
+                        fail = "a fixed-wing plane lands only along the landing approach in its mission, and this mission has none. " +
+                               "In PLAN add DO_LAND_START, approach waypoints into the wind, then NAV_LAND, and write it; or ORBIT and land it by hand";
+                }
+                else if (how != null)
+                {
+                    port.setMode((byte)mav.sysid, mav.compid, how);
+                    Thread.Sleep(2000);
+                    var now = (mav.cs.mode ?? "").Replace(" ", "").ToUpperInvariant();
+                    if (now != how)
+                        fail = how + " not entered (now " + mav.cs.mode + ")" + (how == "QLAND" ? ": is Q_ENABLE set?" : "");
+                }
+                else
+                {
+                    fail = "no landing for this vehicle type";
+                }
+            }
+            catch (Exception ex)
+            {
+                fail = (ex.InnerException ?? ex).Message;
+            }
+
+            if (fail == null)
+                Track(key, "land", "LAND HERE", true, null);
+            _alerts.Add(name, fail == null ? HealthLevel.Ok : HealthLevel.Warning,
+                "LAND (" + (how == "DO_LAND_START" ? "mission landing approach" : how) + ")" + (fail == null ? " under way" : " refused: " + fail));
+            MainV2.instance.BeginInvokeIfRequired(() => PostActionResult(key, FlightActions.Land, fail == null, fail));
         }
 
         /// <summary>Gimbal heading lock per vehicle as last commanded from here (true lock, false follow).</summary>

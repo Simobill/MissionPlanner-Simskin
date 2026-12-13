@@ -30,6 +30,12 @@ namespace MissionPlanner.OpsGCS.Core
 
         public JObject Verbs { get; private set; } = new JObject();
         public string LoadError { get; private set; }
+
+        /// <summary>The shipped table's version. A file on disk with a lower one is replaced (and kept as a .bak).</summary>
+        public const int ShippedVersion = 2;
+
+        /// <summary>Set when Load replaced an older file: what happened, for the alerts.</summary>
+        public string Upgraded { get; private set; }
         public string Path { get; private set; }
 
         public CommandTable(string path)
@@ -41,6 +47,7 @@ namespace MissionPlanner.OpsGCS.Core
         public void Load()
         {
             LoadError = null;
+            Upgraded = null;
             try
             {
                 if (Path == null)
@@ -60,6 +67,17 @@ namespace MissionPlanner.OpsGCS.Core
                 var why = Validate(v);
                 if (why != null)
                     throw new FormatException(why);
+                var fileVer = o.Value<int?>("version") ?? 1;
+                if (fileVer < ShippedVersion)
+                {
+                    // a valid but older table: keep it beside, and take the shipped one (new verbs and fixes)
+                    var bak = Path + ".v" + fileVer + ".bak";
+                    File.Copy(Path, bak, true);
+                    File.WriteAllText(Path, Default().ToString(Formatting.Indented));
+                    Upgraded = "commands.json updated to version " + ShippedVersion + "; the old one is kept as " + System.IO.Path.GetFileName(bak);
+                    v = (JObject)Default()["verbs"];
+                }
+
                 Verbs = v;
             }
             catch (Exception ex)
@@ -234,6 +252,7 @@ namespace MissionPlanner.OpsGCS.Core
                 case "orbit": return "loiter / DO_ORBIT round the point";
                 case "roi": return "DO_SET_ROI_LOCATION";
                 case "alt": return "change altitude";
+                case "land": return "QuadPlane QLAND · plane DO_LAND_START to its mission landing · copter LAND";
                 case "speed": return "DO_CHANGE_SPEED";
                 default: return act;
             }
@@ -284,6 +303,7 @@ namespace MissionPlanner.OpsGCS.Core
         public static JObject Default()
         {
             return JObject.Parse(@"{
+  ""version"": 2,
   ""about"": ""HCDI GCS command table: operational verb -> what each vehicle type is sent. Steps: mode, cmd (MAV_CMD name + p[7], $lat $lon $alt $wp $value), wp, act (GCS action), pause, resume, if (pausedHere | airborne). orElse runs when a step is refused. Edit and save: the GCS reloads it."",
   ""verbs"": {
     ""start"":    { ""label"": ""START"", ""from"": [""Ready""], ""expect"": [""Executing""], ""hint"": ""START is for an armed vehicle on the ground"",
@@ -313,7 +333,7 @@ namespace MissionPlanner.OpsGCS.Core
     ""return"":   { ""label"": ""RETURN"", ""from"": [""Executing"", ""Paused"", ""Complete"", ""Holding"", ""GoingTo"", ""Orbiting"", ""Landing"", ""Manual""], ""expect"": [""Returning""],
                   ""by"": { ""Other"": { ""steps"": [ { ""mode"": ""RTL"" } ] } } },
     ""land"":     { ""label"": ""LAND HERE"", ""from"": [""Executing"", ""Paused"", ""Complete"", ""Holding"", ""GoingTo"", ""Orbiting"", ""Returning"", ""Manual""], ""expect"": [""Landing""],
-                  ""by"": { ""Plane"": { ""steps"": [ { ""mode"": ""QLAND"" } ] }, ""Copter"": { ""steps"": [ { ""mode"": ""LAND"" } ] } } }
+                  ""by"": { ""Plane"": { ""steps"": [ { ""act"": ""land"" } ] }, ""Copter"": { ""steps"": [ { ""act"": ""land"" } ] } } }
   }
 }");
         }

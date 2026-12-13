@@ -49,7 +49,7 @@ namespace MissionPlannerTests.OpsGCS
             var r = T().Resolve("land", VehicleClass.Rover, TaskStateKind.Executing, false, true);
             Assert.IsFalse(r.Ok);
             Assert.AreEqual("not offered for rovers", r.Why);
-            Assert.AreEqual("mode QLAND", T().Resolve("land", VehicleClass.Plane, TaskStateKind.Executing, false, true).Sends);
+            StringAssert.StartsWith(T().Resolve("land", VehicleClass.Plane, TaskStateKind.Executing, false, true).Sends, "GCS LAND");
         }
 
         [TestMethod]
@@ -90,6 +90,42 @@ namespace MissionPlannerTests.OpsGCS
             {
                 Directory.Delete(dir, true);
             }
+        }
+
+        [TestMethod]
+        public void OlderFileIsUpgradedAndKept()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "opsgcs-cmd-" + Guid.NewGuid().ToString("N"));
+            var f = Path.Combine(dir, CommandTable.FileName);
+            try
+            {
+                Directory.CreateDirectory(dir);
+                var old = CommandTable.Default();
+                old.Remove("version");
+                old["verbs"]["land"]["by"]["Plane"]["steps"][0] = JObject.Parse("{ mode: 'QLAND' }");
+                File.WriteAllText(f, old.ToString());
+                var t = new CommandTable(f);
+                t.Load();
+                Assert.IsNull(t.LoadError);
+                Assert.IsNotNull(t.Upgraded);
+                Assert.IsTrue(File.Exists(f + ".v1.bak"));
+                StringAssert.StartsWith(t.Resolve("land", VehicleClass.Plane, TaskStateKind.Executing, false, true).Sends, "GCS LAND");
+                t.Load();
+                Assert.IsNull(t.Upgraded); // now current: left alone
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        [TestMethod]
+        public void LandHowPerType()
+        {
+            Assert.AreEqual("LAND", FlightActions.LandHow(VehicleClass.Copter, 2));
+            Assert.AreEqual("QLAND", FlightActions.LandHow(VehicleClass.Plane, 22));
+            Assert.AreEqual("DO_LAND_START", FlightActions.LandHow(VehicleClass.Plane, 1));
+            Assert.IsNull(FlightActions.LandHow(VehicleClass.Rover, 10));
         }
     }
 }

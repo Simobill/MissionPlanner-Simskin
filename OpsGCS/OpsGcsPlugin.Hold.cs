@@ -211,7 +211,10 @@ namespace MissionPlanner.OpsGCS
             bool ok;
             try
             {
-                ok = port.doCommand((byte)mav.sysid, mav.compid, MAVLink.MAV_CMD.DO_PAUSE_CONTINUE, 0, 0, 0, 0, 0, 0, 0);
+                // a fixed-wing plane can acknowledge DO_PAUSE_CONTINUE and fly on (seen in SITL): planes go straight to
+                // their hold (LOITER round where they are, GUIDED here when on a GO TO)
+                ok = FlightActions.Classify(mav.cs.firmware.ToString()) != VehicleClass.Plane &&
+                     port.doCommand((byte)mav.sysid, mav.compid, MAVLink.MAV_CMD.DO_PAUSE_CONTINUE, 0, 0, 0, 0, 0, 0, 0);
             }
             catch
             {
@@ -331,6 +334,7 @@ namespace MissionPlanner.OpsGCS
         /// </summary>
         private void HoldTick(FleetRow r, JObject vj)
         {
+            OrbitRadiusTick(r);
             HoldRec h;
             var key = Key(r);
             if (!_holds.TryGetValue(key, out h))

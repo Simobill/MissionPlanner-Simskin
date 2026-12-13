@@ -34,6 +34,8 @@ namespace MissionPlanner.OpsGCS
                 return _cmdTable;
             _cmdTable = new CommandTable(Path.Combine(Settings.GetUserDataDirectory(), "OpsGCS", CommandTable.FileName));
             _cmdTable.Load();
+            if (_cmdTable.Upgraded != null)
+                _alerts.Add("GCS", HealthLevel.Unknown, _cmdTable.Upgraded);
             try
             {
                 _cmdWatch = new FileSystemWatcher(Path.GetDirectoryName(_cmdTable.Path), CommandTable.FileName)

@@ -798,13 +798,36 @@
         L.polyline([[v.lat, v.lon], dest(v.lat, v.lon, v.cog != null ? v.cog : v.hdg, L1)], { color: '#F4F6F8', weight: 1.6, opacity: op, dashArray: '2 6', interactive: false }).addTo(lyrLines);
       }
       var navModes = /AUTO|GUIDED|RTL|LOITER|CIRCLE|QRTL|SMART_RTL/i;
-      if (VL.nav && v.wpDist > 5 && v.navBrg != null && navModes.test(v.mode || ''))
-        L.polyline([[v.lat, v.lon], dest(v.lat, v.lon, v.navBrg, v.wpDist)], { color: '#E0A832', weight: 1.6, opacity: op, dashArray: '8 6', interactive: false }).addTo(lyrLines);
+      // where the autopilot is going: bearing to its target (NAV_CONTROLLER_OUTPUT target_bearing) and wp_dist
+      var brg = v.tgtBrg != null ? v.tgtBrg : v.navBrg;
+      var tgt = v.wpDist > 0 && brg != null ? dest(v.lat, v.lon, brg, v.wpDist) : null;
+      if (VL.nav && tgt && v.wpDist > 5 && navModes.test(v.mode || ''))
+        L.polyline([[v.lat, v.lon], tgt], { color: '#E0A832', weight: 1.6, opacity: op, dashArray: '8 6', interactive: false }).addTo(lyrLines);
+      drawOrbit(v, tgt, op);
       if (VL.turn && v.vclass !== 'Rover' && Math.abs(v.roll || 0) > 3 && v.gs > 3) {
         var r = v.gs * v.gs / (9.81 * Math.tan(Math.abs(v.roll) * Math.PI / 180));
         if (r < 20000) L.circle(dest(v.lat, v.lon, (v.cog != null ? v.cog : v.hdg) + (v.roll > 0 ? 90 : -90), r), { radius: r, color: '#8FD3FF', weight: 1.2, opacity: op * 0.8, fill: false, dashArray: '4 6', interactive: false }).addTo(lyrLines);
       }
     });
+  }
+  // ---------------------------------------------------------------- the orbit a vehicle is flying, drawn while it flies it
+  // Plane: LOITER and GUIDED circle the autopilot's own target point at the loiter radius (WP_LOITER_RAD), so the
+  // centre comes from the vehicle, not from what was sent. Copter CIRCLE: the centre this GCS sent with ORBIT.
+  var ORB = {};
+  function orbitSent(key, lat, lon, r) { ORB[key] = { lat: lat, lon: lon, r: r, t: Date.now() }; }
+  function drawOrbit(v, tgt, op) {
+    if (!v.inAir) return;
+    var mode = String(v.mode || '').toUpperCase(), kind = v.task && v.task.kind, c = null;
+    var r = v.settings && v.settings.orbitRadius;
+    if (v.vclass === 'Plane' && /^(LOITER|GUIDED)$/.test(mode)) c = tgt;
+    else if (mode === 'CIRCLE' && ORB[v.key]) { c = [ORB[v.key].lat, ORB[v.key].lon]; r = ORB[v.key].r || r; }
+    else if (kind === 'Orbiting' && ORB[v.key]) { c = [ORB[v.key].lat, ORB[v.key].lon]; r = ORB[v.key].r || r; }
+    if (!c || !(r > 0)) return;
+    var col = '#8FD3FF', far = map.distance([v.lat, v.lon], c) > r * 1.3;
+    L.circle(c, { radius: r, color: col, weight: 2.2, opacity: op, dashArray: '10 7', fill: true, fillColor: col, fillOpacity: 0.05, interactive: false }).addTo(lyrLines);
+    L.circleMarker(c, { radius: 4, color: col, weight: 2, fillColor: '#05080C', fillOpacity: 1, opacity: op, interactive: false })
+      .bindTooltip((mode === 'LOITER' ? 'HOLD' : 'ORBIT') + ' · ' + esc(v.name) + ' · r ' + U.a(r) + (far ? ' · on the way' : ''), { permanent: true, direction: 'right', offset: [8, 0], className: 'orbtip' })
+      .addTo(lyrLines);
   }
   function setVlines(o) { VL = o; store('opsgcs.vlines', JSON.stringify(VL)); if (S.st) renderVehicles(S.st); }
 
@@ -1006,11 +1029,12 @@
   function renderCommands(s, v) {
     $('cmd-title').textContent = 'ACTIONS · ' + (v && v.connected ? v.name : 'NO VEHICLE');
     var cmds = (v && v.connected && s.commands) || [];
-    var sig = JSON.stringify(cmds) + (v ? v.key : '');
+    var sig = JSON.stringify(cmds) + (v ? v.key : '') + '|' + setKeys().length;
     if (sig === cmdSig) return;
     cmdSig = sig;
     // the main modes are on the map's mode bar; here only the full list
-    var list = [{ label: 'Change mode…', mode: '__menu' }];
+    var nset = setKeys().length;
+    var list = [{ label: nset > 1 ? 'Change mode… · ' + nset + ' vehicles' : 'Change mode…', mode: '__menu' }];
     $('cmds').innerHTML = list.map(function (c, i) {
       return '<button data-i="' + i + '"' + (c.caution ? ' class="caution"' : '') + (v && v.connected ? '' : ' disabled') + '>' + esc(c.label) + '</button>';
     }).join('');
@@ -1109,7 +1133,7 @@
     if (many) primary = V.start && V.start.ok ? vbBtn(v, 'start', 'START', 'staggered') : vbBtn(v, 'continue', 'CONTINUE', 'mission');
     bar.innerHTML = (many ? '<div class="who set" title="' + esc(v.set.map(function (x) { return x.name; }).join(', ')) + '">COMMAND SET<b>' + esc(v.set.map(function (x) { return x.name; }).join(' · ')) + '</b></div>'
       : '<div class="who">' + esc(v.name) + '<b>' + (v.task ? '<span class="tchip g-' + esc(v.task.group) + '">' + esc(v.task.text) + '</span>' : esc((v.mode || '').toUpperCase())) + '</b></div>') +
-      '<div class="vbg">' + primary + more + vbBtn(v, 'hold', 'HOLD HERE', v.task && /^GOING/.test(v.task.text) ? 'go to' : 'pause', ' class="pause"') + '</div>' +
+      '<div class="vbg">' + primary + more + '</div>' +   // HOLD HERE gone: ORBIT holds a vehicle on a point; HOLD ALL stays
       '<div class="vbg">' + vbPick(v, 'goto', 'map point') + vbPick(v, 'orbit', 'point · target') + vbPick(v, 'lookAt', 'camera') + vbBtn(v, 'circle', 'CIRCLE', 'here') + '</div>' +
       '<div class="vbg">' + vbBtn(v, 'return', 'RETURN', 'home', ' class="caution"') + vbBtn(v, 'land', 'LAND HERE', 'land', ' class="caution"') + '</div>' +
       (many ? '' : '<div class="vbg">' + '<button data-verb="hold" data-all="1" data-label="HOLD ALL" class="holdall" title="Press and hold 1.5 s: HOLD HERE for every vehicle. Each is checked against commands.json; vehicles not in a mission or a GO TO are left as they are">HOLD ALL<small>' + (s.vehicles || []).length + ' vehicles</small><i></i></button></div>');
@@ -1199,7 +1223,8 @@
       if (XY.on) setXY(false);
       var v = active(S.st);
       var what = { 'goto': 'goes there in GUIDED', orbit: 'orbits it at the present height', lookAt: 'points the camera at it' }[GO.verb];
-      toast('Press and hold a point on the map 1.5 s: ' + (v ? v.name : 'the vehicle') + ' ' + what + '. Stays on for more points · press the button again or Esc ends', 5000);
+      // ORBIT / LOOK AT: the targets list says it already, and a toast would sit under it
+      if (GO.verb === 'goto') toast('Press and hold a point on the map 1.5 s: ' + (v ? v.name : 'the vehicle') + ' ' + what + '. Stays on for more points · press the button again or Esc ends', 5000);
       gmRequest();
     } else {
       gpCancel(); gmClear(); $('gm-note').hidden = true;
@@ -1249,6 +1274,7 @@
       if (isOrb && (code === '2' || code === '1')) { map.removeLayer(mk); toast('ORBIT not sent: the ground there or on the way is above ' + v.name + "'s altitude less the clearance. Climb first", 7000); return; }
       var r = isOrb ? (Ops.orbitRadius ? Ops.orbitRadius(v) : 100) : 0;
       var oalt = Math.max(v.vclass === 'Plane' ? 30 : 5, Math.round(v.alt));
+      if (isOrb) orbitSent(v.key, g.ll.lat, g.ll.lng, r);
       send({ type: 'verb', verb: GO.verb, keys: !isOrb && setKeys().length > 1 ? S.set.slice() : [v.key], args: isOrb ? { lat: g.ll.lat, lon: g.ll.lng, value: r, alt: oalt, cam: true } : { lat: g.ll.lat, lon: g.ll.lng } });
       mk.setIcon(L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: '<div class="gpdone"></div>' }));
       setTimeout(function () { map.removeLayer(mk); }, 8000);
@@ -1450,6 +1476,41 @@
     mapAlertsApply();
     toast(S.mapAlerts ? 'Map alerts shown' : 'Map alerts hidden: the triangle flashes while any are active. A terrain impact warning still shows.', 3500);
   };
+  // ---------------------------------------------------------------- dark hover labels instead of the white system tooltips
+  // Any element with a title shows its text in a dark label (the map toolbox keeps its own, to the right).
+  (function () {
+    var tip = document.createElement('div'), cur = null, timer = 0;
+    tip.className = 'uitip'; tip.hidden = true; document.body.appendChild(tip);
+    function hideTip() { clearTimeout(timer); timer = 0; tip.hidden = true; cur = null; }
+    function place(el) {
+      var r = el.getBoundingClientRect();
+      tip.hidden = false;
+      var w = tip.offsetWidth, h = tip.offsetHeight;
+      var x = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+      var y = r.top - h - 8;
+      if (y < 6) y = r.bottom + 8;
+      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    }
+    document.addEventListener('mousemove', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('[title],[data-tip]') : null;
+      if (t && t.closest('.map-tools')) t = null;
+      if (t && t.hasAttribute('title')) {
+        var v = t.getAttribute('title');
+        if (v) t.dataset.tip = v; else delete t.dataset.tip;
+        t.removeAttribute('title');
+      }
+      if (!t || !t.dataset.tip) { hideTip(); return; }
+      if (t === cur && !tip.hidden) { if (tip.textContent !== t.dataset.tip) { tip.textContent = t.dataset.tip; place(t); } return; }
+      if (t === cur) return;
+      hideTip();
+      cur = t;
+      timer = setTimeout(function () { if (cur !== t || !document.body.contains(t)) return; tip.textContent = t.dataset.tip; place(t); }, 350);
+    }, true);
+    document.addEventListener('mousedown', hideTip, true);
+    document.addEventListener('mouseleave', hideTip);
+    addEventListener('blur', hideTip);
+  })();
+
   new MutationObserver(mapAlertsApply).observe($('zonehits'), { childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
   new MutationObserver(mapAlertsApply).observe($('terrhit'), { childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
   setTimeout(mapAlertsApply, 0);
@@ -1501,6 +1562,24 @@
   function confirmCommand(label, mode) {
     var v = active(S.st);
     if (!v || !v.connected) return;
+    // a command set (fleet group or ctrl-click): the mode goes to every connected vehicle in it
+    var keys = setKeys();
+    if (keys.length > 1) {
+      var vs = (S.st.vehicles || []).filter(function (x) { return keys.indexOf(x.key) >= 0 && x.connected; });
+      var go = vs.filter(function (x) { return String(x.mode || '').toUpperCase() !== mode.toUpperCase(); });
+      if (!go.length) { toast('Every vehicle in the set is already in ' + mode.toUpperCase(), 4000); return; }
+      confirmHold({
+        kicker: 'CONFIRM ACTION · COMMAND SET', title: label + ' · ' + go.length + ' vehicles', veh: go.map(function (x) { return x.name; }).join(', '),
+        facts: vs.map(function (x) {
+          var same = String(x.mode || '').toUpperCase() === mode.toUpperCase();
+          return [x.name, same ? 'already ' + mode.toUpperCase() : (x.mode || '?').toUpperCase() + '  →  ' + mode.toUpperCase() + ' · batt ' + (x.battPct >= 0 ? x.battPct + '%' : '--'), same ? 'caution' : null];
+        }),
+        hold: 'Hold to send ' + mode.toUpperCase() + ' to ' + go.length,
+        vdet: '<span class="muted">A vehicle whose firmware has no ' + esc(mode.toUpperCase()) + ' mode refuses it; the rest change.</span>',
+        onConfirm: function () { go.forEach(function (x, i) { setTimeout(function () { send({ type: 'setMode', key: x.key, mode: mode }); }, i * 150); }); }
+      });
+      return;
+    }
     var key = v.key;
     var facts = [['Mode change', (v.mode || '?').toUpperCase() + '  →  ' + mode.toUpperCase()],
       ['Distance home', fmtDist(v.distHome)],
@@ -1730,7 +1809,8 @@
     onState: function (f) { stateHooks.push(f); }, onScreen: function (f) { screenHooks.push(f); },
     confirmHold: confirmHold, profileSvg: profileSvg, planFit: null, planAddMode: null, u: U,
     fleetGroups: function () { return groupsOf((S.st && S.st.vehicles) || []); },
-    setKeys: function () { return setKeys().slice(); }
+    setKeys: function () { return setKeys().slice(); },
+    orbitSent: orbitSent
   };
 
   // UNITS selectors (MAP LAYERS); a change redraws what shows units

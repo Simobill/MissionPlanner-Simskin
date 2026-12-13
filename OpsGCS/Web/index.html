@@ -37,6 +37,8 @@
 </section>
 
 <section class="planbar plan-only" id="planbar">
+  <button class="pb-name" id="p-namebtn" title="The mission's name. Name it in Missions, then Save or Save as copy"><span class="lbl">MISSION</span><span id="p-namev" class="pb-namev">Untitled mission</span></button>
+  <div class="vsep"></div>
   <label class="pb-field"><span class="lbl">VEHICLE</span><select id="p-veh"></select></label>
   <label class="pb-field"><span class="lbl">NEW ITEM</span><select id="p-type"></select></label>
   <div class="pb-field"><label class="lbl" for="p-alt">NEW ITEM ALTITUDE</label>
@@ -489,7 +491,7 @@
 
 <div class="mpanel" id="mpanel" role="dialog" aria-label="Mission library" hidden>
   <div class="lp-hd"><span class="sec-title">MISSIONS</span><button id="mp-x" class="lp-x" aria-label="Close mission library">×</button></div>
-  <label class="mp-name"><span class="lbl">MISSION NAME</span><input id="p-name" class="pb-title" value="Untitled mission" spellcheck="false" autocomplete="off"></label>
+  <div class="mp-name"><label class="lbl" for="p-name">NAME TO SAVE UNDER</label><input id="p-name" value="Untitled mission" spellcheck="false" autocomplete="off" title="Save or Save as copy gives the mission this name"></div>
   <div class="mp-cur" id="mp-cur"></div>
   <div class="mp-actions">
     <button id="mp-save" class="pbtn primary">Save</button>

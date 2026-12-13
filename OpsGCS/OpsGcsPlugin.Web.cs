@@ -282,7 +282,8 @@ namespace MissionPlanner.OpsGCS
 
             st["layers"] = new JObject
             {
-                ["viewshed"] = _viewshed.Enabled,
+                // the camera source draws through CameraObserve, not the radio service: either counts as on
+                ["viewshed"] = _viewshed.Enabled || _camAuto,
                 ["source"] = _viewshed.Source.ToString(),
                 ["weather"] = _weather.Enabled,
                 ["vsStatus"] = _vsStatus
@@ -343,6 +344,7 @@ namespace MissionPlanner.OpsGCS
                 ["hdg"] = Math.Round(s.Heading, 1),
                 ["cog"] = Math.Round(r.Mav.cs.groundcourse, 1),
                 ["navBrg"] = Math.Round(r.Mav.cs.nav_bearing, 1),
+                ["tgtBrg"] = Math.Round(r.Mav.cs.target_bearing, 1), // with wpDist: where the autopilot is going (loiter / guided centre)
                 ["roll"] = Math.Round(s.Roll, 1),
                 ["pitch"] = Math.Round(s.Pitch, 1),
                 ["battPct"] = s.BatteryRemainingPct,
