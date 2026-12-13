@@ -23,6 +23,7 @@ namespace MissionPlanner.OpsGCS.Core
         public string Mode = "";
         public int MissionCount;     // includes home (item 0)
         public bool Engineer;
+        public int MavType;          // MAV_TYPE from the heartbeat (VTOL 19..25)
     }
 
     /// <summary>
@@ -51,11 +52,12 @@ namespace MissionPlanner.OpsGCS.Core
         public const string RoiNone = "roiNone";
         public const string Orbit = "orbit";
         public const string Land = "land";
+        public const string LandAt = "landAt";
 
         public static readonly string[] All =
         {
             Arm, Disarm, Takeoff, MissionStart, SetWp, Speed, Alt, Reboot, CalBaro, OrbitRadius, RtlAlt, GimbalLock, GimbalFollow, Goto,
-            Roi, RoiNone, Orbit, Land
+            Roi, RoiNone, Orbit, Land, LandAt
         };
 
         private static readonly HashSet<string> EngineerOnly = new HashSet<string> { Reboot, CalBaro };
@@ -218,6 +220,12 @@ namespace MissionPlanner.OpsGCS.Core
                 case RoiNone:
                     return null;
 
+                case LandAt:
+                    // copter: GO TO the point, then LAND; QuadPlane: there, then LOITER to QLAND (circles down over it)
+                    if (c.Class == VehicleClass.Copter || (c.Class == VehicleClass.Plane && IsVtol(c.MavType)))
+                        return !c.Armed ? "not armed: already down" : !c.InAir ? "airborne vehicles only" : null;
+                    return c.Class == VehicleClass.Plane ? "a fixed-wing plane lands only on its mission approach: use LAND HERE" : "land is for aircraft";
+
                 case Land:
                     if (c.Class == VehicleClass.Rover || c.Class == VehicleClass.Other)
                         return "land is for aircraft";
@@ -257,7 +265,9 @@ namespace MissionPlanner.OpsGCS.Core
         {
             { "TERRAIN_ENABLE", new[] { 0, 1 } },
             { "TERRAIN_FOLLOW", new[] { 0, 4095 } },
-            { "RTL_ALT_TYPE", new[] { 0, 1 } }
+            { "RTL_ALT_TYPE", new[] { 0, 1 } },
+            { "RTL_AUTOLAND", new[] { 0, 3 } },   // plane: RTL ends on the mission's landing approach
+            { "Q_RTL_MODE", new[] { 0, 3 } }      // QuadPlane: RTL ends in a vertical landing
         };
 
         /// <summary>Null when <paramref name="name"/> may be set to <paramref name="value"/> from the page; else why not.</summary>
@@ -398,6 +408,7 @@ namespace MissionPlanner.OpsGCS.Core
                 case RoiNone: return "CAMERA FREE";
                 case Orbit: return "ORBIT POINT r " + value.ToString("0", inv) + " m";
                 case Land: return "LAND";
+                case LandAt: return "LAND AT POINT";
             }
 
             return act;

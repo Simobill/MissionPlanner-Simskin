@@ -128,6 +128,13 @@ namespace MissionPlannerTests.OpsGCS
             Assert.AreEqual("QLAND", FlightActions.FindMode(new[] { "AUTO", "QLAND" }, "LOITER2QLAND", "QLAND"));
             Assert.AreEqual("DO_LAND_START", FlightActions.LandHow(VehicleClass.Plane, 1));
             Assert.IsNull(FlightActions.LandHow(VehicleClass.Rover, 10));
+            var v = 0.0;
+            var air = new ActionContext { Connected = true, Armed = true, InAir = true, Class = VehicleClass.Plane, MavType = 22 };
+            Assert.IsNull(FlightActions.Check(FlightActions.LandAt, ref v, false, air));
+            air.MavType = 1;
+            StringAssert.Contains(FlightActions.Check(FlightActions.LandAt, ref v, false, air), "mission approach");
+            air.Class = VehicleClass.Copter;
+            Assert.IsNull(FlightActions.Check(FlightActions.LandAt, ref v, false, air));
         }
     }
 }

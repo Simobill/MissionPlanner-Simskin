@@ -46,7 +46,7 @@ namespace MissionPlanner.OpsGCS
             var row = FindRow(key);
             var ctx = ActionContextFor(row);
             var why = FlightActions.Check(act, ref value, force, ctx);
-            if (why == null && (act == FlightActions.Goto || act == FlightActions.Orbit || act == FlightActions.Roi))
+            if (why == null && (act == FlightActions.Goto || act == FlightActions.Orbit || act == FlightActions.Roi || act == FlightActions.LandAt))
                 why = FlightActions.CheckGoto(tLat, tLon, row.Snapshot.Lat, row.Snapshot.Lon);
             var camOnCentre = m.Value<bool?>("cam") != false;
             var camName = (string)m["name"];
@@ -73,6 +73,13 @@ namespace MissionPlanner.OpsGCS
             {
                 lat = tLat;
                 lon = tLon;
+            }
+
+            if (act == FlightActions.LandAt)
+            {
+                var la = row.Snapshot.AltM;
+                Task.Run(() => RunLandAt(key, name, port, mav, cls, tLat, tLon, la));
+                return true;
             }
 
             if (act == FlightActions.Land)
@@ -250,6 +257,7 @@ namespace MissionPlanner.OpsGCS
                 InAir = FlightActions.LooksAirborne(s.Armed, s.AltM, s.GroundSpeedMs, cls),
                 Mode = s.Mode ?? "",
                 MissionCount = s.MissionCount,
+                MavType = (int)row.Mav.aptype,
                 Engineer = _role == OpsRole.Engineer
             };
         }
@@ -534,6 +542,63 @@ namespace MissionPlanner.OpsGCS
             _alerts.Add(name, fail == null ? HealthLevel.Ok : HealthLevel.Warning,
                 (emergency ? "LAND ALL: " : "LAND: ") + (fail == null ? did : "refused: " + fail));
             MainV2.instance.BeginInvokeIfRequired(() => PostActionResult(key, FlightActions.Land, fail == null, fail));
+        }
+
+        /// <summary>
+        /// LAND AT a point: GUIDED there at the present height, then land over it. Copter: LAND on arrival (within
+        /// 5 m). QuadPlane: within the loiter radius + 50 m, LOITER to QLAND, which circles down over the point to
+        /// Q_RTL_ALT and lands vertically at the centre. Driven from here: leaving GUIDED on the way (RC, failsafe,
+        /// another command) abandons it, and a lost link leaves it circling / holding the point in GUIDED.
+        /// </summary>
+        private void RunLandAt(string key, string name, MAVLinkInterface port, MAVState mav, VehicleClass cls, double lat, double lon, double altM)
+        {
+            string fail = null;
+            var sysid = (byte)mav.sysid;
+            var compid = mav.compid;
+            try
+            {
+                port.setGuidedModeWP(sysid, compid, new Locationwp { id = (ushort)MAVLink.MAV_CMD.WAYPOINT, lat = lat, lng = lon, alt = (float)Math.Max(cls == VehicleClass.Copter ? 10 : 40, altM) }, true);
+                NoteGotoTarget(key, lat, lon, altM);
+                var r = 5.0;
+                if (cls == VehicleClass.Plane)
+                {
+                    double lr = 80;
+                    if (mav.param.ContainsKey("WP_LOITER_RAD"))
+                        lr = Math.Abs(mav.param["WP_LOITER_RAD"].Value);
+                    r = lr + 50;
+                }
+
+                _alerts.Add(name, HealthLevel.Unknown, "LAND AT: going to the point (" + Math.Round(FlightActions.DistanceM(mav.cs.lat, mav.cs.lng, lat, lon)) + " m), lands on arrival");
+                var t0 = DateTime.UtcNow;
+                Thread.Sleep(2000);
+                while (true)
+                {
+                    Thread.Sleep(500);
+                    if (FlightActions.DistanceM(mav.cs.lat, mav.cs.lng, lat, lon) <= r)
+                        break;
+                    if (!string.Equals(mav.cs.mode, "Guided", StringComparison.OrdinalIgnoreCase))
+                        throw new Exception("mode changed to " + mav.cs.mode + " on the way; LAND AT abandoned");
+                    if ((DateTime.UtcNow - t0).TotalMinutes > 15)
+                        throw new Exception("point not reached in 15 min; holding it in GUIDED");
+                }
+
+                var modes = MissionPlanner.ArduPilot.Common.getModesList(mav.cs.firmware).Select(x => x.Value).ToList();
+                var m = cls == VehicleClass.Copter ? FlightActions.FindMode(modes, "LAND") ?? "LAND"
+                    : FlightActions.FindMode(modes, "LOITER2QLAND") ?? FlightActions.FindMode(modes, "QLAND") ?? "QLAND";
+                port.setMode(sysid, compid, m);
+                Thread.Sleep(2000);
+                Func<string, string> n = x => new string((x ?? "").ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray());
+                if (n(mav.cs.mode) != n(m))
+                    throw new Exception(m + " not entered at the point (now " + mav.cs.mode + ")");
+                Track(key, "land", "LAND AT", true, null);
+            }
+            catch (Exception ex)
+            {
+                fail = (ex.InnerException ?? ex).Message;
+            }
+
+            _alerts.Add(name, fail == null ? HealthLevel.Ok : HealthLevel.Warning, "LAND AT " + (fail == null ? "landing over the point" : "failed: " + fail));
+            MainV2.instance.BeginInvokeIfRequired(() => PostActionResult(key, FlightActions.LandAt, fail == null, fail));
         }
 
         /// <summary>Gimbal heading lock per vehicle as last commanded from here (true lock, false follow).</summary>

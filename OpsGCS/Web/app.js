@@ -550,8 +550,8 @@
     var by = {};
     vs.forEach(function (v) {
       if (v.roleTag) (by['r:' + v.roleTag] = by['r:' + v.roleTag] || { id: 'r:' + v.roleTag, label: v.roleTag, title: 'FLEET role ' + (v.roleName || v.roleTag), keys: [] }).keys.push(v.key);
-      var c = { Plane: 'FW', Copter: 'MR', Rover: 'UGV' }[v.vclass];
-      if (c) (by['c:' + c] = by['c:' + c] || { id: 'c:' + c, label: c, title: 'All ' + v.vclass.toLowerCase() + 's', keys: [] }).keys.push(v.key);
+      var c = isVtol(v) ? 'VTOL' : { Plane: 'FW', Copter: 'MR', Rover: 'UGV' }[v.vclass];
+      if (c) (by['c:' + c] = by['c:' + c] || { id: 'c:' + c, label: c, title: c === 'VTOL' ? 'All QuadPlanes' : 'All ' + v.vclass.toLowerCase() + 's', keys: [] }).keys.push(v.key);
     });
     Object.keys(by).sort().forEach(function (k) { if (by[k].keys.length > 1 || k[0] === 'r') g.push(by[k]); });
     return g;
@@ -1135,7 +1135,7 @@
       : '<div class="who">' + esc(v.name) + '<b>' + (v.task ? '<span class="tchip g-' + esc(v.task.group) + '">' + esc(v.task.text) + '</span>' : esc((v.mode || '').toUpperCase())) + '</b></div>') +
       '<div class="vbg">' + primary + more + '</div>' +   // HOLD HERE gone: ORBIT holds a vehicle on a point; HOLD ALL stays
       '<div class="vbg">' + vbPick(v, 'goto', 'map point') + vbPick(v, 'orbit', 'point · target') + vbPick(v, 'lookAt', 'camera') + vbBtn(v, 'circle', 'CIRCLE', 'here') + '</div>' +
-      '<div class="vbg">' + vbBtn(v, 'return', 'RETURN', 'home', ' class="caution"') + vbBtn(v, 'land', 'LAND HERE', 'land', ' class="caution"') + '</div>' +
+      '<div class="vbg">' + vbBtn(v, 'return', 'RETURN', 'home', ' class="caution"') + vbBtn(v, 'land', 'LAND HERE', 'land', ' class="caution"') + landAtBtn(v, many) + '</div>' +
       '<div class="vbg">' + (many ? '' : '<button data-verb="hold" data-all="1" data-label="HOLD ALL" class="holdall" title="Press and hold 1.5 s: every vehicle in a mission or a GO TO holds where it is (planes circle). The list shows each one before it is sent">HOLD ALL<small>' + (s.vehicles || []).length + ' vehicles</small><i></i></button>') +
       '<button data-cmd="landAll" data-all="1" data-label="LAND ALL" class="landall" title="Emergency: press and hold 1.5 s to see how each airborne vehicle comes down (copter straight down, QuadPlane circles down then vertical, plane on its mission approach), then hold again to send">LAND ALL<small>emergency</small><i></i></button></div>';
   }
@@ -1163,7 +1163,7 @@
     var verb = b.dataset.pick;
     var on = !(GO.on && GO.verb === verb);
     // list the targets first: arming redraws the bar, and a detached button has no position
-    if (on && verb !== 'goto' && Ops.showTargets) Ops.showTargets(b, verb === 'orbit' ? 'orbit' : 'cam');
+    if (on && (verb === 'orbit' || verb === 'lookAt') && Ops.showTargets) Ops.showTargets(b, verb === 'orbit' ? 'orbit' : 'cam');
     gotoArm(on, verb);
   });
 
@@ -1223,9 +1223,9 @@
     if (on) {
       if (XY.on) setXY(false);
       var v = active(S.st);
-      var what = { 'goto': 'goes there in GUIDED', orbit: 'orbits it at the present height', lookAt: 'points the camera at it' }[GO.verb];
+      var what = { 'goto': 'goes there in GUIDED', orbit: 'orbits it at the present height', lookAt: 'points the camera at it', landAt: 'flies there and lands over it' }[GO.verb];
       // ORBIT / LOOK AT: the targets list says it already, and a toast would sit under it
-      if (GO.verb === 'goto') toast('Press and hold a point on the map 1.5 s: ' + (v ? v.name : 'the vehicle') + ' ' + what + '. Stays on for more points · press the button again or Esc ends', 5000);
+      if (GO.verb === 'goto' || GO.verb === 'landAt') toast('Press and hold a point on the map 1.5 s: ' + (v ? v.name : 'the vehicle') + ' ' + what + '. Stays on for more points · press the button again or Esc ends', 5000);
       gmRequest();
     } else {
       gpCancel(); gmClear(); $('gm-note').hidden = true;
@@ -1287,6 +1287,7 @@
       toast('GO TO not sent: ' + (code === '2' ? 'the ground there' : 'the ground on the way') + ' is above ' + v.name + "'s altitude less the clearance. Climb first (ALT), or pick a point outside the red area", 7000);
       return;
     }
+    if (GO.verb === 'landAt') { map.removeLayer(mk); gotoArm(false); landAtConfirm(v, g.ll, code); return; }
     var cls = v.vclass, alt = cls === 'Rover' ? 0 : Math.max(cls === 'Plane' ? 30 : 5, Math.round(v.alt));
     var d = map.distance([v.lat, v.lon], g.ll);
     var brg = (Math.atan2((g.ll.lng - v.lon) * Math.cos(v.lat * Math.PI / 180), g.ll.lat - v.lat) * 180 / Math.PI + 360) % 360;
@@ -1422,19 +1423,53 @@
       });
     });
   }
+  /** LAND AT: copters and QuadPlanes, one at a time, airborne. */
+  function landAtBtn(v, many) {
+    if (many || !(v.vclass === 'Copter' || isVtol(v))) return '';
+    var on = GO.on && GO.verb === 'landAt', ok = v.armed && v.inAir;
+    return '<button class="goto caution' + (on ? ' on' : '') + '" data-pick="landAt"' + (ok ? '' : ' disabled') + ' title="' + esc(ok ? 'Click, then press and hold a map point 1.5 s: ' + v.name + ' flies there at its present height, then ' + (isVtol(v) ? 'circles down over it to Q_RTL_ALT and lands vertically' : 'lands straight down') : 'LAND AT: airborne vehicles only') + '">LAND AT<small>map point</small></button>';
+  }
+  function landAtConfirm(v, ll, code) {
+    if (code === '2' || code === '1') { toast('LAND AT not sent: the ground ' + (code === '2' ? 'there' : 'on the way') + ' is above ' + v.name + "'s altitude less the clearance. Climb first, or pick a point outside the red area", 7000); return; }
+    var vt = isVtol(v), d = map.distance([v.lat, v.lon], ll), t = v.gs > 2 ? d / v.gs : null;
+    var r = Math.abs(lp(v, 'WP_LOITER_RAD') || 80), qa = lp(v, 'Q_RTL_ALT') || 15;
+    var plan = { v: v, ok: true, draw: vt ? [['circle', [ll.lat, ll.lng], r, 'VTOL ↓ at ' + U.a(qa)]] : [['down', [ll.lat, ll.lng], 'LAND ↓']] };
+    plan.draw.push(['home', [v.lat, v.lon], [ll.lat, ll.lng]]);
+    drawLand([plan]);
+    var hits = Ops.zones && Ops.zones.pointHits ? Ops.zones.pointHits(ll.lat, ll.lng) : [];
+    var facts = [['Point', ll.lat.toFixed(6) + ', ' + ll.lng.toFixed(6) + ' · ' + fmtDist(d) + (t ? ' · about ' + fmtDur(t) : '')],
+      ['Then', vt ? 'GUIDED there at ' + U.a(v.alt) + ', circles down over it (radius ' + U.a(r) + ') to ' + U.a(qa) + ' (Q_RTL_ALT), hovers, lands vertically at the point'
+        : 'GUIDED there at ' + U.a(v.alt) + ', stops over it and lands straight down'],
+      ['Abandoned', 'if it leaves GUIDED on the way (RC, failsafe, another command); a lost link leaves it ' + (vt ? 'circling' : 'holding') + ' the point']];
+    hits.forEach(function (h) { facts.push(['WARNING', 'The point is inside ' + h.what + ' "' + h.name + '"', 'warning']); });
+    if (code === '9') facts.push(['Terrain', 'no terrain data there: not checked', 'caution']);
+    confirmHold({
+      mapView: true, kicker: 'CONFIRM LANDING · ' + (vt ? 'QUADPLANE' : 'COPTER'), title: 'Land ' + v.name + ' at this point', veh: v.name, facts: facts,
+      hold: 'Hold to send LAND AT', vdet: '<span class="muted">Drawn on the map: the way there and where it comes down.</span>',
+      onConfirm: function () { send({ type: 'action', key: v.key, act: 'landAt', lat: ll.lat, lon: ll.lng }); toast('LAND AT sent to ' + v.name, 4000); landClr = setTimeout(function () { lyrLand.clearLayers(); }, 30000); },
+      onCancel: function () { lyrLand.clearLayers(); }
+    });
+  }
   function landPreview(keys, emergency) {
     var vs = ((S.st && S.st.vehicles) || []).filter(function (x) { return keys.indexOf(x.key) >= 0 && x.connected && x.vclass !== 'Rover'; });
     var air = vs.filter(function (x) { return x.armed; });
     if (!air.length) { toast('No armed aircraft ' + (emergency ? 'to land' : 'selected: already down'), 4000); return; }
     var plans = air.map(function (x) { return landPlan(x, emergency); });
     var go = plans.filter(function (o) { return o.ok; });
+    // copters coming straight down close together
+    var cops = go.filter(function (o) { return o.v.vclass === 'Copter'; }), near = [];
+    for (var i = 0; i < cops.length; i++) for (var j = i + 1; j < cops.length; j++) {
+      var dd = map.distance([cops[i].v.lat, cops[i].v.lon], [cops[j].v.lat, cops[j].v.lon]);
+      if (dd < 15) near.push(cops[i].v.name + ' / ' + cops[j].v.name + ' ' + Math.round(dd) + ' m');
+    }
     drawLand(plans);
     confirmHold({
       mapView: true,
       kicker: emergency ? 'EMERGENCY · LAND ALL · ' + air.length : 'CONFIRM LANDING · ' + air.length,
       title: (emergency ? 'Land every aircraft' : 'Land ' + (air.length === 1 ? air[0].name : air.length + ' vehicles')) + (go.length < air.length ? ' (' + go.length + ' of ' + air.length + ')' : ''),
       veh: go.map(function (o) { return o.v.name; }).join(', ') || 'none',
-      facts: plans.map(function (o) { return [o.v.name + (isVtol(o.v) ? ' · VTOL' : o.v.vclass === 'Plane' ? ' · FW' : ' · ' + o.v.vclass.toUpperCase()), o.how, !o.ok ? 'warning' : o.warn ? 'caution' : null]; }),
+      facts: plans.map(function (o) { return [o.v.name + (isVtol(o.v) ? ' · VTOL' : o.v.vclass === 'Plane' ? ' · FW' : ' · ' + o.v.vclass.toUpperCase()), o.how, !o.ok ? 'warning' : o.warn ? 'caution' : null]; })
+        .concat(near.length ? [['SPACING', 'Copters landing within 15 m of each other: ' + near.join(', ') + '. Move one with GO TO first, or LAND AT a clear point', 'caution']] : []),
       hold: go.length ? 'Hold to LAND ' + go.length : 'Nothing can be sent',
       vdet: '<span class="muted">Drawn on the map: where each one comes down. ' + (emergency ? 'Vehicles on the ground are left alone.' : 'Each is checked again when it is sent.') + '</span>',
       onConfirm: function () {
@@ -1446,6 +1481,22 @@
       onCancel: function () { lyrLand.clearLayers(); }
     });
   }
+  /** Engineer: one press to make RETURN end on the ground (QuadPlane Q_RTL_MODE 1; plane RTL_AUTOLAND 1 when its mission has an approach). */
+  function rtlFixes(vs) {
+    if (!S.st || S.st.role !== 'ENGINEER') return '';
+    var b = [];
+    vs.forEach(function (x) {
+      if (isVtol(x) && !(lp(x, 'Q_RTL_MODE') >= 1) && lp(x, 'Q_RTL_MODE') != null) b.push('<button class="vfix" data-key="' + esc(x.key) + '" data-p="Q_RTL_MODE" data-v="1">' + esc(x.name) + ': Q_RTL_MODE 1 (land vertically at home)</button>');
+      else if (x.vclass === 'Plane' && !isVtol(x) && !(lp(x, 'RTL_AUTOLAND') >= 1) && lp(x, 'RTL_AUTOLAND') != null && x.landing && x.landing.landStart != null) b.push('<button class="vfix" data-key="' + esc(x.key) + '" data-p="RTL_AUTOLAND" data-v="1">' + esc(x.name) + ': RTL_AUTOLAND 1 (land on the mission approach)</button>');
+    });
+    return b.length ? '<div class="vfixes"><span class="muted">Engineer · make RETURN land:</span>' + b.join('') + '</div>' : '';
+  }
+  $('dlg-vdet').addEventListener('click', function (e) {
+    var b = e.target.closest('button.vfix');
+    if (!b || b.disabled) return;
+    send({ type: 'paramSet', key: b.dataset.key, name: b.dataset.p, value: +b.dataset.v });
+    b.disabled = true; b.textContent += ' · sent';
+  });
   /** RETURN: whether each one lands at home or circles there, from its parameters. */
   function returnPreview(keys) {
     var vs = ((S.st && S.st.vehicles) || []).filter(function (x) { return keys.indexOf(x.key) >= 0 && x.connected; });
@@ -1467,7 +1518,7 @@
       mapView: true,
       kicker: 'CONFIRM RETURN · ' + vs.length, title: 'Return ' + (go.length === 1 ? go[0].name : go.length + ' vehicles') + ' home',
       veh: go.map(function (x) { return x.name; }).join(', '), facts: facts, hold: 'Hold to send RETURN',
-      vdet: '<span class="muted">Whether RETURN ends on the ground is set on each vehicle: RTL_AUTOLAND (plane), Q_RTL_MODE (QuadPlane). Copters always land.</span>',
+      vdet: '<span class="muted">Whether RETURN ends on the ground is set on each vehicle: RTL_AUTOLAND (plane), Q_RTL_MODE (QuadPlane). Copters always land.</span>' + rtlFixes(vs),
       onConfirm: function () { send({ type: 'verb', verb: 'return', keys: go.map(function (x) { return x.key; }), args: {} }); }
     });
   }

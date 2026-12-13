@@ -412,9 +412,11 @@
       else if (prof.pending) { add('pending', 'Waiting: ' + prof.pending); pending = true; }
       else if (prof.error) { add('fail', 'Terrain check failed: ' + prof.error, { ovr: 1 }); overridable++; }
       else {
-        var lowLegs = [];
+        var lowLegs = [], appr = approachSeqs();
         (prof.legs || []).forEach(function (l) {
           if (!l.checked || l.minClear == null) return;
+          // the landing approach descends on purpose: there only going into the ground counts
+          if (appr[l.to]) { if (l.minClear < 0) { add('fail', 'Landing approach leg to item ' + l.to + ' goes ' + U.a(-l.minClear) + ' into terrain: raise it or move the approach', { ovr: 1, seq: l.to }); overridable++; } return; }
           if (lowest == null || l.minClear < lowest) lowest = l.minClear;
           if (l.minClear < minC) lowLegs.push(l);
         });
@@ -444,6 +446,7 @@
       var rover = v && /rover|boat/i.test(v.firmware || '');
       if (!rover && first && first.cmd !== 22 && first.cmd !== 84 && !(v && v.armed)) add('caution', 'First item is not a TAKEOFF');
       if (!rover) overridable += landingChecks(v, add);
+      if (!rover) overridable += takeoffKind(v, add);
     }
     takeoffChecks(v, add);
     terrainChecks(v, add);
@@ -468,6 +471,13 @@
     if (v.vclass === 'Copter') return 'copter';
     if (v.vclass === 'Plane') return v.landing && (v.landing.vtol || v.landing.Q_ENABLE > 0) ? 'quad' : 'fw';
     return null;
+  }
+  /** Seq numbers (1-based) of the legs that make up the plane's landing approach: after DO_LAND_START, up to LAND. */
+  function approachSeqs() {
+    var o = {}, li = lastNav();
+    if (li < 0 || P.items[li].cmd !== 21) return o;
+    for (var i = li - 1; i >= 0; i--) { if (P.items[i].cmd === 189) { for (var k = i + 1; k <= li; k++) o[k + 1] = 1; break; } }
+    return o;
   }
   function lastNav() {
     for (var i = P.items.length - 1; i >= 0; i--) if (FLOWN[P.items[i].cmd] || P.items[i].cmd === 20) return i;
@@ -551,6 +561,19 @@
     });
     return ovr;
   }
+  /** TAKEOFF vs VTOL_TAKEOFF for the airframe. */
+  function takeoffKind(v, add) {
+    var af = airframe(v), ovr = 0;
+    P.items.forEach(function (it, i) {
+      if (it.cmd === 22 && af === 'quad') add('caution', 'Item ' + (i + 1) + ' TAKEOFF on a QuadPlane is a fixed-wing (runway / catapult) take-off. For a vertical take-off use VTOL_TAKEOFF', { seq: i + 1, fix: { label: 'Make it VTOL_TAKEOFF', fn: function () { pushUndo(); it.cmd = 84; it.p1 = 0; changed(); } } });
+      if (it.cmd === 84 && (af === 'fw' || af === 'copter')) {
+        add('fail', 'Item ' + (i + 1) + ' VTOL_TAKEOFF is for QuadPlanes: this ' + (af === 'fw' ? 'plane' : 'copter') + ' would not take off', { ovr: 1, seq: i + 1, fix: { label: 'Make it TAKEOFF', fn: function () { pushUndo(); it.cmd = 22; it.p1 = af === 'fw' ? 15 : 0; changed(); } } });
+        ovr++;
+      }
+      if (it.cmd === 84 && af === 'quad') add('ok', 'VTOL_TAKEOFF: climbs vertically to ' + U.a(it.alt) + ', then transitions to forward flight');
+    });
+    return ovr;
+  }
   /** Fixed-wing approach: DO_LAND_START before it, long enough, a glide the plane can fly, into the wind. */
   function approachChecks(v, li, add) {
     var ovr = 0, land = P.items[li], ls = -1;
@@ -559,7 +582,7 @@
     for (var j = li - 1; j >= 0; j--) if (flownPos(P.items[j])) { prev = j; break; }
     if (ls < 0) {
       add('caution', 'No DO_LAND_START before the landing: RTL (RTL_AUTOLAND), LAND HERE and LAND ALL cannot find the approach', {
-        seq: li + 1, fix: prev >= 0 ? { label: 'Insert DO_LAND_START before item ' + (prev + 1), fn: function () { pushUndo(); var a = P.items[prev]; P.items.splice(prev, 0, { cmd: 189, frame: 3, lat: a.lat, lon: a.lon, alt: 0, p1: 0, p2: 0, p3: 0, p4: 0 }); remapJumps(prev, 1); changed(); } } : null
+        seq: li + 1, fix: prev >= 0 ? { label: 'Insert DO_LAND_START before item ' + (prev + 1), fn: function () { pushUndo(); var a = P.items[prev]; P.items.splice(prev, 0, { cmd: 189, frame: 3, lat: a.lat, lon: a.lon, alt: 0, p1: 0, p2: 0, p3: 0, p4: 0 }); renumberJumps(prev, 1); changed(); } } : null
       });
     }
     if (prev < 0 || !hasPos(land)) return ovr;
@@ -581,10 +604,6 @@
       else add('ok', 'Approach ' + pad3(crs) + '° into the wind (headwind ' + U.s(head, 1) + ')');
     }
     return ovr;
-  }
-  /** Items were inserted at index at (0-based): DO_JUMP targets at or after it move by n. */
-  function remapJumps(at, n) {
-    P.items.forEach(function (x) { if (x.cmd === 177 && x.p1 >= at + 1 && x !== P.items[at]) x.p1 += n; });
   }
   /** Turn the approach (items from..li) round the touchdown so the plane lands heading into the wind. */
   function rotateApproach(from, li, windFrom) {
@@ -1151,6 +1170,33 @@
 
   // map ------------------------------------------------------------
   var mapSig = '';
+  /** Where the mission comes down, on the PLAN map: the approach (plane), the descent circle (QuadPlane), RTL home. */
+  function drawLanding() {
+    var li = lastNav(), last = li >= 0 ? P.items[li] : null, v = Ops.active(), af = airframe(v), ld = (v && v.landing) || {};
+    if (!last) return;
+    var col = '#FF8A8A';
+    var tip = function (ll, text) { L.marker(ll, { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div class="landlbl">' + esc(text) + '</div>' }) }).addTo(lyr); };
+    if (last.cmd === 21 && hasPos(last)) {
+      var ls = -1;
+      for (var i = li - 1; i >= 0; i--) if (P.items[i].cmd === 189) { ls = i; break; }
+      var pts = [];
+      for (var k = ls >= 0 ? ls : li; k <= li; k++) if (flownPos(P.items[k])) pts.push([P.items[k].lat, P.items[k].lon]);
+      if (pts.length > 1) L.polyline(pts, { color: col, weight: 9, opacity: .28, interactive: false }).addTo(lyr);
+      L.circleMarker([last.lat, last.lon], { radius: 9, color: col, weight: 2.5, fill: true, fillColor: col, fillOpacity: .35, interactive: false }).addTo(lyr);
+      tip([last.lat, last.lon], af === 'quad' ? 'TOUCHDOWN · runway (fixed-wing landing)' : 'TOUCHDOWN' + (ls < 0 && af !== 'copter' ? ' · no DO_LAND_START' : ''));
+    } else if (last.cmd === 85 && hasPos(last)) {
+      var r = Math.abs(ld.WP_LOITER_RAD || 80), qa = ld.Q_RTL_ALT || 15;
+      L.circle([last.lat, last.lon], { radius: r, color: col, weight: 2, dashArray: '8 6', fill: true, fillColor: col, fillOpacity: .05, interactive: false }).addTo(lyr);
+      L.circleMarker([last.lat, last.lon], { radius: 6, color: col, weight: 2, fillColor: '#05080C', fillOpacity: 1, interactive: false }).addTo(lyr);
+      tip([last.lat, last.lon], 'VTOL ↓ hovers, lands vertically');
+    } else if (last.cmd === 20 && P.home) {
+      var lands = af === 'copter' || (af === 'quad' && ld.Q_RTL_MODE >= 1) || (af === 'fw' && ld.RTL_AUTOLAND >= 1 && P.items.some(function (x) { return x.cmd === 189; }));
+      var from = null;
+      for (var j = li; j >= 0; j--) if (flownPos(P.items[j])) { from = P.items[j]; break; }
+      if (from) L.polyline([[from.lat, from.lon], [P.home.lat, P.home.lon]], { color: lands ? col : '#F2C46D', weight: 2, dashArray: '6 6', interactive: false }).addTo(lyr);
+      tip([P.home.lat, P.home.lon], !af ? 'RTL → home' : lands ? 'RTL → lands at home' : 'RTL → circles home, does NOT land');
+    }
+  }
   function renderMap(c) {
     var bad = badSeqs(c);
     var s = JSON.stringify([P.items, P.home, P.sel, P.homeSel, bad]);
@@ -1160,6 +1206,7 @@
     var line = [];
     if (P.home) line.push([P.home.lat, P.home.lon]);
     P.items.forEach(function (it) { if (flownPos(it)) line.push([it.lat, it.lon]); });
+    drawLanding();
     if (line.length > 1) L.polyline(line, { color: '#E0A832', weight: 2.5, opacity: .95, interactive: false }).addTo(lyr);
     // "+" in the middle of each leg: click to insert a waypoint there, or drag it to where it should go
     var legs = [], prev = P.home ? { lat: P.home.lat, lon: P.home.lon, i: -1, alt: null, frame: null } : null;
