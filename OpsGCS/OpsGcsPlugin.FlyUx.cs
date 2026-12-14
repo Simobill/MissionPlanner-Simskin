@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
+using MissionPlanner.Controls;
 using MissionPlanner.OpsGCS.Core;
 using MissionPlanner.OpsGCS.UI;
 using MissionPlanner.Utilities;
