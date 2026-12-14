@@ -22,6 +22,33 @@ namespace MissionPlanner.OpsGCS.Core
 
         /// <summary>Height above the ground that makes a vehicle "airborne" for the impact check, metres.</summary>
         public double AirborneM { get; set; } = 20;
+
+        /// <summary>
+        /// Vehicles (MAVLink system ids, comma-separated; "*" = all) that escape by themselves on a terrain WARNING:
+        /// after EscapeDelaySec without a cancel, ORBIT on the clear side at the radius the maximum bank allows, or
+        /// HOLD when no such circle is clear (decision 14 Dec). Empty = alert only. Engineer setting.
+        /// </summary>
+        public string EscapeSysids { get; set; } = "";
+
+        /// <summary>Countdown before the automatic escape, seconds; the operator can cancel it in FLY.</summary>
+        public double EscapeDelaySec { get; set; } = 5;
+
+        public bool EscapeFor(int sysid)
+        {
+            var s = (EscapeSysids ?? "").Trim();
+            if (s.Length == 0)
+                return false;
+            if (s == "*")
+                return true;
+            foreach (var p in s.Split(new[] { ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                int n;
+                if (int.TryParse(p, out n) && n == sysid)
+                    return true;
+            }
+
+            return false;
+        }
     }
 
     public enum TerrainLevel

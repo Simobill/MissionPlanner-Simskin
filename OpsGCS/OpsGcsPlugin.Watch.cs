@@ -30,6 +30,11 @@ namespace MissionPlanner.OpsGCS
             public double? Agl;   // height above SRTM ground at the last check (armed aircraft only)
             public DateTime LastAirborne = DateTime.MinValue;
             public int ImpactTicks;
+
+            // automatic escape (decision 14 Dec): countdown from the WARNING, cancel from FLY
+            public DateTime? EscapeAt;
+            public bool EscapeCancelled, EscapeDone;
+            public int Sysid;
         }
 
         private readonly ConcurrentDictionary<string, TerrainState> _terrain = new ConcurrentDictionary<string, TerrainState>();
@@ -61,6 +66,7 @@ namespace MissionPlanner.OpsGCS
                     CanHover = cls == VehicleClass.Copter || (cls == VehicleClass.Plane && mode.StartsWith("Q", StringComparison.OrdinalIgnoreCase))
                 }));
                 names[key] = r.Name;
+                _terrain.GetOrAdd(key, _ => new TerrainState()).Sysid = (int)r.Mav.sysid;
             }
 
             foreach (var k in _terrain.Keys.ToList())
@@ -120,6 +126,7 @@ namespace MissionPlanner.OpsGCS
             var before = st.Level;
             st.Level = lvl;
             st.Last = lvl == v.Level ? v : st.Last;
+            EscapeOnLevel(name, st, before, lvl);
             if (lvl > before && lvl != TerrainLevel.None)
             {
                 var text = v.Text;
@@ -150,6 +157,7 @@ namespace MissionPlanner.OpsGCS
                 ["text"] = st.Last.Text,
                 ["agl"] = st.Last.AglM.HasValue ? Math.Round(st.Last.AglM.Value) : (double?)null
             };
+            EscapeTick(r, st, (JObject)vj["terrWarn"]);
         }
 
         // ------------------------------------------------------------------ camera footprint

@@ -84,6 +84,13 @@ namespace MissionPlanner.OpsGCS
             v["fleetRole"] = b.Role;
             v["roleName"] = (string)role["name"];
             v["roleTag"] = (string)role["role"] ?? "";
+            // endurance inputs (decision 14 Dec): FLY falls back on these without BATT_CAPACITY, PLAN uses them
+            var perf = new JObject();
+            foreach (var n in new[] { "cruiseMs", "enduranceMin", "reservePct" })
+                if (role[n] != null && (role[n].Type == JTokenType.Float || role[n].Type == JTokenType.Integer))
+                    perf[n] = role[n].Value<double>();
+            if (perf.Count > 0)
+                v["perf"] = perf;
         }
 
         private bool HandleFleetMessage(string type, JObject m)

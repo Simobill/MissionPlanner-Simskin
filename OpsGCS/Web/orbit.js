@@ -1,5 +1,5 @@
 // HCDI GCS · FLY: orbit a point and point the camera.
-// - Right-click on the FLY map: Go to here · Orbit here (camera on the centre) · Point camera here · Camera free.
+// - No right-click menu: map points are picked only by the mode-bar hold (terrain-masked).
 // - Mode bar TARGET: zone objects (threats, units, no-fly centres) within sensor range, with terrain line of
 //   sight from the vehicle; ORBIT or CAMERA on each. Orbiting inside a threat's reach is flagged.
 // - Mode bar ORBIT (LOITER / CIRCLE): the camera goes to the orbit's centre on the ground.
@@ -78,47 +78,23 @@
     });
   }
 
-  // ---------------------------------------------------------------- right-click on the FLY map
-  var ctxLL = null;
-  map.on('contextmenu', function (e) {
-    if (Ops.screen() !== 'FLY') return;
-    var v = veh();
-    if (!v) { Ops.toast('Select a connected vehicle first', 2500); return; }
-    ctxLL = e.latlng;
-    var oe = e.originalEvent;
-    show(oe.clientX, oe.clientY,
-      '<div class="hd">' + esc(v.name) + ' · ' + Ops.fmtDist(dist(v, e.latlng)) + ' away</div>' +
-      '<button class="it" data-a="goto">Go to here<small>GUIDED at the present height</small></button>' +
-      (air(v) ? '<button class="it" data-a="orbit">Orbit here<small>radius ' + U.a(radius(v)) + ', camera on the centre</small></button>' : '') +
-      '<button class="it" data-a="cam">Point camera here<small>camera on this ground point</small></button>' +
-      '<button class="it" data-a="free">Camera free<small>clear the camera point</small></button>');
-  });
+  // No right-click menu on the FLY map (decision 14 Dec): GO TO, ORBIT and LOOK AT go only through the mode bar
+  // and a 1.5 s hold on the map point, which carries the terrain mask. Camera free is in LOOK AT.
+  map.on('contextmenu', function (e) { if (e.originalEvent) e.originalEvent.preventDefault(); });
   menu.addEventListener('click', function (e) {
     var b = e.target.closest('button[data-a]');
     if (!b) return;
     var v = veh(), a = b.dataset.a;
     hide();
     if (!v) return;
-    var t = b.dataset.lat ? L.latLng(+b.dataset.lat, +b.dataset.lon) : ctxLL;
+    var t = b.dataset.lat ? L.latLng(+b.dataset.lat, +b.dataset.lon) : null;
     var name = b.dataset.name || null, reach = +(b.dataset.reach || 0);
-    if (a === 'goto') gotoHere(v, t);
+    if ((a === 'orbit' || a === 'cam') && !t) return;
     if (a === 'orbit') orbit(v, t, name, reach);
     if (a === 'cam') camera(v, t, name);
     if (a === 'free') cameraFree(v);
     if (a === 'gim' && Ops.actionConfirm) Ops.actionConfirm(v.gimLock ? 'gimbalFollow' : 'gimbalLock');
   });
-  function gotoHere(v, ll) {
-    var alt = v.vclass === 'Rover' ? 0 : Math.max(v.vclass === 'Plane' ? 30 : 5, Math.round(v.alt));
-    mark(ll, 0);
-    Ops.confirmHold({
-      title: 'Go to this point', veh: v.name, hold: 'Hold to send GO TO', vdet: vdet(v),
-      facts: [['Target', ll.lat.toFixed(6) + ', ' + ll.lng.toFixed(6)], ['Distance', Ops.fmtDist(dist(v, ll))],
-        ['Mode', (v.mode || '?').toUpperCase() + '  →  GUIDED']].concat(v.vclass === 'Rover' ? [] : [['Altitude', U.a(alt) + ' rel (present height)']]),
-      onConfirm: function () { sendVerb(v, 'goto', { lat: ll.lat, lon: ll.lng, value: alt }, 'goto'); },
-      onCancel: function () { marks.clearLayers(); }
-    });
-  }
-
   // ---------------------------------------------------------------- TARGET list (mode bar)
   var tgAt = null;
   function showTargets(b, only) {

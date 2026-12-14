@@ -58,7 +58,8 @@ namespace MissionPlanner.OpsGCS
                 ["terrain"] = new JObject
                 {
                     ["enabled"] = _cfg.Terrain.Enabled, ["lookahead"] = _cfg.Terrain.LookaheadSec, ["warn"] = _cfg.Terrain.WarnSec,
-                    ["clearance"] = _cfg.Terrain.ClearanceM
+                    ["clearance"] = _cfg.Terrain.ClearanceM,
+                    ["escape"] = _cfg.Terrain.EscapeSysids ?? "", ["escapeSec"] = _cfg.Terrain.EscapeDelaySec
                 },
                 ["link"] = new JObject { ["gcsId"] = (int)MAVLinkInterface.gcssysid, ["rates"] = rates },
                 ["map"] = new JObject
@@ -136,11 +137,14 @@ namespace MissionPlanner.OpsGCS
                         WarnSec = v.Value<double?>("warn") ?? _cfg.Terrain.WarnSec,
                         ClearanceM = v.Value<double?>("clearance") ?? _cfg.Terrain.ClearanceM,
                         GroundM = _cfg.Terrain.GroundM,
-                        AirborneM = _cfg.Terrain.AirborneM
+                        AirborneM = _cfg.Terrain.AirborneM,
+                        EscapeSysids = (string)v["escape"] ?? _cfg.Terrain.EscapeSysids,
+                        EscapeDelaySec = v.Value<double?>("escapeSec") ?? _cfg.Terrain.EscapeDelaySec
                     });
                     _cfg.Terrain = t;
                     why = OpsPrefs.Save(_cfg, Settings.GetUserDataDirectory());
-                    done = t.Enabled ? "Terrain warning: " + Math.Round(t.LookaheadSec) + " s look-ahead, warning at " + Math.Round(t.WarnSec) + " s, clearance " + Math.Round(t.ClearanceM) + " m"
+                    done = t.Enabled ? "Terrain warning: " + Math.Round(t.LookaheadSec) + " s look-ahead, warning at " + Math.Round(t.WarnSec) + " s, clearance " + Math.Round(t.ClearanceM) + " m" +
+                                       (t.EscapeSysids.Length > 0 ? "; automatic escape for " + (t.EscapeSysids == "*" ? "every vehicle" : "sysid " + t.EscapeSysids) + " after " + Math.Round(t.EscapeDelaySec) + " s" : "; no automatic escape")
                         : "Terrain warning off";
                 }
                 else if (section == "link")

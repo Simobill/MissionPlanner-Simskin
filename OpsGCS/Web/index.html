@@ -29,12 +29,7 @@
   <div class="clock mono" id="clock">--:--:--Z</div>
 </header>
 
-<section class="strip fly-only" id="strip">
-  <div class="cell w120"><div class="lbl">VEHICLE</div><div class="val mono accent" id="s-veh">NO VEHICLE</div></div>
-  <div class="cell w150"><div class="lbl">MODE</div><div class="val mono" id="s-mode">--</div></div>
-  <div class="cell w120"><div class="lbl">STATE</div><div class="val mono" id="s-state">--</div></div>
-  <div class="cells" id="s-health"></div>
-</section>
+<!-- FLY: no top health strip (decision 14 Dec): each fleet card opens to the full health and vehicle data -->
 
 <section class="planbar plan-only" id="planbar">
   <button class="pb-name" id="p-namebtn" title="The mission's name. Name it in Missions, then Save or Save as copy"><span class="lbl">MISSION</span><span id="p-namev" class="pb-namev">Untitled mission</span></button>
@@ -84,8 +79,6 @@
     <div class="sec-title" id="fleet-title">FLEET · 0</div>
     <div class="fgroups" id="fleet-groups" aria-label="Command set"></div>
     <div id="fleet" class="fleet"></div>
-    <div class="sec-title bordered" id="health-title">HEALTH</div>
-    <div id="health" class="health-grid"></div>
   </aside>
 
   <main class="mapwrap" id="mapwrap">
@@ -305,7 +298,7 @@
             <div class="tl-folder mono" id="ct-path">commands.json</div>
             <div class="tl-btns"><button class="pbtn small" id="ct-edit">Edit commands.json</button><button class="pbtn small" id="ct-folder">Show file</button><button class="pbtn small" id="ct-reload">Reload</button></div>
             <div class="fl-err" id="ct-err" hidden></div>
-            <div class="hint">What each operational verb (START, HOLD HERE, RETURN …) sends to each vehicle type: flight modes, MAV_CMD commands with their parameters, and what to try if one is refused. Saved changes reload by themselves. The mode bar shows each button's translation on hover.</div>
+            <div class="hint">What each operational verb (START, ORBIT, RETURN …) sends to each vehicle type: flight modes, MAV_CMD commands with their parameters, and what to try if one is refused. Saved changes reload by themselves. The mode bar shows each button's translation on hover.</div>
           </div>
         </div>
         <div class="pf-card"><div class="pf-t">SEVERAL VEHICLES <span class="pf-tag">interim, until Lua swarming</span></div>
@@ -347,6 +340,8 @@
             <label>Look-ahead s<input id="tw-look" class="mono" inputmode="decimal" autocomplete="off"></label>
             <label>Warning within s<input id="tw-warn" class="mono" inputmode="decimal" autocomplete="off"></label>
             <label>Caution below m above ground<input id="tw-clr" class="mono" inputmode="decimal" autocomplete="off"></label>
+            <label title="On a terrain WARNING these vehicles ORBIT on the clear side at the radius their maximum bank allows, or HOLD when no circle is clear, after the countdown unless the operator cancels">Automatic escape (sysids)<input id="tw-esc" class="mono" placeholder="1,3 · * = all · empty = alert only" autocomplete="off" spellcheck="false"></label>
+            <label>Escape countdown s<input id="tw-escs" class="mono" inputmode="decimal" autocomplete="off"></label>
             <div class="row"><button class="pbtn" data-save="terrain">Save</button></div>
           </div>
         </div>
@@ -422,15 +417,18 @@
     <div class="armrow" id="armrow"></div>
     <div class="cmds" id="cmds"></div>
     <div class="acts" id="acts"></div>
-    <div class="note">Every action asks for a hold-to-confirm.</div>
-
-    <div class="sec-title bordered" id="alerts-title">ALERTS · 0</div>
-    <div class="alerts" id="alerts"></div>
   </aside>
 </div>
 
-<footer class="timeline fly-only">
-  <div class="tl-head mono">
+<footer class="timeline fly-only" id="flyfoot">
+  <div class="tl-head btabs" role="tablist" aria-label="Bottom panel">
+    <button role="tab" data-bt="terrain" class="on" aria-selected="true">TERRAIN</button>
+    <button role="tab" data-bt="alerts" aria-selected="false">ALERTS <b class="abadge mono" id="alerts-n"></b></button>
+    <button role="tab" data-bt="live" aria-selected="false" title="Every live value of the selected vehicle, as in Mission Planner's Status tab">LIVE DATA</button>
+    <span class="grow"></span><span class="bt-hint muted">click the bar to fold</span>
+  </div>
+  <div class="bpane" data-bp="terrain">
+  <div class="tl-stats mono">
     <span class="tl-title" id="tl-title">MISSION</span>
     <span><i>WP</i> <b id="m-wp">--</b></span>
     <span><i>TO WP</i> <b id="m-towp">--</b></span>
@@ -443,6 +441,12 @@
     <b class="accent" id="m-pct">0%</b>
   </div>
   <svg id="profile" preserveAspectRatio="none" role="img" aria-label="Altitude profile along the mission"></svg>
+  </div>
+  <div class="bpane" data-bp="alerts" hidden><div class="alerts" id="alerts"></div></div>
+  <div class="bpane" data-bp="live" hidden>
+    <div class="live-hd"><input id="live-q" class="mono" placeholder="Search a value (alt, batt, ekf, vibe…)" autocomplete="off" spellcheck="false"><span class="muted" id="live-who"></span></div>
+    <div class="live mono" id="live"></div>
+  </div>
 </footer>
 
 <footer class="timeline plan-only">
@@ -568,6 +572,7 @@
 <script src="actions.js"></script>
 <script src="sim.js"></script>
 <script src="orbit.js"></script>
+<script src="endurance.js"></script>
 <script src="grid.js"></script>
 <script src="vendor/milsymbol/milsymbol.js"></script>
 <script src="app6.js"></script>

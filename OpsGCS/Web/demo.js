@@ -30,6 +30,17 @@ window.OpsDemo = (function () {
       battPct: batt, battV: 23.9, linkPct: link, wp: wp, wpCount: wp ? 7 : 0, wpDist: 640, distHome: 7420, distTrav: 18650, timeInAir: 1384,
       windFrom: 284, windMs: 10.8, home: { lat: 37.990, lon: 23.640 }, health: health, worst: worst };
   }
+  var liveOn = false, pageAlerts = [];
+  function liveItems(v) {
+    var o = [], add = function (k, x) { o.push([k, String(x)]); };
+    ['alt', 'altAmsl', 'gs', 'as', 'vs', 'hdg', 'roll', 'pitch', 'battPct', 'battV', 'linkPct', 'wp', 'wpDist', 'distHome', 'timeInAir', 'windFrom', 'windMs', 'lat', 'lon'].forEach(function (k) { add(k, v[k]); });
+    var d = v.det || {};
+    add('current', d.battA); add('battery_usedmah', Math.round(d.battUsed)); add('satcount', d.sats); add('gpshdop', d.hdop);
+    ['vibex', 'vibey', 'vibez'].forEach(function (k, i) { add(k, (d.vibe || [])[i]); });
+    ['ekfvelv', 'ekfposhor', 'ekfposvert', 'ekfcompv'].forEach(function (k, i) { add(k, [d.ekf.vel, d.ekf.posH, d.ekf.posV, d.ekf.comp][i]); });
+    for (var i = 0; i < 40; i++) add('ch' + (i % 16 + 1) + (i < 16 ? 'in' : i < 32 ? 'out' : 'trim'), 1500 + ((i * 37) % 400));
+    return o.sort(function (a, b) { return a[0].toLowerCase() < b[0].toLowerCase() ? -1 : 1; });
+  }
   function state() {
     var t = (Date.now() - t0) / 1000;
     var vs = [
@@ -41,6 +52,19 @@ window.OpsDemo = (function () {
         [H('LINK', 3, '45%', 'GCS packet reception'), H('BATT', 3, '18%', '21.2 V, 6.0 A', '21.2 V · 6.0 A'), H('GPS', 1, '3D', '12 sats, HDOP 1.1', '12 sats · HDOP 1.1'), H('EKF', 1, '0.30', 'Max EKF variance ratio'), H('VIBE', 1, '9', 'X 4 Y 6 Z 9 m/s²', 'X 4 Y 6 Z 9')], 0)
     ];
     vs[1].zones = ['Exposed to MANPADS 1 · 2.4 km, line of sight'];
+    // 14 Dec: card drop-down details and endurance inputs as the host sends them
+    var DET = {
+      '1:1': { battA: 14.2, battUsed: 15500 + t * 4, battCap: 22000, sats: 17, hdop: 0.8, fix: 3, vibe: [8, 9, 14], clip: [0, 0, 0], ekf: { vel: 0.12, posH: 0.08, posV: 0.10, comp: 0.05, terr: 0 }, rssi: 182, prearm: true, linkAge: 0.2, maxBank: 45, cruise: 22 },
+      '2:1': { battA: 18.0, battUsed: 3600, battCap: 5200, sats: 14, hdop: 0.9, fix: 3, vibe: [12, 15, 22], clip: [0, 0, 3], ekf: { vel: 0.21, posH: 0.15, posV: 0.18, comp: 0.09, terr: 0 }, rssi: 150, prearm: false, linkAge: 1.4, maxBank: 30, cruise: 10 },
+      '3:1': { battA: 6.0, battUsed: 8100, battCap: 10000, sats: 12, hdop: 1.1, fix: 3, vibe: [4, 6, 9], clip: [0, 0, 0], ekf: { vel: 0.3, posH: 0.2, posV: 0.2, comp: 0.1, terr: 0 }, rssi: 120, prearm: true, linkAge: 6.3, cruise: 3 }
+    };
+    var PERF = { '1:1': { cruiseMs: 22, enduranceMin: 120, reservePct: 20 }, '2:1': { cruiseMs: 10, enduranceMin: 35, reservePct: 25 }, '3:1': { cruiseMs: 3, enduranceMin: 240, reservePct: 20 } };
+    vs.forEach(function (v) { v.det = DET[v.key]; v.perf = PERF[v.key]; v.cog = v.hdg; v.agl = v.alt ? v.alt - 40 : 0; });
+    if (window.__demoTerr) {
+      var ph = ((Date.now() - window.__demoTerr) / 1000);
+      vs[0].terrWarn = { lvl: 'warning', text: 'TERRAIN: ground contact in ' + Math.max(1, Math.round(14 - ph)) + ' s on present track · 210 m above the ground', agl: 210,
+        escape: { in: Math.max(0, 6 - ph), cancelled: !!window.__demoEscCancel, done: ph >= 6 && !window.__demoEscCancel } };
+    }
     vs.forEach(function (v) {   // task state as the host's TaskState gives it
       var m = String(v.mode || '').toUpperCase(), items = Math.max(0, (v.wpCount || 0) - 1);
       v.task = paused[v.key] ? { group: 'Mission', text: 'PAUSED at WP ' + v.wp, basis: 'pause sent from this GCS' }
@@ -94,10 +118,11 @@ window.OpsDemo = (function () {
       vehicles: vs,
       commands: [{ label: 'Loiter here', mode: 'Loiter' }, { label: 'Return (RTL)', mode: 'RTL', caution: true }, { label: 'Resume mission', mode: 'Auto' }],
       modes: ['Manual', 'Circle', 'Stabilize', 'FBWA', 'FBWB', 'Cruise', 'Auto', 'RTL', 'Loiter', 'Guided', 'QHover', 'QLoiter', 'QLand', 'QRTL'],
-      alerts: [
+      live: liveOn ? { key: active, name: (vs.filter(function (x) { return x.key === active; })[0] || vs[0]).name, items: liveItems(vs.filter(function (x) { return x.key === active; })[0] || vs[0]) } : undefined,
+      alerts: pageAlerts.concat([
         { t: '14:31:02Z', veh: 'UGV-3', level: 3, text: 'BATT 18% - 21.2 V, 6.0 A' },
         { t: '14:29:40Z', veh: 'MR-2', level: 2, text: 'LINK 74% - GCS packet reception' },
-        { t: '14:28:15Z', veh: 'FW-1', level: 0, text: 'Mode AUTO' }],
+        { t: '14:28:15Z', veh: 'FW-1', level: 0, text: 'Mode AUTO' }]),
       layers: { viewshed: layers.viewshed, source: layers.source, weather: layers.weather, vsStatus: 'Sensor: 58% visible, 41% masked · 5 km · 212 ms' },
       weather: layers.weather ? { ver: 1, fetched: new Date(Date.now() - 6 * 60000).toISOString(), staleMin: 30, cellLat: 0.036, cellLon: 0.0455, grid: grid,
         lines: [['Wind sfc (model)', '290° / 14 kt G22'], ['Wind LGAV', '290 / 14 kt G22'], ['Wind @ vehicle', '284° / 21 kt (EKF)'], ['Ceiling', 'BKN 2400 ft (LGAV)'], ['Visibility', '9.7+ km (LGAV) -RA'], ['Temp / QNH', '14 °C / 1012 hPa']],
@@ -356,7 +381,7 @@ window.OpsDemo = (function () {
   }
   function prefs(m) {
     if (m.type === 'prefsGet' || m.type === 'prefsSet') {
-      var dp = window.__demoPrefs = window.__demoPrefs || { camera: { fov: 60, specs: false, maxRange: 15000 }, terrain: { enabled: true, lookahead: 30, warn: 15, clearance: 30 },
+      var dp = window.__demoPrefs = window.__demoPrefs || { camera: { fov: 60, specs: false, maxRange: 15000 }, terrain: { enabled: true, lookahead: 30, warn: 15, clearance: 30, escape: '1', escapeSec: 5 },
         link: { gcsId: 255, rates: { attitude: 4, position: 2, status: 2, rc: 2, sensors: 2 } }, map: { mode: 'ServerAndCache', modes: ['ServerOnly', 'ServerAndCache', 'CacheOnly'] },
         traffic: { enabled: false, server: '192.168.1.20', port: '30003' }, connect: { loadWps: true, paramsBg: true, resetOnConnect: false, slow: false } };
       var res = null;
@@ -467,6 +492,9 @@ window.OpsDemo = (function () {
       if (/^mission/.test(m.type)) return libMsg(m);
       if (m.type === 'layers') { if (m.viewshed != null) layers.viewshed = m.viewshed; if (m.weather != null) layers.weather = m.weather; if (m.source) layers.source = m.source; }
       if (m.type === 'select') active = m.key;
+      if (m.type === 'liveData') liveOn = !!m.on;
+      if (m.type === 'pageAlert') { var n = new Date(); pageAlerts.unshift({ t: n.toISOString().substr(11, 8) + 'Z', veh: m.veh, level: m.level, text: m.text }); pageAlerts = pageAlerts.slice(0, 20); }
+      if (m.type === 'terrEscapeCancel') window.__demoEscCancel = true;
       // demo PIN: 1234
       if (m.type === 'engineer') { if (role !== 'ENGINEER') { pinFor = m.for || null; later(30, { type: 'pinAsk', mode: 'enter', for: pinFor, lockSec: 0 }); } return; }
       if (m.type === 'pinTry') {

@@ -74,6 +74,8 @@ namespace MissionPlanner.OpsGCS.Core
             t.ClearanceM = Clamp(t.ClearanceM, 0, 500, 30);
             t.GroundM = Clamp(t.GroundM, 1, 50, 8);
             t.AirborneM = Clamp(t.AirborneM, t.GroundM + 1, 300, 20);
+            t.EscapeDelaySec = Clamp(t.EscapeDelaySec, 2, 30, 5);
+            t.EscapeSysids = System.Text.RegularExpressions.Regex.Replace(t.EscapeSysids ?? "", @"[^0-9,* ]", "").Trim();
             return t;
         }
 

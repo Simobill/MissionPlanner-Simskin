@@ -210,6 +210,7 @@
     setv('cm-range', Math.round(m.camera.maxRange));
     $('tw-on').checked = !!m.terrain.enabled;
     setv('tw-look', m.terrain.lookahead); setv('tw-warn', m.terrain.warn); setv('tw-clr', m.terrain.clearance);
+    if (document.activeElement !== $('tw-esc')) $('tw-esc').value = m.terrain.escape || ''; setv('tw-escs', m.terrain.escapeSec);
     setv('lk-id', m.link.gcsId);
     ['attitude', 'position', 'status', 'rc', 'sensors'].forEach(function (k) { setv('rt-' + k, m.link.rates[k]); });
     if (m.traffic) {
@@ -234,7 +235,7 @@
     b.onclick = function () {
       var s = b.dataset.save, v;
       if (s === 'camera') v = { fov: num('cm-fov'), specs: $('cm-specs').checked, maxRange: num('cm-range') };
-      if (s === 'terrain') v = { enabled: $('tw-on').checked, lookahead: num('tw-look'), warn: num('tw-warn'), clearance: num('tw-clr') };
+      if (s === 'terrain') v = { enabled: $('tw-on').checked, lookahead: num('tw-look'), warn: num('tw-warn'), clearance: num('tw-clr'), escape: $('tw-esc').value.trim(), escapeSec: num('tw-escs') };
       if (s === 'connect') v = { loadWps: $('cn-wps').checked, paramsBg: $('cn-pbg').checked, resetOnConnect: $('cn-reset').checked, slow: $('cn-slow').checked };
       if (s === 'link') {
         v = { gcsId: num('lk-id'), rates: {} };

@@ -243,6 +243,7 @@ namespace MissionPlanner.OpsGCS
                 vj["distTrav"] = Math.Round(Travelled(r));
                 ZoneJson(r, vj);
                 TerrainJson(r, vj);
+                DetailJson(r, vj);
                 vehicles.Add(vj);
             }
             st["vehicles"] = vehicles;
@@ -292,6 +293,8 @@ namespace MissionPlanner.OpsGCS
             var wx = WeatherJson(activeRow != null ? activeRow.Snapshot : null);
             if (wx != null)
                 st["weather"] = wx;
+
+            LiveJson(st, activeRow);
 
             var mission = MissionJson(activeRow);
             if (mission != null)
@@ -683,7 +686,7 @@ namespace MissionPlanner.OpsGCS
                     break;
 
                 default:
-                    if (!HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m) && !HandleParamsMessage(type, m) && !HandleFleetMessage(type, m) && !HandleHoldMessage(type, m) && !HandleTilesMessage(type, m) && !HandleVerbMessage(type, m) && !HandleMultiMessage(type, m))
+                    if (!HandleFlyUxMessage(type, m) && !HandleActionMessage(type, m) && !HandleSimMessage(type, m) && !HandleLinkMessage(type, m) && !HandleMissionMessage(type, m) && !HandleZoneMessage(type, m) && !HandlePrefsMessage(type, m) && !HandleParamsMessage(type, m) && !HandleFleetMessage(type, m) && !HandleHoldMessage(type, m) && !HandleTilesMessage(type, m) && !HandleVerbMessage(type, m) && !HandleMultiMessage(type, m))
                         HandlePlanMessage(type, m);
                     break;
             }

@@ -376,7 +376,10 @@
   // ---------------------------------------------------------------- checks
   function checks() {
     var out = [], v = Ops.active(), st = Ops.state() || {}, minC = P.defaults.minClearance;
-    var add = function (lvl, text, extra) { var c = { lvl: lvl, text: text }; for (var k in extra || {}) c[k] = extra[k]; out.push(c); return c; };
+    // each check belongs to a phase of the flight (14 Dec): GENERAL, TAKEOFF, CRUISE, LANDING
+    var phase = 'general';
+    var add = function (lvl, text, extra) { var c = { lvl: lvl, text: text, phase: phase }; for (var k in extra || {}) c[k] = extra[k]; out.push(c); return c; };
+    var tk0 = P.items[0] && (P.items[0].cmd === 22 || P.items[0].cmd === 84) ? 2 : 1;   // the leg into the first waypoint after TAKEOFF is the climb-out
     var lowest = null, overridable = 0, hardFail = 0, pending = false;
 
     if (!v || !v.connected) { add('fail', 'No connected vehicle selected', { hard: 1 }); hardFail++; }
@@ -416,7 +419,7 @@
         (prof.legs || []).forEach(function (l) {
           if (!l.checked || l.minClear == null) return;
           // the landing approach descends on purpose: there only going into the ground counts
-          if (appr[l.to]) { if (l.minClear < 0) { add('fail', 'Landing approach leg to item ' + l.to + ' goes ' + U.a(-l.minClear) + ' into terrain: raise it or move the approach', { ovr: 1, seq: l.to }); overridable++; } return; }
+          if (appr[l.to]) { if (l.minClear < 0) { add('fail', 'Landing approach leg to item ' + l.to + ' goes ' + U.a(-l.minClear) + ' into terrain: raise it or move the approach', { ovr: 1, seq: l.to, phase: 'landing', deep: 1 }); overridable++; } return; }
           if (lowest == null || l.minClear < lowest) lowest = l.minClear;
           if (l.minClear < minC) lowLegs.push(l);
         });
@@ -424,37 +427,82 @@
           var need = Math.ceil((minC - l.minClear) / 5) * 5;
           var where = l.minClear < 0 ? 'goes ' + U.a(-l.minClear) + ' into terrain' : 'passes only ' + U.a(l.minClear) + ' above terrain';
           add('fail', 'Leg to item ' + l.to + ' ' + where + '; minimum is ' + U.a(minC) + '.', {
-            ovr: 1, seq: l.to,
+            ovr: 1, seq: l.to, phase: l.to <= tk0 ? 'takeoff' : 'cruise', deep: l.minClear < 0 ? 1 : 0,
             fix: { label: 'Raise leg by ' + U.a(need), fn: function () { raiseLeg(l.to, need); } }
           });
           overridable++;
         });
         if (lowLegs.length > 1) add('fail', lowLegs.length + ' legs are too low.', {
-          ovr: 1, fix: { label: 'Raise all low legs', fn: function () { raiseAll(lowLegs); } }
+          ovr: 1, phase: 'cruise', fix: { label: 'Raise all low legs', fn: function () { raiseAll(lowLegs); } }
         });
-        if (!lowLegs.length && lowest != null) add('ok', 'Terrain clearance ≥ ' + U.a(minC) + ' on cruise legs (lowest ' + U.a(lowest) + ')');
         if (prof.terrainMissing > 0) add('caution', 'No terrain data for part of the route: clearance there is not checked');
+        phase = 'cruise';
+        if (!lowLegs.length && lowest != null) add('ok', 'Terrain clearance ≥ ' + U.a(minC) + ' on cruise legs (lowest ' + U.a(lowest) + ')');
         losChecks(prof, add);
         if (prof.totalM) add('ok', 'Route ' + Ops.fmtDist(prof.totalM));
       }
     }
 
+    phase = 'cruise';
+    overridable += enduranceCheck(v, add);
     if (Ops.zones) overridable += Ops.zones.checks(add, { prof: P.prof && P.profRev === P.rev && !P.prof.error ? P.prof : null, home: P.home, items: P.items, flown: flownPos, vehicle: v });
 
     if (navs.length) {
       var first = P.items[0];
       var rover = v && /rover|boat/i.test(v.firmware || '');
+      phase = 'takeoff';
       if (!rover && first && first.cmd !== 22 && first.cmd !== 84 && !(v && v.armed)) add('caution', 'First item is not a TAKEOFF');
-      if (!rover) overridable += landingChecks(v, add);
       if (!rover) overridable += takeoffKind(v, add);
+      phase = 'landing';
+      if (!rover) overridable += landingChecks(v, add);
     }
+    phase = 'takeoff';
     takeoffChecks(v, add);
+    phase = 'landing';
     terrainChecks(v, add);
 
     var eng = st.role === 'ENGINEER';
     var overridden = eng && $('p-override').checked && overridable > 0;
     var canWrite = !!(v && v.connected) && !P.busy && !pending && hardFail === 0 && (overridable === 0 || overridden);
     return { list: out, canWrite: canWrite, lowest: lowest, overridable: overridable, overridden: overridden, pending: pending, hardFail: hardFail, eng: eng };
+  }
+
+  // ---------------------------------------------------------------- endurance and ETA (14 Dec)
+  // From takeoff at the cruise speed (vehicle parameter, else the FLEET role), the TAKEOFF climb added; RTL at the end
+  // adds the way home. Usable time = the FLEET role's enduranceMin less its reservePct (20 % when not given).
+  function planWalk() {
+    if (!P.home || !Ops.endu) return null;
+    var v = Ops.active(), pts = [[P.home.lat, P.home.lon]], seqs = [0];
+    P.items.forEach(function (it, i) { if (flownPos(it)) { pts.push([it.lat, it.lon]); seqs.push(i + 1); } });
+    var lastIt = P.items[P.items.length - 1];
+    if (lastIt && lastIt.cmd === 20 && pts.length > 1) { pts.push([P.home.lat, P.home.lon]); seqs.push('home'); }
+    if (pts.length < 2) return null;
+    var sp = Ops.endu.cruiseOf(v), em = v && v.perf && v.perf.enduranceMin, rp = Ops.endu.reservePct(v);
+    var usable = em > 0 ? em * 60 * (1 - rp / 100) : null;
+    var tk = P.items[0], t0 = tk && (tk.cmd === 22 || tk.cmd === 84) && tk.alt > 0 ? tk.alt / (v && v.vclass === 'Plane' ? 3 : 2.5) : 0;
+    var w = Ops.endu.walk(pts, sp, usable, [P.home.lat, P.home.lon], t0);
+    w.seqs = seqs; w.sp = sp; w.usable = usable; w.em = em; w.rp = rp;
+    return w;
+  }
+  function enduranceCheck(v, add) {
+    var w = planWalk();
+    if (!w || !v) return 0;
+    if (w.usable == null) { add('caution', 'No endurance figure for ' + v.name + ': give its FLEET role enduranceMin (and reservePct) to check the route'); return 0; }
+    var txt = 'route ' + Ops.fmtDur(w.total) + ' at ' + U.s(w.sp, 0) + ', usable ' + Ops.fmtDur(w.usable) + ' (' + w.em + ' min less ' + w.rp + ' % reserve)';
+    if (w.x) { add('fail', 'Endurance: ' + txt + '. The X on the map marks where the reserve is reached', { ovr: 1, deep: 1 }); return 1; }
+    if (w.total > 0.8 * w.usable) add('caution', 'Endurance tight: ' + txt);
+    else add('ok', 'Endurance: ' + txt);
+    return 0;
+  }
+  /** PLAN hover label on an item: time from takeoff, distance, and how much usable endurance is left there. */
+  function planEta(seq) {
+    var w = planWalk();
+    if (!w) return 'Item ' + seq;
+    var i = w.seqs.indexOf(seq);
+    if (i < 0) return 'Item ' + seq;
+    var t = w.times[i];
+    return '<b>Item ' + seq + '</b> · ETA T+' + Ops.fmtDur(t) + ' from takeoff · ' + Ops.fmtDist((t - (w.times[0] || 0)) * w.sp) + ' at ' + U.s(w.sp, 0) +
+      (w.usable ? (t > w.usable ? ' · <span class="bad">past the battery reserve</span>' : ' · ' + Ops.fmtDur(w.usable - t) + ' to reserve') : '');
   }
 
   // ---------------------------------------------------------------- landing: never leave the vehicle in the air
@@ -1025,13 +1073,33 @@
     if (it && hasPos(it) && !map.getBounds().contains([it.lat, it.lon])) map.panTo([it.lat, it.lon]);
   });
 
+  // checks grouped by phase (14 Dec). Inside a phase: BLOCKING, ENGINEER OVERRIDE, pending, CAUTION, then passed.
+  // A phase with nothing wrong folds to its header; a click on a header opens or folds it.
+  var PHASES = [['general', 'GENERAL', 'vehicle, home, route'], ['takeoff', 'TAKEOFF', 'launch and climb-out'], ['cruise', 'CRUISE', 'clearance, line of sight, zones, endurance'], ['landing', 'LANDING', 'return and landing sequence']];
+  P.phOpen = {};
+  function chkRank(x) { return x.lvl === 'fail' ? (x.hard ? 0 : 1) : x.lvl === 'pending' ? 2 : x.lvl === 'caution' ? 3 : 4; }
   function renderChecks(c) {
     var icon = { ok: '✓', caution: '!', fail: '!', pending: '…' };
+    var TAG = ['BLOCKING', 'ENGINEER OVERRIDE', '', 'CAUTION', ''];
     P.fixes = {};
-    var html = c.list.map(function (x, k) {
-      if (x.fix) P.fixes[k] = x.fix.fn;
-      return '<div class="chk ' + x.lvl + (x.hard ? ' hard' : '') + '"><span class="ic" aria-hidden="true">' + icon[x.lvl] + '</span><span>' + esc(x.text) +
-        (x.fix ? '<button class="fix" data-k="' + k + '">' + esc(x.fix.label) + '</button>' : '') + '</span></div>';
+    var html = PHASES.map(function (ph) {
+      var items = c.list.map(function (x, k) { return { x: x, k: k }; }).filter(function (o) { return (o.x.phase || 'general') === ph[0]; });
+      if (!items.length) return '';
+      items.sort(function (a, b) { return chkRank(a.x) - chkRank(b.x) || a.k - b.k; });
+      var worst = chkRank(items[0].x), nBad = 0, nCau = 0, nOk = 0;
+      items.forEach(function (o) { var r = chkRank(o.x); if (r <= 1) nBad++; else if (r === 3) nCau++; else if (r === 4) nOk++; });
+      var cls = ['hard', 'ovr', 'pending', 'caution', 'ok'][worst];
+      var open = P.phOpen[ph[0]] != null ? P.phOpen[ph[0]] : worst < 4;
+      var sum = (nBad ? nBad + ' to fix' : '') + (nCau ? (nBad ? ' · ' : '') + nCau + ' caution' + (nCau > 1 ? 's' : '') : '') + (!nBad && !nCau ? (worst === 2 ? 'checking…' : 'all passed') : '');
+      var body = open ? items.map(function (o) {
+        var x = o.x, k = o.k, r = chkRank(x);
+        if (x.fix) P.fixes[k] = x.fix.fn;
+        return '<div class="chk ' + x.lvl + (x.hard ? ' hard' : '') + (x.deep ? ' deep' : '') + '"><span class="ic" aria-hidden="true">' + icon[x.lvl] + '</span><span>' +
+          (TAG[r] ? '<em class="ctag t' + r + '">' + TAG[r] + '</em>' : '') + esc(x.text) +
+          (x.fix ? '<button class="fix" data-k="' + k + '">' + esc(x.fix.label) + '</button>' : '') + '</span></div>';
+      }).join('') : '';
+      return '<div class="phase ' + cls + (open ? ' open' : '') + '"><button class="ph-hd" data-ph="' + ph[0] + '" aria-expanded="' + open + '" title="' + esc(ph[2]) + '">' +
+        '<span class="ph-ic">' + (worst <= 1 ? '!' : worst === 2 ? '…' : worst === 3 ? '!' : '✓') + '</span><b>' + ph[1] + '</b><span class="ph-sum">' + sum + '</span><i class="chev"></i></button>' + body + '</div>';
     }).join('');
     // only touch the DOM when something changed: a button rebuilt under the pointer never gets its click
     // Compare with what we last wrote, not innerHTML: the browser re-serialises text ('&quot;' comes back as '"'),
@@ -1077,6 +1145,8 @@
   // pointerdown, not click: a rebuild between press and release must not lose the fix
   var fixPressed = 0;
   function runFix(e) {
+    var ph = e.target.closest('[data-ph]');
+    if (ph) { var cur = ph.getAttribute('aria-expanded') === 'true'; P.phOpen[ph.dataset.ph] = !cur; render(); return; }
     var b = e.target.closest('button.fix');
     if (b && P.fixes && P.fixes[+b.dataset.k]) P.fixes[+b.dataset.k]();
   }
@@ -1199,7 +1269,8 @@
   }
   function renderMap(c) {
     var bad = badSeqs(c);
-    var s = JSON.stringify([P.items, P.home, P.sel, P.homeSel, bad]);
+    var av = Ops.active();
+    var s = JSON.stringify([P.items, P.home, P.sel, P.homeSel, bad, av ? [av.key, av.perf, av.det && av.det.cruise] : null]);
     if (s === mapSig) return;
     mapSig = s;
     lyr.clearLayers();
@@ -1208,6 +1279,12 @@
     P.items.forEach(function (it) { if (flownPos(it)) line.push([it.lat, it.lon]); });
     drawLanding();
     if (line.length > 1) L.polyline(line, { color: '#E0A832', weight: 2.5, opacity: .95, interactive: false }).addTo(lyr);
+    var ew = planWalk();
+    if (ew && ew.red && ew.red.length > 1) L.polyline(ew.red, { color: '#E5484D', weight: 5, opacity: .9, dashArray: '10 8', interactive: false }).addTo(lyr);
+    if (ew && ew.pnr && ew.x) L.marker(ew.pnr, { keyboard: false, icon: L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: '<div class="pnrmk"></div>' }) })
+      .bindTooltip('Point of no return: beyond here home is out of reach before the battery reserve', { direction: 'top', className: 'ptip bad' }).addTo(lyr);
+    if (ew && ew.x) L.marker(ew.x, { keyboard: false, zIndexOffset: 900, icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: '<div class="endx">✕</div>' }) })
+      .bindTooltip('Battery reaches its reserve here (' + ew.em + ' min less ' + ew.rp + ' %, at ' + U.s(ew.sp, 0) + '). Shorten the route or plan a battery change', { direction: 'top', className: 'ptip bad' }).addTo(lyr);
     // "+" in the middle of each leg: click to insert a waypoint there, or drag it to where it should go
     var legs = [], prev = P.home ? { lat: P.home.lat, lon: P.home.lon, i: -1, alt: null, frame: null } : null;
     P.items.forEach(function (it, i) {
@@ -1250,6 +1327,7 @@
       }).addTo(lyr);
       if (sel) mk.bindTooltip((bad[seq] ? 'Low clearance · ' : '') + 'Item ' + seq + ' · ' + U.a(it.alt) + ' ' + (FRAME_SHORT[it.frame] || '') + ' · drag to move',
         { permanent: true, direction: 'right', offset: [14, 0], className: 'ptip' + (bad[seq] ? ' bad' : '') });
+      else mk.bindTooltip(function () { return planEta(seq); }, { direction: 'top', offset: [0, -12], className: 'ptip eta' });
       mk.on('click', function () { pickItem(i); });
       mk.on('dragstart', function () { pushUndo(); P.sel = i; P.homeSel = false; });
       mk.on('dragend', function (e) { var ll = e.target.getLatLng(); it.lat = ll.lat; it.lon = ll.lng; changed(); });
