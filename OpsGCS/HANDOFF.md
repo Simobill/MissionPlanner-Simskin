@@ -19,8 +19,8 @@ reference is `OpsGCS/README.md`; the design records are in `OpsGCS/docs/`.
 | Licence | GPL-3.0 (inherits Mission Planner). Give source with any binary that leaves the organisation. |
 
 **Release rule (owner's decision, 29 Nov):** SITL test of PLAN read/write → merge → tag → new features, one branch each.
-The integrated build is tagged as a release candidate only (`ops-v0.3-rc1`) until the SITL pass in
-`docs/sitl-test-plan.md` is done.
+The integrated build on `opsgcs/main` is not tagged yet. Tag `ops-v0.3` (CI then publishes a pre-release) once the
+SITL pass in `docs/sitl-test-plan.md` is done. Until then, use the CI zip of the `opsgcs/main` run (kept 90 days).
 
 ## Work on it from another machine
 
