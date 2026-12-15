@@ -1,5 +1,9 @@
 # OpsGCS — operational GCS layer on Mission Planner
 
+> Start with [`HANDOFF.md`](HANDOFF.md) for status, build, decisions and open work. This file is the feature
+> reference; some early sections (Health strip, Layout v2, engineer SETUP/NATIVE) describe screens that the web UI has
+> since replaced; `HANDOFF.md` and `docs/architecture.md` are current.
+
 A purpose-built operational Ground Control Station (GCS) for ArduPlane/QuadPlane, ArduCopter and Rover/Boat. It is a fork of
 ArduPilot Mission Planner that keeps full MAVLink and ArduPilot compatibility.
 It adds a separate interface layer and changes upstream code as little as possible.

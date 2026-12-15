@@ -121,3 +121,18 @@ The solution has ~93 projects; treat `ExtLibs/` as the bulk of the real function
 - **`.editorconfig`** intentionally downgrades many `CAxxxx` analyzer rules to suggestion/silent —
   don't treat those as actionable warnings.
 - **`Resources/`** holds icons/images; themes are `*.mpsystheme` files driven by `ThemeManager.cs`.
+
+## This fork: HCDI GCS (OpsGCS)
+
+This repository is the HCDI GCS fork. Work happens on `opsgcs/main` (integrated product) and on one
+`opsgcs/<feature>` branch per feature stacked on it; `master` stays the upstream baseline.
+
+- **Read first:** `OpsGCS/HANDOFF.md` (status, build, file map, decisions, open work), then
+  `OpsGCS/docs/architecture.md`. Feature reference: `OpsGCS/README.md`.
+- All fork code lives under `OpsGCS/` and `MissionPlannerTests/OpsGCS/`. Do not edit upstream files beyond the hooks
+  listed in the hand-off.
+- Pure logic goes in `OpsGCS/Core` with MSTest tests; the host only wires it to Mission Planner.
+- The operator UI is `OpsGCS/Web` (plain JS, no build step). Test it in a browser on demo data
+  (`cd OpsGCS/Web && python3 -m http.server`), and extend `demo.js` for every new state field or message.
+- Every vehicle command keeps the 1.5 s hold-to-confirm naming the vehicle; record any exception in the hand-off.
+- CI (`OpsGCS Windows Build`) is the only full build on non-Windows machines; push the branch and use its zip.

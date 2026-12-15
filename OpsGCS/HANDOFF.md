@@ -1,0 +1,122 @@
+# HCDI GCS: hand-off
+
+Start here when you pick the product up on another machine, in another tool, or with another person. This file says
+where the product stands, how to build and run it, where everything lives and what comes next. The detailed feature
+reference is `OpsGCS/README.md`; the design records are in `OpsGCS/docs/`.
+
+## Where it stands (15 Dec 2026)
+
+| | |
+|---|---|
+| Product | HCDI GCS (codename OpsGCS): an operational ground control station built on ArduPilot Mission Planner |
+| Creator | Vasilis Simos, HCDI / ΕΛΚΑΚ |
+| Repository | https://github.com/Simobill/MissionPlanner-Simskin |
+| Integrated branch | **`opsgcs/main`**: every earlier `opsgcs/*` branch is contained in it |
+| Upstream baseline | ArduPilot/MissionPlanner `master` @ 4129869 (19 Nov 2026), kept on `master` |
+| CI | GitHub Actions **OpsGCS Windows Build**: builds the solution, runs the OpsGCS tests (136, all passing), uploads `OpsGCS-<sha>.zip`. A tag `ops-v*` publishes a pre-release. |
+| Verified | Demo mode in a browser for every web screen. Runtime confirmed by the user: FLY fixes, single pointer, all basemaps. |
+| **Not yet verified** | **SITL**: PLAN read/write, FLY ACTIONS and verbs, links (UDP/TCP/serial), terrain escape, LIVE DATA, endurance with real battery data, KML dialog and drag-drop inside WebView2. The release rule (below) needs this before `ops-v0.3`. |
+| Licence | GPL-3.0 (inherits Mission Planner). Give source with any binary that leaves the organisation. |
+
+**Release rule (owner's decision, 29 Nov):** SITL test of PLAN read/write → merge → tag → new features, one branch each.
+The integrated build is tagged as a release candidate only (`ops-v0.3-rc1`) until the SITL pass in
+`docs/sitl-test-plan.md` is done.
+
+## Work on it from another machine
+
+```bash
+git clone https://github.com/Simobill/MissionPlanner-Simskin.git
+cd MissionPlanner-Simskin
+git checkout opsgcs/main
+git checkout -b opsgcs/<feature>      # one branch per feature, stacked on opsgcs/main
+```
+
+- **Web UI only (any OS):** everything under `OpsGCS/Web` runs in a normal browser on demo data.
+  `cd OpsGCS/Web && python3 -m http.server 8765`, then open http://127.0.0.1:8765/index.html.
+  `demo.js` fakes the host: three vehicles, links, PLAN terrain, actions, live data, a terrain escape
+  (`window.__demoTerr = Date.now()` in the console).
+- **Full build (Windows only):** push the branch; CI builds it. Locally: VS 2022 with `vs2022.vsconfig`,
+  `git submodule update --init`, `.nuget\nuget.exe restore MissionPlanner.sln`,
+  `msbuild -restore -p:Configuration=Release MissionPlanner.sln`. Output in `bin\Release\net461\`.
+  There is no Linux or macOS build of the WinForms app.
+- **Tests:** `MissionPlannerTests/OpsGCS/*` (MSTest). CI runs them; locally run `vstest.console.exe` on `MissionPlannerTests.dll`.
+- **With Claude Code:** the root `CLAUDE.md` points here. Read this file and `docs/architecture.md` before changing code.
+
+## Where everything lives
+
+| Area | Files |
+|---|---|
+| Host (C#, compiled into MissionPlanner.exe, loaded by PluginLoader "self" scan) | `OpsGCS/OpsGcsPlugin*.cs`: one partial class per feature (Web, State, Plan, Links, Zones, Actions, Verbs, Hold, Multi, Fleet, Missions, Params, Prefs, Pin, Sim, Tiles, Watch, FlyUx) |
+| Pure logic, unit-tested | `OpsGCS/Core/*` (health, zones, KML, line of sight, viewshed, weather, flight actions, command table, hold logic, terrain warning and escape, fleet registry, mission repo, parameters, prefs) |
+| Web host plumbing | `OpsGCS/WebUI/*` (WebView2 host, tile proxy and stores, mission profile, PLAN and fence codecs) |
+| Operator screens (HTML/JS) | `OpsGCS/Web`: `index.html`, `app.js` (FLY, shared `window.Ops` API), `select.js`, `actions.js`, `orbit.js`, `endurance.js`, `plan.js`, `zones.js`, `app6.js`, `coords.js`, `grid.js`, `fleet.js`, `params.js`, `prefs.js`, `sim.js`, `demo.js`, `app.css`; vendored Leaflet, leaflet-rotate, milsymbol, fonts |
+| Older WinForms layer (fallback) | `OpsGCS/UI/*`, `OpsGCS/Services/*` (Layout v2 when WebView2 is missing) |
+| Upstream changes | `MainV2.ShortcutFilter` hook, csproj copy rules, `app.config` (auto-update off), workflow guards. Nothing else. |
+
+### Files on a fielded laptop
+
+| File | Where | What |
+|---|---|---|
+| `opsgcs.json` | next to `MissionPlanner.exe` | deployment config: thresholds, viewshed, weather, PLAN defaults, UI mode, engineer PIN hash |
+| `opsgcs-prefs.json` | `Documents\Mission Planner\` | PREFERENCES saved by the operator or engineer (overrides `opsgcs.json`) |
+| `OpsGCS\commands.json` | `Documents\Mission Planner\` | operational verb → MAVLink table; versioned, upgraded with a backup |
+| `OpsGCS\fleet.json` | `Documents\Mission Planner\` | FLEET roles (cruiseMs, enduranceMin, reservePct, sensors, capabilities) and vehicle bindings; editable outside the app |
+| `OpsGCS\zones.json` | `Documents\Mission Planner\` | shared zones: fence, no-fly, keep-in/out, threats, units, ROIs |
+| `OpsGCS\missions\` | `Documents\Mission Planner\` | mission library |
+| `OpsGCS\tiles.json` | `Documents\Mission Planner\` | basemap and offline tile folders (z/x/y and MBTiles) |
+
+## Web ↔ host contract
+
+The page and the host talk only through JSON messages (WebView2 `postMessage`). The contract is independent of
+Mission Planner so a different engine (MissionPlannerRust crates) can replace the host later.
+
+- **State out, 4 Hz:** `vehicles[]` (position, attitude, health, task, mode, link, `det` card details, `perf` FLEET
+  endurance inputs, `terrWarn` with `escape`), `links[]`, `mission`, `alerts[]`, `modes`, `verbs`, `layers`, `weather`,
+  `planDefaults`, and `live` while LIVE DATA is open.
+- **Requests in:** select, verb, hold, action, setMode, plan*, zones*, link*, fleet*, params*, prefs*, sim*, pin,
+  `liveData {on}`, `pageAlert {veh, level, text}`, `terrEscapeCancel {key}`.
+- Every vehicle command and mission write goes through a 1.5 s hold-to-confirm that names the vehicle; the host
+  re-validates the key. Exceptions, each recorded: SYNC START / HOLD ALL (several vehicles, one confirm) and the
+  automatic terrain escape (cancellable countdown, engineer-enabled per vehicle).
+
+`docs/architecture.md` has the full message list and the reasoning behind the host design.
+
+## Decisions that shape the product
+
+The owner's decisions, in order. Keep them unless he changes them.
+
+| Date | Decision |
+|---|---|
+| 27 Nov | Continue this fork as the base (not Mission-Planner-2, MissionPlannerRust or the LLM demo). Keep the message contract engine-neutral. |
+| 29 Nov | Rename to HCDI GCS with the HCDI mark. No phone-home (update checks, crash reports, analytics off). Generic mesh/radio, no vendor brand. Internet-only features carry an ONLINE badge. |
+| 30 Nov | KML/KMZ zone import. APP-6(D) symbols, switchable. Placeable APP-6 ground units with a basic WEZ. |
+| 5 Dec | Fleet mission planning wanted (see `docs/fleet-mission-planning-design.md`): 150 m / 30 m separation, profiles pre-filled from params, min-time and min-risk variants, synchronised and advisory launch, LLM log kept with the plan. |
+| 6 Dec | PLAN: editing from the left panel with a fly-out editor; right panel only for checks. FLY panels revamped one at a time. |
+| 8 Dec | Flight modes as a bar on the FLY map (hold 1.5 s; AUTO shown as MISSION, LOITER as ORBIT). NATIVE and SETUP removed (setup stays in stock Mission Planner). Web PARAMETERS replaces CONFIG; web SIM. EGSA87 grid overlay (orange). |
+| 9–11 Dec | PREFERENCES tab (engineer items padlocked, PIN on use). Same top bar on every tab. FLEET tab with roles in `fleet.json`. PAUSE/RESUME + HOLD ALL with a time/battery limit. GO TO by long press with a terrain mask. |
+| 12 Dec | Map mission tools as operational verbs translated to MAVLink (`commands.json`). Interim multi-vehicle values: GO TO spreads vehicles, RETURN stacked 50 ft, START staggered 1 min (onboard Lua swarming later). Simpler MAP LAYERS: one satellite map plus offline folders. |
+| 13 Dec | PLAN never leaves a vehicle in the air. LAND per airframe. LAND ALL emergency button. HOLD HERE removed; camera under LOOK AT. |
+| 14 Dec | After the controls review: no FLY top strip (card drop-downs instead); no right-click on the map; automatic terrain escape (ORBIT/HOLD by max bank, cancellable countdown); endurance X and red route; ETA hover on waypoints; TERRAIN / ALERTS / LIVE DATA tabs under the map; PLAN checks grouped by flight phase. |
+
+## Open work
+
+1. **SITL pass** (`docs/sitl-test-plan.md`), then tag `ops-v0.3`.
+2. **Open bugs** from the controls review (`docs/controls-review.md`): B1 mode bar clips LAND ALL at 1366×768
+   (S1); B3–B9 (state and layout, several need SITL to confirm); B10, B12, B14, B15, B17 (minor).
+3. **Operational fixes** O1–O10 in the same review: link Close/DISCONNECT without a confirm (S1), one confirmation
+   model, LAND ALL placement, small-screen layout, alert acknowledge, PLAN target tied to the draft.
+4. **Roadmap:** shared line-of-sight engine; PLAN line of sight to the GCS antenna; weather-limited sensor viewshed;
+   mesh node counts; ONLINE badges; survey and RALLY; ANALYZE; fleet mission planning and the MCP bridge
+   (`docs/fleet-mission-planning-design.md`, MCP server fork https://github.com/Simobill/missionplanner-mcp-server);
+   CoT/TAK and APP-6 phase 2.
+5. **Upstream sync:** `git remote add upstream https://github.com/ArduPilot/MissionPlanner.git`, merge
+   `upstream/master` into `master`, then into `opsgcs/main`. Conflicts stay in `MainV2.cs`, the csproj,
+   `app.config` and the workflows.
+
+## Outside the repository
+
+- Controls review with bugs, operational fixes and the 14 Dec decisions: Claude doc "HCDI GCS controls review"
+  (copied to `docs/controls-review.md`).
+- Roadmap whiteboard: "OpsGCS roadmap: LOS, mesh, multi-vehicle, SITL" (claude.ai artifact).
+- Screen mockups: design canvas "OpsGCS screen mockups".
+- The claude.ai Project "mission planner mod" holds the same architecture and fleet design records.
