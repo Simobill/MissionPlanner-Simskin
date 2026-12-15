@@ -71,7 +71,8 @@ the user-facing feature reference is `../README.md`.
 
 ## Web ↔ host messages
 - State out at 4 Hz: `vehicles[]` (position, attitude, `vclass`, `inAir`, health, task, mode, link, home with AMSL,
-  `det` card details, `perf` role endurance inputs, `terrWarn` with `escape`, zones exposure), `links[]`, `mission`,
+  `det` card details, `hums` telemetry review (BATT/EKF/VIBE health bands, battery used this sortie, vibration clipping
+  counters), `perf` role endurance inputs, `terrWarn` with `escape`, zones exposure), `links[]`, `mission`,
   `alerts[]`, `modes`, `verbs`, `layers`, `weather`, `planDefaults`, `live` (only while LIVE DATA is open; 2 Hz;
   every CurrentState value by reflection).
 - Requests in: hello, select, setMode, connect, layers, weatherRefresh, engineer/pin, action, verb, hold, planGet,
@@ -108,6 +109,9 @@ the user-facing feature reference is `../README.md`.
   60 m, with one-click raise fixes; climb-out and approach legs excluded), line of sight and Fresnel to home, zones
   and threat exposure, endurance, TAKEOFF kind, never leaving a vehicle in the air (landing sequence per airframe),
   RTL terrain following.
+- HUMS review in GENERAL uses existing ArduPilot telemetry: BATT/EKF/VIBE health bands, consumed battery mAh for the
+  current sortie, and vibration clipping counters. Findings are advisory and do not change mission-write eligibility;
+  they are not cumulative engine hours or a maintenance-life record.
 
 ## Zones, KML, symbols
 - Shared zone store (`zones.json`): fence, no-fly, keep-in/out, threats (presets with notional ranges), APP-6 units

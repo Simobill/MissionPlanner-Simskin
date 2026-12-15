@@ -384,6 +384,7 @@
 
     if (!v || !v.connected) { add('fail', 'No connected vehicle selected', { hard: 1 }); hardFail++; }
     else add('ok', 'Target ' + v.name + ' · ' + v.firmware);
+    humsChecks(v, add);
     if (v && v.armed && /auto/i.test(v.mode || '')) add('caution', v.name + ' is flying AUTO: the new mission replaces the current one in flight');
 
     // a home height that disagrees with the ground under it makes every "above home" altitude wrong
@@ -465,6 +466,24 @@
     var overridden = eng && $('p-override').checked && overridable > 0;
     var canWrite = !!(v && v.connected) && !P.busy && !pending && hardFail === 0 && (overridable === 0 || overridden);
     return { list: out, canWrite: canWrite, lowest: lowest, overridable: overridable, overridden: overridden, pending: pending, hardFail: hardFail, eng: eng };
+  }
+
+  // HUMS in PLAN is an advisory snapshot of the ArduPilot telemetry already shown on FLY.
+  // It adds no write gate: the operator reviews the signals, while the normal PLAN checks decide write eligibility.
+  function humsChecks(v, add) {
+    if (!v || !v.connected) return;
+    var h = v.hums;
+    if (!h || !h.available) { add('caution', 'HUMS telemetry is not available for this vehicle'); return; }
+    var signals = h.signals || [], findings = h.findings || [];
+    if (!signals.length) { add('caution', 'HUMS telemetry has no BATT, EKF or VIBE readings yet'); return; }
+    var readings = signals.map(function (s) { return s.key + ' ' + s.value; }).join(' · ');
+    var used = +h.batteryUsedMah;
+    if (h.batteryUsedMah != null && isFinite(used) && used >= 0) readings += ' · ' + Math.round(used) + ' mAh used this sortie';
+    add('ok', 'HUMS snapshot: ' + readings);
+    findings.forEach(function (f) {
+      var level = +f.level >= 3 ? 'WARNING' : 'CAUTION';
+      add('caution', 'HUMS ' + level + ': ' + f.key + ' ' + f.value + (f.detail ? ' · ' + f.detail : ''));
+    });
   }
 
   // ---------------------------------------------------------------- endurance and ETA (14 Dec)

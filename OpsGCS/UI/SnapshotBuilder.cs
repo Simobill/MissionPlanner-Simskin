@@ -39,6 +39,7 @@ namespace MissionPlanner.OpsGCS.UI
             s.BatteryVoltage = cs.battery_voltage;
             s.BatteryRemainingPct = cs.battery_remaining;
             s.BatteryCurrentA = cs.current;
+            s.BatteryUsedMah = cs.battery_usedmah;
 
             s.GpsFixType = (int)cs.gpsstatus;
             s.Satellites = (int)cs.satcount;
@@ -49,6 +50,9 @@ namespace MissionPlanner.OpsGCS.UI
             s.VibeX = cs.vibex;
             s.VibeY = cs.vibey;
             s.VibeZ = cs.vibez;
+            s.VibeClip0 = cs.vibeclip0;
+            s.VibeClip1 = cs.vibeclip1;
+            s.VibeClip2 = cs.vibeclip2;
 
             s.Armed = cs.armed;
             s.Failsafe = cs.failsafe;

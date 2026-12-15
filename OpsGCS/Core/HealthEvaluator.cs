@@ -40,6 +40,7 @@ namespace MissionPlanner.OpsGCS.Core
         public double BatteryVoltage;
         public int BatteryRemainingPct = -1;
         public double BatteryCurrentA;
+        public double BatteryUsedMah = -1;
 
         public int GpsFixType;
         public int Satellites;
@@ -48,6 +49,7 @@ namespace MissionPlanner.OpsGCS.Core
         public double EkfVariance;
 
         public double VibeX, VibeY, VibeZ;
+        public long VibeClip0, VibeClip1, VibeClip2;
 
         public bool Armed;
         public bool Failsafe;

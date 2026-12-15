@@ -59,7 +59,14 @@ window.OpsDemo = (function () {
       '3:1': { battA: 6.0, battUsed: 8100, battCap: 10000, sats: 12, hdop: 1.1, fix: 3, vibe: [4, 6, 9], clip: [0, 0, 0], ekf: { vel: 0.3, posH: 0.2, posV: 0.2, comp: 0.1, terr: 0 }, rssi: 120, prearm: true, linkAge: 6.3, cruise: 3 }
     };
     var PERF = { '1:1': { cruiseMs: 22, enduranceMin: 120, reservePct: 20 }, '2:1': { cruiseMs: 10, enduranceMin: 35, reservePct: 25 }, '3:1': { cruiseMs: 3, enduranceMin: 240, reservePct: 20 } };
-    vs.forEach(function (v) { v.det = DET[v.key]; v.perf = PERF[v.key]; v.cog = v.hdg; v.agl = v.alt ? v.alt - 40 : 0; });
+    vs.forEach(function (v) {
+      v.det = DET[v.key]; v.perf = PERF[v.key]; v.cog = v.hdg; v.agl = v.alt ? v.alt - 40 : 0;
+      var clips = v.det.clip || [0, 0, 0], clipTotal = clips.reduce(function (a, n) { return a + (+n || 0); }, 0);
+      var signals = v.health.filter(function (h) { return ['BATT', 'EKF', 'VIBE'].indexOf(h.key) >= 0; });
+      var findings = signals.filter(function (h) { return h.level === 2 || h.level === 3; });
+      if (clipTotal > 0) findings.push(H('VIBE_CLIP', 2, String(clipTotal), 'X ' + clips[0] + ', Y ' + clips[1] + ', Z ' + clips[2] + ' clipping events'));
+      v.hums = { available: v.connected, batteryUsedMah: v.det.battUsed, vibrationClips: clips, signals: signals, findings: findings };
+    });
     if (window.__demoTerr) {
       var ph = ((Date.now() - window.__demoTerr) / 1000);
       vs[0].terrWarn = { lvl: 'warning', text: 'TERRAIN: ground contact in ' + Math.max(1, Math.round(14 - ph)) + ' s on present track · 210 m above the ground', agl: 210,
