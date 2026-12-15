@@ -875,6 +875,14 @@ namespace MissionPlanner.OpsGCS
         {
             // CAM (map tools) turns the camera field of view on or off; it overrides the viewshed while on (15 Dec).
             // The MAP LAYERS viewshed is the GCS radio coverage only.
+            // the FLY selection: CAM draws one footprint per selected vehicle (the focused one when fewer than two)
+            var ck = m["camKeys"] as JArray;
+            if (ck != null)
+            {
+                _camKeys = new HashSet<string>(ck.Select(x => (string)x).Where(x => !string.IsNullOrEmpty(x)));
+                _camNext = DateTime.MinValue;
+            }
+
             if (m["camera"] != null)
             {
                 _camOn = (bool)m["camera"];

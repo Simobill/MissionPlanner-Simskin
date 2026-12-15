@@ -123,8 +123,7 @@ namespace MissionPlanner.OpsGCS
                         RecomputeMoveM = _cfg.Camera.RecomputeMoveM
                     });
                     _cfg.Camera = c;
-                    _camNext = DateTime.MinValue;
-                    _camSig = null; // redraw the footprint with the new figure
+                    CameraInvalidate(); // redraw the footprints with the new figure
                     why = OpsPrefs.Save(_cfg, Settings.GetUserDataDirectory());
                     done = "Camera: " + Math.Round(c.FovDeg) + "° field of view" + (c.SpecsEntered ? "" : " (still marked default)");
                 }

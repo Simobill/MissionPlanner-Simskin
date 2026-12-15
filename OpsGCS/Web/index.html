@@ -80,6 +80,11 @@
     <div class="fgroups" id="fleet-groups" aria-label="Command set"></div>
     <div id="fleet" class="fleet"></div>
   </aside>
+  <!-- 15 Dec: a vehicle's full health and data open beside the fleet, not inside its card -->
+  <section class="vdet-pop fly-only" id="vdet-pop" role="dialog" aria-label="Vehicle details" hidden>
+    <div class="vp-hd"><b class="mono" id="vp-name"></b><span class="muted" id="vp-sub"></span><button class="vp-x" id="vp-x" title="Close (Esc, or click the card again)" aria-label="Close">×</button></div>
+    <div class="vp-body" id="vp-body"></div>
+  </section>
 
   <main class="mapwrap" id="mapwrap">
     <div id="map"></div>
@@ -93,7 +98,7 @@
       <button id="follow" class="small fly-only" title="Follow the selected vehicle (dragging the map turns it off)">FLW</button>
       <button id="orient" class="small fly-only" aria-pressed="false" title="Map orientation: north up. Click for vehicle up."><svg width="22" height="22" viewBox="-11 -11 22 22" aria-hidden="true"><g id="orient-needle"><path d="M0 -10 L4 1 L-4 1Z" fill="#E5484D"/><path d="M0 10 L4 1 L-4 1Z" fill="#8A96A6"/></g></svg><span id="orient-txt">N</span></button>
       <button id="p-addmode" class="small plan-only" aria-pressed="false" title="Click the map to add waypoints (Esc to stop)">+WP</button>
-      <button id="camfov" class="small fly-only" aria-pressed="false" title="Camera field of view of the focused vehicle, on or off. While on it is the only field of view drawn (the viewshed turns off)."><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7.5h4l1.6-2.5h6.8L17 7.5h4V19H3z"/><circle cx="12" cy="13" r="3.6"/></svg><span>CAM</span></button>
+      <button id="camfov" class="small fly-only" aria-pressed="false" title="Camera field of view of every selected vehicle, on or off. While on it is the only field of view drawn (the viewshed turns off)."><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7.5h4l1.6-2.5h6.8L17 7.5h4V19H3z"/><circle cx="12" cy="13" r="3.6"/></svg><span>CAM</span></button>
       <button id="xy" class="small" aria-pressed="false" title="ROI tool: the cursor's coordinates (WGS84 · EPSG:2100 · MGRS). Click the map to pin a point, then add it as an ROI.">ROI</button>
     </div>
     <div class="xhair" id="xhair" hidden aria-hidden="true"><div class="xh-h" id="xh-h"></div><div class="xh-v" id="xh-v"></div></div>
@@ -445,7 +450,7 @@
   <svg id="profile" preserveAspectRatio="none" role="img" aria-label="Altitude profile along the mission"></svg>
   </div>
   <div class="bpane" data-bp="alerts" hidden>
-    <div class="al-hd"><span class="muted" id="al-scope"></span><button class="pbtn small" id="al-all" aria-pressed="false" title="Show the alerts of every vehicle, not only the selected ones">ALL VEHICLES</button></div>
+    <div class="al-hd"><span class="muted" id="al-scope"></span></div>
     <div class="alerts" id="alerts"></div>
   </div>
   <div class="bpane" data-bp="live" hidden>

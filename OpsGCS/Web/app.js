@@ -61,7 +61,7 @@
   var lyrLines = L.layerGroup().addTo(map);     // course / nav-bearing lines, turn circles (PREFERENCES)
   var lyrTraffic = L.layerGroup().addTo(map);   // ADS-B traffic
   var lyrWx = L.layerGroup().addTo(map);
-  var vsOverlay = null, camOverlay = null;
+  var vsOverlay = null, camOverlays = [];
   map.on('dragstart', function () { if (S.follow) setFollow(false); });
 
   $('zin').onclick = function () { map.zoomIn(); };
@@ -539,8 +539,10 @@
     S.set = S.set.filter(function (k) { return have[k]; });
     return S.set;
   }
+  function camKeysSend() { send({ type: 'layers', camKeys: setKeys().length > 1 ? setKeys().slice() : [] }); }
   function setChanged() {
     mbSig = ''; fleetSig = '';
+    camKeysSend();
     if (S.st) { renderFleet(S.st); renderModeBar(S.st, active(S.st)); renderVehicles(S.st); renderAlerts(S.st.alerts, true); }
     selHooks.forEach(function (f) { f(); });
   }
@@ -562,6 +564,7 @@
     // the focus stays inside the selection
     if (S.set.length && a && S.set.indexOf(a.key) < 0) { S.pendingSel = S.set[0]; send({ type: 'select', key: S.set[0] }); }
     if (S.set.length === 1) { var only = S.set[0]; S.set = []; if (!a || a.key !== only) { S.pendingSel = only; send({ type: 'select', key: only }); } }
+    if (S.set.length > 1) S.exp = null;   // the details are one vehicle's: a selection closes them
     setChanged();
   }
   function groupsOf(vs) {
@@ -580,9 +583,8 @@
     var el = $('fleet-groups');
     if (vs.length < 2) { el.innerHTML = ''; return; }
     var cur = setKeys().slice().sort().join(',');
-    var sel = setKeys().length > 1 ? vs.filter(function (v) { return S.set.indexOf(v.key) >= 0; }) : [];
-    var banner = sel.length ? '<div class="selbar" role="status"><b>SELECTED · ' + sel.length + '</b><span class="mono">' + esc(sel.map(function (v) { return v.name; }).join(' · ')) + '</span><button class="fg clr" id="fg-clear" title="Back to the focused vehicle only">CLEAR</button></div>' : '';
-    el.innerHTML = banner + groupsOf(vs).map(function (g) {
+    // 15 Dec: no SELECTED banner here; the tick boxes, the gold cards and the ACTIONS banner show the selection
+    el.innerHTML = groupsOf(vs).map(function (g) {
       var on = cur && cur === g.keys.slice().sort().join(',');
       return '<button class="fg' + (on ? ' on' : '') + '" data-g="' + esc(g.id) + '" title="' + esc((g.title || 'All vehicles') + ': command these ' + g.keys.length + ' together') + '">' + esc(g.label) + '<small>' + g.keys.length + '</small></button>';
     }).join('');
@@ -607,13 +609,13 @@
   // the card that is already selected folds or opens its details. The tick box on a card (or Ctrl-click, on the map
   // too) adds it to or takes it out of the selection; with two or more selected, every command goes to all of them
   // and the confirm lists each one.
-  function pick(key, additive) {
+  function pick(key, additive, fromMap) {
     if (additive) { setToggle(key); return; }
     var a = active(S.st);
     var only = !setKeys().length || (S.set.length === 1 && S.set[0] === key);
-    if (a && a.key === key && only) { S.exp = S.exp === key ? null : key; fleetSig = ''; if (S.st) renderFleet(S.st); return; }
+    if (a && a.key === key && only) { if (!fromMap) { S.exp = S.exp === key ? null : key; fleetSig = ''; if (S.st) renderFleet(S.st); } return; }
     S.set = [];
-    S.exp = key; S.expFor = key;
+    S.exp = fromMap ? null : key;
     document.querySelectorAll('#fleet .veh').forEach(function (x) { x.classList.toggle('active', x.dataset.key === key); });
     S.pendingSel = key;
     send({ type: 'select', key: key });
@@ -636,9 +638,9 @@
   function renderFleet(st) {
     var vs = st.vehicles || [];
     var act = active(st);
-    if (act && act.key !== S.expFor) { S.expFor = act.key; S.exp = act.key; }   // the selected vehicle's card opens by itself
+    if (S.exp && (!act || act.key !== S.exp) && S.pendingSel !== S.exp) S.exp = null;   // details follow the focus, or close
     $('fleet-title').textContent = 'FLEET · ' + vs.length;
-    if (!vs.length) { $('fleet').innerHTML = '<div class="empty">No vehicles. Connect a link to populate the fleet.</div>'; return; }
+    if (!vs.length) { $('fleet').innerHTML = '<div class="empty">No vehicles. Connect a link to populate the fleet.</div>'; S.exp = null; renderVdetPop(st); return; }
     var multiLink = (st.links || []).filter(function (l) { return !l.connecting; }).length > 1;
     renderGroups(vs);
     var inSet = {};
@@ -661,14 +663,38 @@
         '<span>' + U.a(v.alt) + '</span><span>' + (v.wpCount > 1 ? 'WP ' + v.wp + '/' + (v.wpCount - 1) : (v.mode || '').toUpperCase()) + '</span>' + enduSpan(v) + '</div>' +
         cmdLine(v) +
         (v.pending ? '<div class="pendl"><span>' + esc(v.pending.text) + '</span>' + (v.pending.cancel ? '<span class="x" data-cancel="' + esc(v.key) + '" title="Cancel">×</span>' : '') + '</div>' : '') +
-        (v.active ? '<span class="vexp' + (S.exp === v.key ? ' open' : '') + '" aria-expanded="' + (S.exp === v.key) + '" title="' + (S.exp === v.key ? 'Click the card to fold the details' : 'Click the card for full health and vehicle data') + '"><i></i></span>' : '') +
-        (S.exp === v.key ? vehDetail(v, multiLink) : (multiLink && v.link ? '<div class="via mono">via ' + esc(v.link) + '</div>' : '')) + '</button>';
+        (v.active ? '<span class="vexp side' + (S.exp === v.key ? ' open' : '') + '" aria-expanded="' + (S.exp === v.key) + '" title="' + (S.exp === v.key ? 'Click the card to close the details' : 'Click the card for full health and vehicle data') + '"><i></i></span>' : '') +
+        (multiLink && v.link ? '<div class="via mono">via ' + esc(v.link) + '</div>' : '') + '</button>';
     }).join('');
+    renderVdetPop(st, multiLink);
   }
+  // the details panel beside the fleet (15 Dec): level with the card, over the map's left edge
+  var vpSig = '';
+  function renderVdetPop(st, multiLink) {
+    var pop = $('vdet-pop'), v = S.exp && (st.vehicles || []).filter(function (x) { return x.key === S.exp; })[0];
+    if (!v || S.screen === 'PLAN' || $('app').classList.contains('hide-left')) { if (!pop.hidden) { pop.hidden = true; vpSig = ''; } return; }
+    var card = document.querySelector('#fleet .veh[data-key="' + (window.CSS && CSS.escape ? CSS.escape(v.key) : v.key) + '"]');
+    var rail = document.querySelector('.rail-left').getBoundingClientRect();
+    var cr = card ? card.getBoundingClientRect() : rail;
+    pop.hidden = false;
+    $('vp-name').textContent = v.name;
+    $('vp-sub').textContent = (v.firmware || '') + ' · sysid ' + v.sysid;
+    var html = vehDetail(v, multiLink);
+    if (html !== vpSig) { vpSig = html; $('vp-body').innerHTML = html; }
+    var tools = document.querySelector('.map-tools'), tr = tools && tools.getBoundingClientRect();
+    pop.style.left = ((tr && tr.width ? tr.right : rail.right) + 8) + 'px';   // clear of the map tools (CAM, zoom, …)
+    var maxTop = innerHeight - pop.offsetHeight - 12;
+    pop.style.top = Math.max(rail.top + 6, Math.min(cr.top, maxTop)) + 'px';
+  }
+  $('vp-x').addEventListener('click', function () { S.exp = null; fleetSig = ''; if (S.st) renderFleet(S.st); });
+  addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.exp && !$('vdet-pop').hidden) { S.exp = null; if (S.st) renderFleet(S.st); } });
+  addEventListener('resize', function () { if (S.st && S.exp) renderVdetPop(S.st); });
+  $('fleet').addEventListener('scroll', function () { if (S.st && S.exp) renderVdetPop(S.st); });
+  document.querySelector('.rail-left').addEventListener('scroll', function () { if (S.st && S.exp) renderVdetPop(S.st); });
 
   // ---------------------------------------------------------------- fleet card drop-down (14 Dec): full health + vehicle data
   // One card open at a time; selecting a vehicle opens its card (the chevron folds it, or opens another).
-  S.exp = null; S.expFor = null;
+  S.exp = null;
   function enduSpan(v) {
     var e = Ops.enduOf ? Ops.enduOf(v) : null;
     if (!e || !(e.sec >= 0)) return '';
@@ -838,7 +864,7 @@
           home: null
         };
         m.arrow.bindTooltip('', { direction: 'top', offset: [0, -14], className: 'vtip', opacity: 1 });
-        m.arrow.on('click', function (ev) { var oe = ev.originalEvent || {}; pick(m.v.key, !!(oe.ctrlKey || oe.metaKey)); });
+        m.arrow.on('click', function (ev) { var oe = ev.originalEvent || {}; pick(m.v.key, !!(oe.ctrlKey || oe.metaKey), true); });
       }
       m.v = v;
       m.arrow.setLatLng([v.lat, v.lon]).setIcon(vehIcon(v));
@@ -996,19 +1022,25 @@
     }
     if (!l.viewshed && vsOverlay) { map.removeLayer(vsOverlay); vsOverlay = null; S.vsVer = -1; }
 
-    // camera footprint: what the selected vehicle's camera sees while it is on a ground point (CAMERA / ORBIT)
+    // camera footprints (CAM): one per selected vehicle, the focused one when fewer than two are selected (15 Dec)
     if (s.camView && s.camView.ver !== S.camVer) {
       S.camVer = s.camView.ver;
-      if (camOverlay) { map.removeLayer(camOverlay); camOverlay = null; }
-      var cv = s.camView;
-      S.camKey = cv.png ? cv.key : null;
-      if (cv.png) {
+      camOverlays.forEach(function (o) { map.removeLayer(o); });
+      camOverlays = [];
+      var views = (s.camView.views || []).filter(function (x) { return x.png; });
+      S.camViews = {};
+      views.forEach(function (cv) {
+        S.camViews[cv.key] = cv;
         var cb = cv.bounds;
-        camOverlay = L.imageOverlay('data:image/png;base64,' + cv.png, [[cb.s, cb.w], [cb.n, cb.e]], { className: 'vs camvs', interactive: false }).addTo(map);
-        $('cam-leg').textContent = 'Camera view · ' + Math.round(cv.fov) + '° FOV' + (cv.specs ? '' : ' (default)');
-        $('legend').title = cv.specs ? '' : 'Camera footprint uses a stand-in ' + Math.round(cv.fov) + '° field of view until the real camera specs are entered (opsgcs.json Camera.FovDeg).';
+        camOverlays.push(L.imageOverlay('data:image/png;base64,' + cv.png, [[cb.s, cb.w], [cb.n, cb.e]], { className: 'vs camvs', interactive: false }).addTo(map));
+      });
+      if (views.length) {
+        var fovs = views.map(function (cv) { return Math.round(cv.fov) + '°'; }).filter(function (f, i, a) { return a.indexOf(f) === i; });
+        var dflt = views.some(function (cv) { return !cv.specs; });
+        $('cam-leg').textContent = 'Camera view' + (views.length > 1 ? ' × ' + views.length : '') + ' · ' + fovs.join('/') + ' FOV' + (dflt ? ' (default)' : '');
+        $('legend').title = dflt ? 'A camera footprint uses a stand-in field of view until the real camera specs are entered (PREFERENCES · Camera, or the vehicle\'s FLEET role).' : '';
       }
-      $('legend').classList.toggle('cam', !!cv.png);
+      $('legend').classList.toggle('cam', !!views.length);
     }
 
     if (!l.weather) { lyrWx.clearLayers(); $('wxcard').hidden = true; S.wxVer = -1; return; }
@@ -1228,7 +1260,7 @@
     bar.innerHTML = (many ? '<div class="who set" title="' + esc(v.set.map(function (x) { return x.name; }).join(', ')) + '">SELECTED · ' + v.set.length + '<b>' + esc(v.set.map(function (x) { return x.name; }).join(' · ')) + '</b></div>'
       : '<div class="who">' + esc(v.name) + '<b>' + (v.task ? '<span class="tchip g-' + esc(v.task.group) + '">' + esc(v.task.text) + '</span>' : esc((v.mode || '').toUpperCase())) + '</b></div>') +
       '<div class="vbg">' + primary + more + '</div>' +   // HOLD HERE gone: ORBIT holds a vehicle on a point; HOLD ALL stays
-      '<div class="vbg">' + vbPick(v, 'goto', 'map point') + vbPick(v, 'orbit', 'point · target') + vbPick(v, 'lookAt', 'camera') + vbBtn(v, 'circle', 'CIRCLE', 'here') + '</div>' +
+      '<div class="vbg">' + vbPick(v, 'orbit', 'point · target') + vbPick(v, 'lookAt', 'camera') + vbBtn(v, 'circle', 'CIRCLE', 'here') + '</div>' +
       '<div class="vbg">' + vbBtn(v, 'return', 'RETURN', 'home', ' class="caution"') + vbBtn(v, 'land', 'LAND HERE', 'land', ' class="caution"') + landAtBtn(v, many) + '</div>' +
       '<div class="vbg">' + (many ? '' : '<button data-verb="hold" data-all="1" data-label="HOLD ALL" class="holdall" title="Press and hold 1.5 s: every vehicle in a mission or a GO TO holds where it is (planes circle). The list shows each one before it is sent">HOLD ALL<small>' + (s.vehicles || []).length + ' vehicles</small><i></i></button>') +
       '<button data-cmd="landAll" data-all="1" data-label="LAND ALL" class="landall" title="Emergency: press and hold 1.5 s to see how each airborne vehicle comes down (copter straight down, QuadPlane circles down then vertical, plane on its mission approach), then hold again to send">LAND ALL<small>emergency</small><i></i></button></div>';
@@ -1292,7 +1324,7 @@
       return '<button data-mode="' + esc(avail[m[1]]) + '" data-label="' + m[0] + '" class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' +
         ' title="' + tip + '">' +
         m[0] + '<small>' + m[1] + '</small><i></i></button>' + (m[0] === 'MISSION' ? pauseBtn(v) : '');
-    }).join('') + (v.vclass !== 'Rover' && avail.GUIDED ? '<button class="goto" id="mb-target" title="Orbit or point the camera at a zone object within sensor range">TARGET<small>orbit · camera</small></button>' : '') + (avail.GUIDED ? '<button class="goto' + (GO.on ? ' on' : '') + (cur === 'GUIDED' ? ' cur' : '') + '" id="mb-goto" title="Click, then press and hold a map point 1.5 s: ' + esc(v.name) + ' flies there in GUIDED. Red areas: ground too high at its present altitude">GO TO<small>GUIDED · hold on map</small></button>' : '') +
+    }).join('') + (v.vclass !== 'Rover' && avail.GUIDED ? '<button class="goto" id="mb-target" title="Orbit or point the camera at a zone object within sensor range">TARGET<small>orbit · camera</small></button>' : '') + 
       '<button ' + (v.verbs ? 'data-verb="hold" data-all="1"' : 'data-cmd="holdAll"') + ' data-label="HOLD ALL" class="holdall" title="Press and hold 1.5 s: HOLD HERE for every vehicle. Each is checked against commands.json; vehicles not in a mission or a GO TO (RETURN, LAND, ...) are left as they are">HOLD ALL<small>' + (s.vehicles || []).length + ' vehicles</small><i></i></button>';
     fitLegend();
   }
@@ -1814,28 +1846,29 @@
     vs.forEach(function (v) { names[v.name] = 1; });
     var tg = targets();
     tg.forEach(function (v) { sel[v.name] = 1; });
-    var shown = S.alAll ? alerts : alerts.filter(function (a) { return !names[a.veh] || sel[a.veh]; });
-    var scope = S.alAll ? 'All vehicles' : tg.length ? (tg.length > 1 ? 'Selected · ' : '') + tg.map(function (v) { return v.name; }).join(' · ') + ' + GCS' : 'GCS';
-    var sig = scope + '|' + shown.length + '|' + (shown[0] ? alKey(shown[0]) : '');
+    var shown = alerts.filter(function (a) { return !names[a.veh] || sel[a.veh]; });
+    var scope = tg.length ? (tg.length > 1 ? 'Selected · ' : '') + tg.map(function (v) { return v.name; }).join(' · ') + ' + GCS' : 'GCS';
+    // the others are hidden, not lost: how many, and whether one is a warning (the tab badge counts every vehicle)
+    var rest = alerts.filter(function (a) { return names[a.veh] && !sel[a.veh]; });
+    var restW = rest.filter(function (a) { return a.level >= 3; }).length;
+    var sig = scope + '|' + shown.length + '|' + (shown[0] ? alKey(shown[0]) : '') + '|' + rest.length + '|' + restW;
     if (sig === S.alSig && !force) return;
     S.alSig = sig;
-    if ($('al-scope')) { $('al-scope').textContent = scope + ' · ' + shown.length + (shown.length !== alerts.length ? ' of ' + alerts.length : ''); $('al-all').classList.toggle('on', !!S.alAll); $('al-all').setAttribute('aria-pressed', S.alAll ? 'true' : 'false'); }
-    if (!shown.length) { $('alerts').innerHTML = '<div class="muted">No alerts' + (S.alAll ? '' : ' for the selection') + '.</div>'; return; }
+    if ($('al-scope')) $('al-scope').innerHTML = esc(scope + ' · ' + shown.length) + (rest.length ? ' <span class="' + (restW ? 'lv-warning' : 'muted') + '">· ' + rest.length + ' on other vehicles' + (restW ? ' (' + restW + ' warning' + (restW > 1 ? 's' : '') + ')' : '') + ': select them to see</span>' : '');
+    if (!shown.length) { $('alerts').innerHTML = '<div class="muted">No alerts for the selection.</div>'; return; }
     $('alerts').innerHTML = shown.map(function (a) {
       var cls = a.level === 3 ? 'warning' : a.level === 2 ? 'caution' : a.level === 1 ? 'ok' : '';
       return '<div class="al1 ' + cls + '" title="' + esc(a.t + ' ' + a.veh + ': ' + a.text) + '"><span class="t">' + esc(a.t) + '</span><b>' + esc(a.veh) + '</b><span class="tx">' + esc(a.text) + '</span></div>';
     }).join('');
   }
-  S.alAll = store('opsgcs.alerts.all') === '1';
-  if ($('al-all')) $('al-all').addEventListener('click', function () { S.alAll = !S.alAll; store('opsgcs.alerts.all', S.alAll ? '1' : '0'); if (S.st) renderAlerts(S.st.alerts, true); });
 
   // ---------------------------------------------------------------- CAM (map tools, 15 Dec): the camera field of view, on or off.
   // The only place it is switched; while on it is the only field of view drawn (the viewshed turns off).
   $('camfov').addEventListener('click', function () {
     var on = !(S.st && S.st.layers && S.st.layers.camera);
-    send({ type: 'layers', camera: on });
+    send({ type: 'layers', camera: on, camKeys: setKeys().length > 1 ? setKeys().slice() : [] });
     $('camfov').classList.toggle('on', on); $('camfov').setAttribute('aria-pressed', on ? 'true' : 'false');
-    toast(on ? 'Camera view on: the focused vehicle\'s camera field of view; the viewshed is off while it is on' : 'Camera view off', 3500);
+    toast(on ? 'Camera view on: the camera field of view of every selected vehicle; the viewshed is off while it is on' : 'Camera view off', 3500);
   });
 
   // ---------------------------------------------------------------- FLY bottom tabs (14 Dec): TERRAIN · ALERTS · LIVE DATA
@@ -2143,7 +2176,7 @@
   // shared with plan.js
   var Ops = window.Ops = {
     flyItem: flyItem, flyZone: flyZone,
-    camPointOf: function (key) { return S.camKey === key; },
+    camPointOf: function (key) { var c = S.camViews && S.camViews[key]; return !!(c && !c.auto); },
     vlines: function () { return JSON.parse(JSON.stringify(VL)); }, setVlines: function (o) { setVlines(o); },
     trailMin: function () { return TRAIL_MIN; }, setTrailMin: function (m) { setTrailMin(m); },
     map: map, bearing: bearing, vectorPane: vectorPane, uprightPane: uprightPane, send: send, $: $, esc: esc, setHtml: setHtml, toast: toast, store: store, fmtDist: fmtDist, fmtDur: fmtDur,

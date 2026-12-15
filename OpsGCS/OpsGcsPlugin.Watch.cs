@@ -170,11 +170,20 @@ namespace MissionPlanner.OpsGCS
         }
 
         private readonly ConcurrentDictionary<string, CamPoint> _camPoints = new ConcurrentDictionary<string, CamPoint>();
-        private volatile bool _camBusy;
-        private bool _camAuto; // camera viewshed layer on: draw the camera view even without a camera point
+        private bool _camAuto; // CAM on: draw the camera view even without a camera point (from the gimbal / nose)
         private DateTime _camNext = DateTime.MinValue;
-        private string _camSig;
-        private double _camLat = double.NaN, _camLon, _camAlt;
+
+        /// <summary>One vehicle's camera footprint (15 Dec: CAM draws one per selected vehicle).</summary>
+        private class CamView
+        {
+            public string Sig;
+            public double Lat = double.NaN, Lon, Alt;
+            public volatile bool Busy;
+            public JObject Json;   // the drawn footprint, null while there is none
+        }
+
+        private readonly ConcurrentDictionary<string, CamView> _camViews = new ConcurrentDictionary<string, CamView>();
+        private HashSet<string> _camKeys = new HashSet<string>();   // the FLY selection (web: layers.camKeys)
         private JObject _camJson;
         private bool _camDirty;
         private int _camVer;
@@ -193,8 +202,24 @@ namespace MissionPlanner.OpsGCS
             _camNext = DateTime.MinValue;
         }
 
-        /// <summary>Called on every state tick: recompute the selected vehicle's camera footprint when it or the point moved.</summary>
-        private void CameraObserve(FleetRow active)
+        /// <summary>Recompute every footprint on the next tick (FOV or role changed).</summary>
+        private void CameraInvalidate()
+        {
+            foreach (var cv in _camViews.Values)
+                cv.Sig = null;
+            _camNext = DateTime.MinValue;
+        }
+
+        private static string RowKey(FleetRow r)
+        {
+            return r.Mav.sysid + ":" + r.Mav.compid;
+        }
+
+        /// <summary>
+        /// Called on every state tick. While CAM is on, recompute the camera footprint of each selected vehicle (the
+        /// focused one when fewer than two are selected) when it or its camera point moved.
+        /// </summary>
+        private void CameraObserve(List<FleetRow> rows)
         {
             // the camera field of view shows only while CAM (FLY map tools) is on, and then it is the only FOV drawn
             if (!_camOn)
@@ -203,34 +228,58 @@ namespace MissionPlanner.OpsGCS
                 return;
             }
 
-            if (_camBusy || DateTime.UtcNow < _camNext)
+            if (DateTime.UtcNow < _camNext)
                 return;
             _camNext = DateTime.UtcNow.AddSeconds(1.5);
-            CamPoint p = null;
-            var key = active != null ? active.Mav.sysid + ":" + active.Mav.compid : null;
-            var s = active != null ? active.Snapshot : null;
-            if (key == null || s == null || !s.HasPosition)
+
+            var chosen = rows.Where(r => _camKeys.Contains(RowKey(r))).ToList();
+            if (chosen.Count < 2)
+                chosen = rows.Where(r => r.Active).ToList();
+            var want = new HashSet<string>(chosen.Select(RowKey));
+
+            // vehicles that left the selection lose their footprint
+            foreach (var k in _camViews.Keys.ToList())
             {
-                if (_camAuto)
-                    _vsStatus = key == null ? "Camera view: select a vehicle" : "Camera view: no position from " + active.Name;
-                CameraClearOverlay();
-                return;
+                if (want.Contains(k))
+                    continue;
+                CamView gone;
+                if (_camViews.TryRemove(k, out gone) && gone.Json != null)
+                    CameraPublish();
             }
 
+            var notes = new List<string>();
+            foreach (var row in chosen)
+                notes.Add(CameraObserveOne(row));
+            if (chosen.Count == 0)
+                notes.Add("select a vehicle");
+            _vsStatus = "Camera view · " + string.Join(" · ", notes.Where(n => n != null));
+        }
+
+        /// <summary>One vehicle: start a footprint computation if needed. Returns its line for the layers status.</summary>
+        private string CameraObserveOne(FleetRow row)
+        {
+            var key = RowKey(row);
+            var cv = _camViews.GetOrAdd(key, _ => new CamView());
+            var s = row.Snapshot;
+            if (s == null || !s.HasPosition)
+            {
+                CameraDrop(cv);
+                return row.Name + ": no position";
+            }
+
+            CamPoint p;
             if (!_camPoints.TryGetValue(key, out p))
             {
-                // camera viewshed on and no camera point: follow the gimbal. Its reported attitude (pitch, yaw relative
-                // to the nose) where it reports one, else the nose direction at the default pitch.
-                if (!_camAuto || s.AltM < 2)
+                // no camera point: follow the gimbal. Its reported attitude (pitch, yaw relative to the nose) where it
+                // reports one, else the nose direction at the default pitch.
+                if (s.AltM < 2)
                 {
-                    if (_camAuto)
-                        _vsStatus = "Camera view: " + active.Name + " is on the ground; drawn once it flies";
-                    CameraClearOverlay();
-                    return;
+                    CameraDrop(cv);
+                    return row.Name + ": on the ground, drawn once it flies";
                 }
 
-                var pitch = (double)active.Mav.cs.campointa;
-                var yawRel = (double)active.Mav.cs.campointc;
+                var pitch = (double)row.Mav.cs.campointa;
+                var yawRel = (double)row.Mav.cs.campointc;
                 var reported = Math.Abs(pitch) > 0.01 || Math.Abs(yawRel) > 0.01;
                 if (!reported)
                 {
@@ -246,28 +295,29 @@ namespace MissionPlanner.OpsGCS
                 var below = Terrain(s.Lat, s.Lon) ?? (s.AltAmsl - s.AltM);
                 CameraView.Boresight(s.Lat, s.Lon, s.AltAmsl, below, yaw, pitch, _cfg.Camera.MaxRangeM, out bl, out bn);
                 p = new CamPoint { Lat = bl, Lon = bn, Name = (reported ? "gimbal " : "nose, assumed ") + Math.Round(yaw) + "°, " + Math.Round(pitch) + "°", Auto = true };
-                _vsStatus = "Camera view · " + active.Name + " · " + p.Name;
             }
 
-            if (_camAuto && !p.Auto)
-                _vsStatus = "Camera view · " + active.Name + " · on " + (p.Name ?? "the camera point");
+            var note = row.Name + " " + (p.Auto ? p.Name : "on " + (p.Name ?? "the camera point"));
+            if (cv.Busy)
+                return note;
             // a vehicle bound to a FLEET role uses that role's sensor field of view
             var cfg = _cfg.Camera;
-            var roleFov = Fleet().CameraFovOf((int)active.Mav.sysid);
+            var roleFov = Fleet().CameraFovOf((int)row.Mav.sysid);
             if (roleFov.HasValue)
                 cfg = new CameraConfig { FovDeg = roleFov.Value, SpecsEntered = true, MaxRangeM = cfg.MaxRangeM, RecomputeMoveM = cfg.RecomputeMoveM };
             var sig = key + "|" + p.Lat.ToString("R") + "|" + p.Lon.ToString("R") + "|" + cfg.FovDeg.ToString("R");
-            var moved = double.IsNaN(_camLat) || Viewshed.DistanceM(_camLat, _camLon, s.Lat, s.Lon) > cfg.RecomputeMoveM ||
-                        Math.Abs(_camAlt - s.AltAmsl) > cfg.RecomputeMoveM / 2;
-            if (sig == _camSig && !moved)
-                return;
-            _camSig = sig;
-            _camLat = s.Lat;
-            _camLon = s.Lon;
-            _camAlt = s.AltAmsl;
+            var moved = double.IsNaN(cv.Lat) || Viewshed.DistanceM(cv.Lat, cv.Lon, s.Lat, s.Lon) > cfg.RecomputeMoveM ||
+                        Math.Abs(cv.Alt - s.AltAmsl) > cfg.RecomputeMoveM / 2;
+            if (sig == cv.Sig && !moved)
+                return note;
+            cv.Sig = sig;
+            cv.Lat = s.Lat;
+            cv.Lon = s.Lon;
+            cv.Alt = s.AltAmsl;
             double oLat = s.Lat, oLon = s.Lon, oAlt = s.AltAmsl;
             var refr = _cfg.Viewshed.SensorRefractionK;
-            _camBusy = true;
+            var name = row.Name;
+            cv.Busy = true;
             Task.Run(() =>
             {
                 try
@@ -284,17 +334,17 @@ namespace MissionPlanner.OpsGCS
 
                     MainV2.instance.BeginInvokeIfRequired(() =>
                     {
-                        if (_camSig != sig)
-                            return; // superseded
-                        _camVer++;
-                        _camJson = new JObject
+                        CamView now;
+                        if (!_camOn || !_camViews.TryGetValue(key, out now) || now != cv || cv.Sig != sig)
+                            return; // superseded, or no longer selected
+                        cv.Json = new JObject
                         {
-                            ["ver"] = _camVer, ["key"] = key, ["png"] = b64,
+                            ["key"] = key, ["veh"] = name, ["png"] = b64,
                             ["bounds"] = new JObject { ["n"] = r.North, ["s"] = r.South, ["e"] = r.East, ["w"] = r.West },
                             ["fov"] = cfg.FovDeg, ["specs"] = cfg.SpecsEntered, ["lat"] = p.Lat, ["lon"] = p.Lon, ["name"] = p.Name, ["auto"] = p.Auto,
                             ["visible"] = r.Visible, ["masked"] = r.Masked
                         };
-                        _camDirty = true;
+                        CameraPublish();
                     });
                 }
                 catch (Exception ex)
@@ -303,20 +353,40 @@ namespace MissionPlanner.OpsGCS
                 }
                 finally
                 {
-                    _camBusy = false;
+                    cv.Busy = false;
                 }
             });
+            return note;
+        }
+
+        private void CameraDrop(CamView cv)
+        {
+            cv.Sig = null;
+            cv.Lat = double.NaN;
+            if (cv.Json == null)
+                return;
+            cv.Json = null;
+            CameraPublish();
+        }
+
+        /// <summary>State push: { ver, views: [ one footprint per vehicle ] }.</summary>
+        private void CameraPublish()
+        {
+            _camVer++;
+            _camJson = new JObject
+            {
+                ["ver"] = _camVer,
+                ["views"] = new JArray(_camViews.Values.Where(v => v.Json != null).Select(v => v.Json))
+            };
+            _camDirty = true;
         }
 
         private void CameraClearOverlay()
         {
-            _camSig = null;
-            _camLat = double.NaN;
-            if (_camJson == null || _camJson["png"] == null)
-                return;
-            _camVer++;
-            _camJson = new JObject { ["ver"] = _camVer };
-            _camDirty = true;
+            var had = _camViews.Values.Any(v => v.Json != null);
+            _camViews.Clear();
+            if (had || (_camJson != null && _camJson["views"] is JArray a && a.Count > 0))
+                CameraPublish();
         }
     }
 }

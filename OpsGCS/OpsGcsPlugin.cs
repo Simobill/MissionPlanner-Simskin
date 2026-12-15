@@ -913,7 +913,7 @@ namespace MissionPlanner.OpsGCS
                 ZonesObserve(rows);
                 TerrainObserve(rows);
                 RelockObserve();
-                CameraObserve(rows.FirstOrDefault(r => r.Active));
+                CameraObserve(rows);
                 var activeRow = rows.FirstOrDefault(r => r.Active);
                 if (activeRow != null)
                 {

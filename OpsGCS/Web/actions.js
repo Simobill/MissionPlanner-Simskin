@@ -123,7 +123,7 @@
       var sAct = dis ? 'arm' : 'disarm';
       arm.dataset.act = sAct;
       arm.dataset.set = '1';
-      arm.textContent = (sAct === 'arm' ? 'ARM ' : 'DISARM ') + (sAct === 'arm' ? dis : set.length) + '/' + set.length;
+      arm.textContent = sAct === 'arm' ? 'ARM' : 'DISARM';   // who gets it: the ACTIONS banner and the confirm list (15 Dec: no k/n counts)
       arm.classList.toggle('disarm', sAct === 'disarm');
       arm.disabled = false;
       arm.title = 'Selected: ' + set.map(function (v) { return v.name + (v.armed ? ' armed' : ' disarmed'); }).join(', ');
@@ -194,7 +194,6 @@
       var can = act === 'setWp' ? [] : tg.filter(function (v) { var w = why(act, val, force, ctx(v)); return !(w && !/ must be /.test(w)); });
       b.disabled = !can.length;
       b.textContent = b.dataset.base;
-      b.dataset.n = can.length + '/' + tg.length;
       b.title = (can.length ? 'Goes to ' + can.map(function (v) { return v.name; }).join(', ') : 'None of the selected vehicles can take it') +
         (can.length < tg.length ? '. Skipped: ' + tg.filter(function (v) { return can.indexOf(v) < 0; }).map(function (v) { return v.name + ' (' + why(act, val, force, ctx(v)) + ')'; }).join(', ') : '');
       b.classList.add('multi');

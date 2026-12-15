@@ -121,7 +121,7 @@ namespace MissionPlanner.OpsGCS
                         why = Fleet().Save();
                     }
 
-                    _camSig = null; // footprint FOV may have changed
+                    CameraInvalidate(); // footprint FOV may have changed
                     var role = type == "fleetBind" ? Fleet().Role((string)m["role"]) : null;
                     PostFleet(why != null ? null
                         : type == "fleetBind" ? "Vehicle " + sys + " → " + (string)role["name"] + " as " + (Fleet().CallsignOf(sys) ?? "SYS " + sys)

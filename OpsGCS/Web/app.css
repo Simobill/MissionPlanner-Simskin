@@ -1127,7 +1127,7 @@ circle.blink{animation:actpulse 1s steps(2,start) infinite}
 .fgroups{flex-wrap:wrap}
 .callout.chosen{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 #cmd-title.multi{color:var(--accent)}
-.acts-who{margin:0 0 8px;padding:6px 8px;background:#E0A8321F;border:1px solid var(--accent);border-radius:3px;font-size:12px;line-height:1.4}
+.acts-who{margin:0 14px 8px;box-sizing:border-box;overflow-wrap:anywhere;padding:6px 8px;background:#E0A8321F;border:1px solid var(--accent);border-radius:3px;font-size:12px;line-height:1.4}
 .acts-who b{color:var(--accent)}
 .acts-who[hidden]{display:none}
 #acts button.multi,#armrow button[data-set]{box-shadow:inset 0 0 0 1px var(--accent)}
@@ -1157,4 +1157,18 @@ circle.blink{animation:actpulse 1s steps(2,start) infinite}
 .selbar .fg.clr{flex:none}
 /* selection count on ACTIONS buttons: a corner badge, so the label keeps one line */
 #acts button.multi,#engacts button.multi{position:relative}
-#acts button.multi::after,#engacts button.multi::after{content:attr(data-n);position:absolute;top:-7px;right:-5px;min-width:22px;height:15px;padding:0 3px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:#0B1017;font:700 10px/15px 'JetBrains Mono',monospace;text-align:center}
+
+/* 15 Dec: vehicle details beside the fleet (not inside the card) */
+.vdet-pop{position:fixed;z-index:1200;width:340px;max-height:calc(100vh - 140px);display:flex;flex-direction:column;background:var(--ground);border:1px solid var(--accent);border-radius:4px;box-shadow:0 8px 28px #000a}
+.vdet-pop[hidden]{display:none}
+.vdet-pop .vp-hd{display:flex;align-items:baseline;gap:8px;padding:8px 10px 6px 12px;border-bottom:1px solid var(--border)}
+.vdet-pop .vp-hd b{color:var(--accent);font-size:14px}
+.vdet-pop .vp-hd span{flex:1;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vdet-pop .vp-x{background:none;border:0;color:var(--soft);font-size:20px;line-height:1;cursor:pointer;padding:0 4px}
+.vdet-pop .vp-x:hover{color:var(--text)}
+.vdet-pop .vp-body{overflow:auto;padding:0 12px 10px}
+.vdet-pop .vdet{margin-top:8px}
+.vexp.side{justify-content:flex-end;padding-right:12px}
+.vexp.side i{transform:rotate(-45deg);margin-top:0}
+.vexp.side.open i{transform:rotate(135deg)}
+.veh.active .vexp.side.open{background:#E0A8321F}

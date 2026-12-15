@@ -127,8 +127,27 @@ window.OpsDemo = (function () {
       weather: layers.weather ? { ver: 1, fetched: new Date(Date.now() - 6 * 60000).toISOString(), staleMin: 30, cellLat: 0.036, cellLon: 0.0455, grid: grid,
         lines: [['Wind sfc (model)', '290° / 14 kt G22'], ['Wind LGAV', '290 / 14 kt G22'], ['Wind @ vehicle', '284° / 21 kt (EKF)'], ['Ceiling', 'BKN 2400 ft (LGAV)'], ['Visibility', '9.7+ km (LGAV) -RA'], ['Temp / QNH', '14 °C / 1012 hPa']],
         alert: 'Precipitation 2.4 mm, 9 km NW', errors: null } : undefined,
+      camView: demoCam(vs),
       mission: M
     };
+  }
+  // CAM: one footprint per selected vehicle (host: CameraObserve). A wedge along the heading stands in for the terrain cut.
+  var camKeys = [], camVer = 0, camSig = '', camLast = null;
+  function demoCam(vs) {
+    if (!layers.camera) { if (camLast && camLast.views.length) { camSig = ''; camLast = { ver: ++camVer, views: [] }; return camLast; } return undefined; }
+    var keys = camKeys.length > 1 ? camKeys : [active];
+    var on = vs.filter(function (v) { return keys.indexOf(v.key) >= 0 && v.lat; });
+    var sig = on.map(function (v) { return v.key + Math.round(v.lat * 500) + Math.round(v.lon * 500) + Math.round(v.hdg / 10); }).join('|');
+    if (sig === camSig) return camLast;
+    camSig = sig;
+    camLast = { ver: ++camVer, views: on.map(function (v) {
+      var c = document.createElement('canvas'); c.width = c.height = 128;
+      var g = c.getContext('2d'), a = (v.hdg - 90) * Math.PI / 180, h = 30 * Math.PI / 180;
+      g.fillStyle = 'rgba(198,244,50,0.43)'; g.beginPath(); g.moveTo(64, 64); g.arc(64, 64, 62, a - h, a + h); g.closePath(); g.fill();
+      var d = 0.03;
+      return { key: v.key, veh: v.name, png: c.toDataURL('image/png').split(',')[1], bounds: { n: v.lat + d, s: v.lat - d, e: v.lon + d / Math.cos(v.lat * Math.PI / 180), w: v.lon - d / Math.cos(v.lat * Math.PI / 180) }, fov: 60, specs: false, auto: true, name: 'nose, assumed' };
+    }) };
+    return camLast;
   }
   // ---- links
   var links = [{ id: 'L1', name: 'COM6 · 57600', kind: 'serial', active: true, vehicles: ['FW-1', 'QC-2'], lastRx: 0.2 },
@@ -490,7 +509,7 @@ window.OpsDemo = (function () {
       if (/^param/.test(m.type)) return paramsMsg(m);
       if (/^link/.test(m.type)) return linkMsg(m);
       if (/^mission/.test(m.type)) return libMsg(m);
-      if (m.type === 'layers') { if (m.camera != null) { layers.camera = m.camera; if (m.camera) layers.viewshed = false; } if (m.viewshed != null) layers.viewshed = m.viewshed && !layers.camera; if (m.weather != null) layers.weather = m.weather; if (m.source) layers.source = m.source; }
+      if (m.type === 'layers') { if (m.camKeys) { camKeys = m.camKeys.slice(); camSig = ''; } if (m.camera != null) { layers.camera = m.camera; if (m.camera) layers.viewshed = false; } if (m.viewshed != null) layers.viewshed = m.viewshed && !layers.camera; if (m.weather != null) layers.weather = m.weather; if (m.source) layers.source = m.source; }
       if (m.type === 'select') active = m.key;
       if (m.type === 'liveData') liveOn = !!m.on;
       if (m.type === 'pageAlert') { var n = new Date(); pageAlerts.unshift({ t: n.toISOString().substr(11, 8) + 'Z', veh: m.veh, level: m.level, text: m.text }); pageAlerts = pageAlerts.slice(0, 20); }
