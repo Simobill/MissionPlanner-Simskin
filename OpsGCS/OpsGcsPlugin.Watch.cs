@@ -196,6 +196,13 @@ namespace MissionPlanner.OpsGCS
         /// <summary>Called on every state tick: recompute the selected vehicle's camera footprint when it or the point moved.</summary>
         private void CameraObserve(FleetRow active)
         {
+            // the camera field of view shows only while CAM (FLY map tools) is on, and then it is the only FOV drawn
+            if (!_camOn)
+            {
+                CameraClearOverlay();
+                return;
+            }
+
             if (_camBusy || DateTime.UtcNow < _camNext)
                 return;
             _camNext = DateTime.UtcNow.AddSeconds(1.5);

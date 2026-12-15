@@ -49,8 +49,14 @@
   });
 
   // ---------------------------------------------------------------- rules (mirror of FlightActions.Check; the host decides)
-  function ctx() {
-    var s = Ops.state(), v = Ops.active();
+  // Commands go to the targets (15 Dec): every ticked vehicle when two or more are selected in the fleet, else the
+  // focused one. Each vehicle is checked on its own; the confirm lists who gets it and who is skipped, and why.
+  function tgts() {
+    var t = Ops.targets ? Ops.targets() : [Ops.active()];
+    return t.filter(function (v) { return v && v.connected; });
+  }
+  function ctx(v0) {
+    var s = Ops.state(), v = v0 || Ops.active();
     if (!s || !v || !v.connected) return null;
     return { v: v, cls: v.vclass || 'Other', armed: !!v.armed, inAir: !!v.inAir, mode: (v.mode || '').toUpperCase(), count: v.wpCount || 0, eng: s.role === 'ENGINEER' };
   }
@@ -110,7 +116,7 @@
     st.classList.toggle('armed', !!(c && c.armed));
     st.classList.toggle('disarmed', !!(c && !c.armed));
     $('a-statetxt').textContent = !c ? 'NO VEHICLE' : c.armed ? (c.inAir ? 'ARMED · AIR' : 'ARMED') : 'DISARMED';
-    var set = setVehicles();
+    var set = tgts();
     if (set.length > 1) {
       // command set (ctrl-click or a fleet group): ARM / DISARM all of them, each checked on its own
       var dis = set.filter(function (v) { return !v.armed; }).length;
@@ -120,7 +126,7 @@
       arm.textContent = (sAct === 'arm' ? 'ARM ' : 'DISARM ') + (sAct === 'arm' ? dis : set.length) + '/' + set.length;
       arm.classList.toggle('disarm', sAct === 'disarm');
       arm.disabled = false;
-      arm.title = 'Command set: ' + set.map(function (v) { return v.name + (v.armed ? ' armed' : ' disarmed'); }).join(', ');
+      arm.title = 'Selected: ' + set.map(function (v) { return v.name + (v.armed ? ' armed' : ' disarmed'); }).join(', ');
     } else {
       delete arm.dataset.set;
       var armAct = c && c.armed ? 'disarm' : 'arm';
@@ -178,7 +184,31 @@
     }
   }
   // Disabled only when the vehicle state rules it out; a bad number is reported on press instead.
+  var LABELLED = { 'a-setWp': 1, 'a-takeoff': 1, 'a-speed': 1, 'a-alt': 1, 'a-orbitRadius': 1, 'a-rtlAlt': 1, 'a-forceArm': 1, 'a-forceDisarm': 1, 'a-reboot': 1, 'a-calBaro': 1 };
   function setBtn(b, act, force, c) {
+    if (!LABELLED[b.id]) return setBtnOne(b, act, force, c);
+    if (!b.dataset.base) b.dataset.base = b.textContent;
+    var tg = tgts(), val = valueOf(act);
+    if (tg.length > 1) {
+      // waypoint numbers belong to one vehicle's mission: never sent to several at once
+      var can = act === 'setWp' ? [] : tg.filter(function (v) { var w = why(act, val, force, ctx(v)); return !(w && !/ must be /.test(w)); });
+      b.disabled = !can.length;
+      b.textContent = b.dataset.base;
+      b.dataset.n = can.length + '/' + tg.length;
+      b.title = (can.length ? 'Goes to ' + can.map(function (v) { return v.name; }).join(', ') : 'None of the selected vehicles can take it') +
+        (can.length < tg.length ? '. Skipped: ' + tg.filter(function (v) { return can.indexOf(v) < 0; }).map(function (v) { return v.name + ' (' + why(act, val, force, ctx(v)) + ')'; }).join(', ') : '');
+      b.classList.add('multi');
+    } else {
+      var w = why(act, val, force, c);
+      var blocking = w && !/ must be /.test(w);
+      b.disabled = !!blocking;
+      b.title = blocking ? w : '';
+      b.textContent = b.dataset.base;
+      b.classList.remove('multi');
+    }
+    b.classList.toggle('actpend', !!pending[act + (force ? '!' : '')]);
+  }
+  function setBtnOne(b, act, force, c) {
     var w = why(act, valueOf(act), force, c);
     var blocking = w && !/ must be /.test(w);
     b.disabled = !!blocking;
@@ -192,15 +222,59 @@
     if (!b || b.disabled) return;
     var act = b.dataset.act, force = b.dataset.force === '1', c = ctx(), val = valueOf(act);
     if (b.dataset.set && (act === 'arm' || act === 'disarm')) { confirmSet(act); return; }
+    if (tgts().length > 1) { confirmMulti(act, val, force); return; }
     var w = why(act, val, force, c);
     if (w) { Ops.toast(w, 4000); return; }
     confirmAction(act, val, force, c);
   });
 
-  function setVehicles() {
-    var keys = Ops.setKeys ? Ops.setKeys() : [];
-    if (keys.length < 2) return [];
-    return ((Ops.state() || {}).vehicles || []).filter(function (v) { return keys.indexOf(v.key) >= 0 && v.connected; });
+  function setVehicles() { var t = tgts(); return t.length > 1 ? t : []; }
+  /** Any ACTIONS or engineer command for the selection: one row per vehicle (what it gets, or why it is skipped), one hold. */
+  function confirmMulti(act, val, force) {
+    var vs = tgts(), go = [], facts = [];
+    if (act === 'setWp') { Ops.toast('Waypoint numbers differ between missions: select one vehicle to set its waypoint', 5000); return; }
+    var bad = why(act, val, force, ctx(vs[0]));
+    if (bad && / must be /.test(bad)) { Ops.toast(bad, 4000); return; }
+    vs.forEach(function (v) {
+      var c = ctx(v), w = why(act, val, force, c);
+      if (!w) go.push(v);
+      facts.push([v.name, w ? 'skipped: ' + w : detailFor(act, val, c), w ? 'caution' : (force && act === 'disarm' && c.inAir ? 'warning' : null)]);
+    });
+    if (!go.length) { Ops.toast('None of the selected vehicles can take it: ' + facts.map(function (f) { return f[0] + ' ' + f[1]; }).join('; '), 6000); return; }
+    var lbl = label(act, val, force);
+    Ops.confirmHold({
+      kicker: (force || act === 'reboot' || act === 'calBaro' ? 'CONFIRM · ENGINEER · ' : 'CONFIRM ACTION · ') + 'SELECTED ' + vs.length,
+      title: lbl + ' → ' + go.length + ' of ' + vs.length, veh: go.map(function (v) { return v.name; }).join(', '),
+      facts: facts, hold: 'Hold to send to ' + go.length + ' vehicle' + (go.length > 1 ? 's' : ''),
+      vdet: '<span class="muted">Each vehicle gets its own command on its own link. A vehicle that refuses is reported in ALERTS; the rest go ahead.</span>',
+      onConfirm: function () {
+        pending[act + (force ? '!' : '')] = Date.now();
+        go.forEach(function (v, i) {
+          setTimeout(function () {
+            var m = { type: 'action', key: v.key, act: act, force: force };
+            if (KIND[act] || act === 'setWp') m.value = val;
+            Ops.send(m);
+          }, i * 150);
+        });
+        render();
+      }
+    });
+  }
+  function detailFor(act, val, c) {
+    var v = c.v, set = v.settings || {};
+    switch (act) {
+      case 'alt': return U.a(v.alt) + ' → ' + U.a(val) + (c.cls === 'Plane' ? ' (target altitude)' : ' (GUIDED target here)');
+      case 'speed': return (c.cls === 'Plane' ? 'airspeed ' + U.s(+v.as || 0, 1) : 'ground speed ' + U.s(+v.gs || 0, 1)) + ' → ' + U.s(val, 1);
+      case 'takeoff': return 'GUIDED, climb to ' + U.a(val);
+      case 'setWp': return 'WP ' + v.wp + ' → WP ' + val;
+      case 'orbitRadius': return (set.orbitRadius != null ? U.a(set.orbitRadius) : '?') + ' → ' + U.a(val);
+      case 'rtlAlt': return (set.rtlAlt != null ? U.a(set.rtlAlt) : '?') + ' → ' + U.a(val);
+      case 'arm': return 'arm · ' + (v.mode || '?').toUpperCase() + ' · batt ' + (v.battPct >= 0 ? v.battPct + '%' : '--');
+      case 'disarm': return c.inAir ? 'AIRBORNE: motors stop and it falls' : 'disarm on the ground';
+      case 'reboot': return 'reboot, link drops ~10 s';
+      case 'calBaro': return 'pressure → ground level';
+    }
+    return label(act, val, false);
   }
   /** ARM / DISARM for the command set: who gets it, who is skipped and why, then one hold for all. */
   function confirmSet(act) {

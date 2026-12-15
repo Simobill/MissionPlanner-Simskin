@@ -123,7 +123,7 @@ window.OpsDemo = (function () {
         { t: '14:31:02Z', veh: 'UGV-3', level: 3, text: 'BATT 18% - 21.2 V, 6.0 A' },
         { t: '14:29:40Z', veh: 'MR-2', level: 2, text: 'LINK 74% - GCS packet reception' },
         { t: '14:28:15Z', veh: 'FW-1', level: 0, text: 'Mode AUTO' }]),
-      layers: { viewshed: layers.viewshed, source: layers.source, weather: layers.weather, vsStatus: 'Sensor: 58% visible, 41% masked · 5 km · 212 ms' },
+      layers: { viewshed: layers.viewshed && !layers.camera, camera: !!layers.camera, source: 'Radio', weather: layers.weather, vsStatus: layers.camera ? 'Off: the camera view (CAM) is on' : 'GCS radio: 58% covered · 15 km · 212 ms' },
       weather: layers.weather ? { ver: 1, fetched: new Date(Date.now() - 6 * 60000).toISOString(), staleMin: 30, cellLat: 0.036, cellLon: 0.0455, grid: grid,
         lines: [['Wind sfc (model)', '290° / 14 kt G22'], ['Wind LGAV', '290 / 14 kt G22'], ['Wind @ vehicle', '284° / 21 kt (EKF)'], ['Ceiling', 'BKN 2400 ft (LGAV)'], ['Visibility', '9.7+ km (LGAV) -RA'], ['Temp / QNH', '14 °C / 1012 hPa']],
         alert: 'Precipitation 2.4 mm, 9 km NW', errors: null } : undefined,
@@ -490,7 +490,7 @@ window.OpsDemo = (function () {
       if (/^param/.test(m.type)) return paramsMsg(m);
       if (/^link/.test(m.type)) return linkMsg(m);
       if (/^mission/.test(m.type)) return libMsg(m);
-      if (m.type === 'layers') { if (m.viewshed != null) layers.viewshed = m.viewshed; if (m.weather != null) layers.weather = m.weather; if (m.source) layers.source = m.source; }
+      if (m.type === 'layers') { if (m.camera != null) { layers.camera = m.camera; if (m.camera) layers.viewshed = false; } if (m.viewshed != null) layers.viewshed = m.viewshed && !layers.camera; if (m.weather != null) layers.weather = m.weather; if (m.source) layers.source = m.source; }
       if (m.type === 'select') active = m.key;
       if (m.type === 'liveData') liveOn = !!m.on;
       if (m.type === 'pageAlert') { var n = new Date(); pageAlerts.unshift({ t: n.toISOString().substr(11, 8) + 'Z', veh: m.veh, level: m.level, text: m.text }); pageAlerts = pageAlerts.slice(0, 20); }

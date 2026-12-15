@@ -284,7 +284,8 @@ namespace MissionPlanner.OpsGCS
             st["layers"] = new JObject
             {
                 // the camera source draws through CameraObserve, not the radio service: either counts as on
-                ["viewshed"] = _viewshed.Enabled || _camAuto,
+                ["viewshed"] = _viewshed.Enabled,
+                ["camera"] = _camOn,
                 ["source"] = _viewshed.Source.ToString(),
                 ["weather"] = _weather.Enabled,
                 ["vsStatus"] = _vsStatus
@@ -872,40 +873,52 @@ namespace MissionPlanner.OpsGCS
 
         private void WebLayers(JObject m)
         {
+            // CAM (map tools) turns the camera field of view on or off; it overrides the viewshed while on (15 Dec).
+            // The MAP LAYERS viewshed is the GCS radio coverage only.
+            if (m["camera"] != null)
+            {
+                _camOn = (bool)m["camera"];
+                _camAuto = _camOn;
+                _camNext = DateTime.MinValue;
+                if (_camOn)
+                {
+                    Settings.Instance[SetViewshed] = false.ToString();
+                    _viewshed.Enabled = false;
+                    _mapLayers.ClearViewshed();
+                    WebViewshedCleared();
+                    _vsStatus = "Off: the camera view (CAM) is on";
+                }
+                else
+                {
+                    CameraClearOverlay();
+                    _vsStatus = _viewshed.Enabled ? _vsStatus : "Off";
+                }
+            }
+
             if (m["viewshed"] != null)
             {
                 var on = (bool)m["viewshed"];
+                _viewshed.Source = ViewshedSource.Radio;
+                Settings.Instance[SetViewshedSource] = ViewshedSource.Radio.ToString();
+                if (on && _camOn)
+                {
+                    on = false;
+                    _vsStatus = "Camera view (CAM) is on and overrides it: turn CAM off first";
+                }
+
                 Settings.Instance[SetViewshed] = on.ToString();
-                // Camera: the gimbal's field of view only (CameraObserve); GCS radio: 360° coverage (ViewshedService)
-                _camAuto = on && _viewshed.Source == ViewshedSource.Sensor;
-                _camNext = DateTime.MinValue;
-                _viewshed.Enabled = on && _viewshed.Source == ViewshedSource.Radio;
+                _viewshed.Enabled = on;
                 if (!on)
                 {
                     _mapLayers.ClearViewshed();
-                    _vsStatus = "Off";
+                    if (!_camOn)
+                        _vsStatus = "Off";
                     WebViewshedCleared();
                 }
                 else
                 {
-                    _vsStatus = _viewshed.Source == ViewshedSource.Sensor ? "Camera view: follows the gimbal" : "Computing…";
+                    _vsStatus = "Computing…";
                 }
-            }
-
-            if (m["source"] != null)
-            {
-                var src = (string)m["source"] == "Radio" ? ViewshedSource.Radio : ViewshedSource.Sensor;
-                Settings.Instance[SetViewshedSource] = src.ToString();
-                _mapLayers.ClearViewshed();
-                WebViewshedCleared();
-                _vsStatus = "Computing…";
-                _viewshed.Source = src;
-                var vsOn = Settings.Instance[SetViewshed] == true.ToString();
-                _camAuto = vsOn && src == ViewshedSource.Sensor;
-                _camNext = DateTime.MinValue;
-                _viewshed.Enabled = vsOn && src == ViewshedSource.Radio;
-                if (src == ViewshedSource.Sensor)
-                    _vsStatus = "Camera view: follows the gimbal";
             }
 
             if (m["weather"] != null)

@@ -23,6 +23,7 @@ namespace MissionPlanner.OpsGCS
     public partial class OpsGcsPlugin
     {
         private volatile bool _liveOn;
+        private bool _camOn;   // CAM in the FLY map tools: camera field of view on (the only FOV drawn while on)
         private int _liveTick;
 
         private bool HandleFlyUxMessage(string type, JObject m)
