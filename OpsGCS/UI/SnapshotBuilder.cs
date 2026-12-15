@@ -37,7 +37,19 @@ namespace MissionPlanner.OpsGCS.UI
             s.LinkQualityPct = cs.linkqualitygcs;
 
             s.BatteryVoltage = cs.battery_voltage;
-            s.BatteryRemainingPct = cs.battery_remaining;
+            // MP stores "unknown" (-1) as 0: tell the two apart, or a sim or an uncalibrated monitor reads as empty
+            double? cap = null;
+            try
+            {
+                if (mav.param != null && mav.param.ContainsKey("BATT_CAPACITY"))
+                    cap = mav.param["BATT_CAPACITY"].Value;
+            }
+            catch
+            {
+                // parameter list being refreshed
+            }
+
+            s.BatteryRemainingPct = BatteryPct.Resolve(cs.battery_remaining, cap, cs.battery_usedmah);
             s.BatteryCurrentA = cs.current;
 
             s.GpsFixType = (int)cs.gpsstatus;

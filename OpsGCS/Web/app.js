@@ -1239,7 +1239,7 @@
       m.sends = m.n + '/' + vs.length + ' vehicles · ' + m.lines.join(' · ');
       if (!m.ok) m.why = 'for none of them: ' + m.lines.join(' · ');
     });
-    if (o.orbit && vs.length > 1) { o.orbit.ok = false; o.orbit.why = 'one vehicle at a time: several on one orbit would collide'; }
+    // ORBIT on a selection: one centre, each vehicle on its own ring (orbitMulti), so they are not on one circle
     return o;
   }
   function renderVerbBar(s, v) {
@@ -1257,6 +1257,10 @@
     var primary = V.start && V.start.ok ? vbBtn(v, 'start', 'START', 'mission') : vbBtn(v, 'continue', 'CONTINUE', v.paused ? 'paused ' + fmtDur(v.paused.min * 60) : 'mission', v.paused ? ' class="pause on"' : '');
     var more = !many && ((V.restart && !/^not offered/.test(V.restart.why || '')) || V.skip) ? '<button class="vbmore" id="vb-more" title="RESTART · SKIP TO WP">⋯</button>' : '';
     if (many) primary = V.start && V.start.ok ? vbBtn(v, 'start', 'START', 'staggered') : vbBtn(v, 'continue', 'CONTINUE', 'mission');
+    // the mission is running (every one of them): say so, not a grey CONTINUE (15 Dec)
+    var runs = many ? v.set : [v];
+    if (!(V.start && V.start.ok) && !(V.continue && V.continue.ok) && runs.length && runs.every(function (x) { return missionAt(x); }))
+      primary = '<button class="running" disabled title="' + esc(runs.map(function (x) { return x.name + ' ' + missionAt(x); }).join(' · ') + '. ORBIT or PAUSE leaves it; CONTINUE then picks it up') + '">MISSION RUNNING<small>' + esc(many ? runs.length + ' vehicles' : missionAt(v)) + '</small></button>';
     bar.innerHTML = (many ? '<div class="who set" title="' + esc(v.set.map(function (x) { return x.name; }).join(', ')) + '">SELECTED · ' + v.set.length + '<b>' + esc(v.set.map(function (x) { return x.name; }).join(' · ')) + '</b></div>'
       : '<div class="who">' + esc(v.name) + '<b>' + (v.task ? '<span class="tchip g-' + esc(v.task.group) + '">' + esc(v.task.text) + '</span>' : esc((v.mode || '').toUpperCase())) + '</b></div>') +
       '<div class="vbg">' + primary + more + '</div>' +   // HOLD HERE gone: ORBIT holds a vehicle on a point; HOLD ALL stays
@@ -1399,13 +1403,14 @@
     if (GO.verb === 'orbit' || GO.verb === 'lookAt') {
       var isOrb = GO.verb === 'orbit';
       if (isOrb && (code === '2' || code === '1')) { map.removeLayer(mk); toast('ORBIT not sent: the ground there or on the way is above ' + v.name + "'s altitude less the clearance. Climb first", 7000); return; }
+      if (isOrb && setKeys().length > 1) { map.removeLayer(mk); gotoArm(false); orbitMulti(g.ll, null, 0); return; }
       var r = isOrb ? (Ops.orbitRadius ? Ops.orbitRadius(v) : 100) : 0;
       var oalt = Math.max(v.vclass === 'Plane' ? 30 : 5, Math.round(v.alt));
       if (isOrb) orbitSent(v.key, g.ll.lat, g.ll.lng, r);
       send({ type: 'verb', verb: GO.verb, keys: !isOrb && setKeys().length > 1 ? S.set.slice() : [v.key], args: isOrb ? { lat: g.ll.lat, lon: g.ll.lng, value: r, alt: oalt, cam: true } : { lat: g.ll.lat, lon: g.ll.lng } });
       mk.setIcon(L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: '<div class="gpdone"></div>' }));
       setTimeout(function () { map.removeLayer(mk); }, 8000);
-      toast((isOrb ? 'ORBIT sent: ' + v.name + ' circles this point, radius ' + U.a(r) : 'LOOK AT sent: ' + v.name + "'s camera on this point") + (code === '9' ? ' · no terrain data there: not checked' : ''), 5000);
+      toast((isOrb ? 'ORBIT sent: ' + v.name + ' circles this point, radius ' + U.a(r) + (missionAt(v) ? ' · mission paused at ' + missionAt(v) + ', CONTINUE picks it up there' : '') : 'LOOK AT sent: ' + v.name + "'s camera on this point") + (code === '9' ? ' · no terrain data there: not checked' : ''), 5000);
       return;
     }
     if (code === '2' || code === '1') {
@@ -1478,6 +1483,57 @@
     mbSig = '';
   }
   // several vehicles: what each will get, then one more hold to send it to all
+  // ---------------------------------------------------------------- ORBIT on a selection (15 Dec)
+  // One centre; each vehicle on its own ring, the operator's radius first, then one GO TO spacing (PREFERENCES ·
+  // MULTI-VEHICLE) further out per vehicle, at its present height. A mission in progress is left at its waypoint:
+  // CONTINUE rejoins it there (AUTO resumes the current item).
+  function missionAt(x) { return x && x.task && /^EXECUTING/.test(x.task.text) && x.wpCount > 1 ? 'WP ' + x.wp + '/' + (x.wpCount - 1) : ''; }
+  var lyrOrbPrev = L.layerGroup().addTo(map);
+  function orbitMulti(ll, name, reachM) {
+    var vs = targets(), M = Ops.multi || { spacing: 100 };
+    var go = vs.filter(function (x) { return x.verbs ? x.verbs.orbit && x.verbs.orbit.ok : x.inAir && x.vclass !== 'Rover'; });
+    var skip = vs.filter(function (x) { return go.indexOf(x) < 0; });
+    var own = function (x) { return Ops.orbitRadius ? Ops.orbitRadius(x) : 100; };
+    go.sort(function (a, b) { return own(a) - own(b); });
+    var rings = [];
+    go.forEach(function (x, i) { rings.push(i ? Math.max(own(x), rings[i - 1] + M.spacing) : own(x)); });
+    lyrOrbPrev.clearLayers();
+    L.circleMarker(ll, { radius: 6, color: '#8FD3FF', weight: 2, fillOpacity: .3, interactive: false }).addTo(lyrOrbPrev);
+    rings.forEach(function (r, i) {
+      L.circle(ll, { radius: r, color: '#E0A832', weight: 1.5, dashArray: '6 6', fill: false, interactive: false }).addTo(lyrOrbPrev)
+        .bindTooltip(go[i].name, { permanent: true, direction: 'top', className: 'orbtip', offset: [0, 0] });
+    });
+    var facts = go.map(function (x, i) {
+      var alt = Math.max(x.vclass === 'Plane' ? 30 : 5, Math.round(x.alt));
+      var reachW = reachM > 0 && rings[i] < reachM;
+      return [x.name, 'radius ' + U.a(rings[i]) + ' · at ' + U.a(alt) + ' · ' + fmtDist(map.distance([x.lat, x.lon], ll)) + ' away' +
+        (missionAt(x) ? ' · leaves the mission at ' + missionAt(x) + ', CONTINUE picks it up there' : '') + (reachW ? ' · INSIDE the threat\'s reach' : ''), reachW ? 'warning' : null];
+    }).concat(skip.map(function (x) {
+      var d = x.verbs && x.verbs.orbit;
+      return [x.name, 'skipped: ' + (d && d.why ? d.why : 'not airborne'), 'caution'];
+    }));
+    if (go.length > 1) facts.push(['Spacing', 'rings ' + U.a(M.spacing) + ' apart round one centre, each at its present height (PREFERENCES · GO TO spacing)']);
+    confirmHold({
+      kicker: 'SELECTED · ' + vs.length, title: 'Orbit ' + (name || 'this point') + ' → ' + go.length + ' of ' + vs.length,
+      veh: go.map(function (x) { return x.name; }).join(', ') || 'none',
+      facts: facts, hold: go.length ? 'Hold to send ORBIT to ' + go.length : 'Nothing to send',
+      vdet: '<span class="muted">Each vehicle is checked again when it is sent, also against terrain. The rings are drawn on the map.</span>',
+      onConfirm: function () {
+        go.forEach(function (x, i) {
+          var alt = Math.max(x.vclass === 'Plane' ? 30 : 5, Math.round(x.alt));
+          setTimeout(function () {
+            orbitSent(x.key, ll.lat, ll.lng, rings[i]);
+            if (x.verbs && x.verbs.orbit) send({ type: 'verb', verb: 'orbit', keys: [x.key], args: { lat: ll.lat, lon: ll.lng, value: rings[i], alt: alt, cam: true } });
+            else send({ type: 'action', key: x.key, act: 'orbit', lat: ll.lat, lon: ll.lng, value: rings[i], alt: alt, cam: true });
+          }, i * 150);
+        });
+        if (go.length) toast('ORBIT sent to ' + go.map(function (x, i) { return x.name + ' (r ' + U.a(rings[i]) + ')'; }).join(', '), 6000);
+        setTimeout(function () { lyrOrbPrev.clearLayers(); }, 8000);
+      },
+      onCancel: function () { lyrOrbPrev.clearLayers(); }
+    });
+  }
+
   function setPreview(verb, label, args, keys) {
     keys = keys || S.set;
     var vs = ((S.st && S.st.vehicles) || []).filter(function (x) { return keys.indexOf(x.key) >= 0; });
@@ -2190,7 +2246,7 @@
     targets: function () { return targets().slice(); },
     pick: pick,
     onSelection: function (f) { selHooks.push(f); },
-    orbitSent: orbitSent
+    orbitSent: orbitSent, orbitMulti: orbitMulti, missionAt: missionAt
   };
 
   // UNITS selectors (MAP LAYERS); a change redraws what shows units

@@ -33,6 +33,9 @@ namespace MissionPlanner.OpsGCS.Core
     public class SimModel
     {
         public string Id, Label, Exe, Frame, DefaultsKey, StableDir;
+        /// <summary>Simulated battery (BATT_CAPACITY and SIM_BATT_CAP_AH): the firmware default 3300 mAh empties a
+        /// QuadPlane in a few minutes of hover, so every sim showed BATT 0 % (15 Dec).</summary>
+        public int BattMah = 16000;
     }
 
     /// <summary>
@@ -50,10 +53,10 @@ namespace MissionPlanner.OpsGCS.Core
         public static readonly SimModel[] Models =
         {
             new SimModel { Id = "plane", Label = "Plane", Exe = "ArduPlane", Frame = "plane", DefaultsKey = "plane", StableDir = "PlaneStable/" },
-            new SimModel { Id = "quadplane", Label = "QuadPlane", Exe = "ArduPlane", Frame = "quadplane", DefaultsKey = "quadplane", StableDir = "PlaneStable/" },
-            new SimModel { Id = "copter", Label = "Copter", Exe = "ArduCopter", Frame = "+", DefaultsKey = "+", StableDir = "CopterStable/" },
-            new SimModel { Id = "heli", Label = "Heli", Exe = "ArduHeli", Frame = "heli", DefaultsKey = "heli", StableDir = "CopterStable/" },
-            new SimModel { Id = "rover", Label = "Rover", Exe = "ArduRover", Frame = "rover", DefaultsKey = "rover", StableDir = "RoverStable/" }
+            new SimModel { Id = "quadplane", Label = "QuadPlane", Exe = "ArduPlane", Frame = "quadplane", DefaultsKey = "quadplane", StableDir = "PlaneStable/", BattMah = 30000 },
+            new SimModel { Id = "copter", Label = "Copter", Exe = "ArduCopter", Frame = "+", DefaultsKey = "+", StableDir = "CopterStable/", BattMah = 10000 },
+            new SimModel { Id = "heli", Label = "Heli", Exe = "ArduHeli", Frame = "heli", DefaultsKey = "heli", StableDir = "CopterStable/", BattMah = 10000 },
+            new SimModel { Id = "rover", Label = "Rover", Exe = "ArduRover", Frame = "rover", DefaultsKey = "rover", StableDir = "RoverStable/", BattMah = 20000 }
         };
 
         public static readonly string[] CygwinDlls =
@@ -131,7 +134,7 @@ namespace MissionPlanner.OpsGCS.Core
                     Lon = lon,
                     DirName = m.Id + (i + 1),
                     Args = args.ToString(),
-                    IdentityParm = string.Format(inv, "SERIAL0_PROTOCOL=2\r\nSYSID_THISMAV={0}\r\nMAV_SYSID={0}\r\n", i + 1)
+                    IdentityParm = string.Format(inv, "SERIAL0_PROTOCOL=2\r\nSYSID_THISMAV={0}\r\nMAV_SYSID={0}\r\nBATT_MONITOR=4\r\nBATT_CAPACITY={1}\r\nSIM_BATT_CAP_AH={2:0.0}\r\n", i + 1, m.BattMah, m.BattMah / 1000.0)
                 });
             }
 

@@ -39,6 +39,8 @@ namespace MissionPlannerTests.OpsGCS
             Assert.IsTrue(list[1].Args.Contains("--instance 1 --serial0 tcp:0"));
             Assert.IsTrue(list[1].Args.Contains("--defaults \"C:\\sitl\\copter.parm,identity.parm\""));
             Assert.IsTrue(list[2].IdentityParm.Contains("SYSID_THISMAV=3"));
+            Assert.IsTrue(list[2].IdentityParm.Contains("BATT_CAPACITY=10000"));
+            Assert.IsTrue(list[2].IdentityParm.Contains("SIM_BATT_CAP_AH=10.0"));
         }
 
         [TestMethod]

@@ -1172,3 +1172,7 @@ circle.blink{animation:actpulse 1s steps(2,start) infinite}
 .vexp.side i{transform:rotate(-45deg);margin-top:0}
 .vexp.side.open i{transform:rotate(135deg)}
 .veh.active .vexp.side.open{background:#E0A8321F}
+#modebar button.running{opacity:1;color:#3FB96E;border-color:#3FB96E55;background:#3FB96E14;cursor:default}
+#modebar button.running small{color:#3FB96E;opacity:.85}
+.orbtip{background:#0B1017E6;color:#E0A832;border:1px solid #E0A832;font:700 11px 'JetBrains Mono',monospace;padding:1px 5px;box-shadow:none}
+.orbtip::before{display:none}

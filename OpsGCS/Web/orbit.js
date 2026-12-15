@@ -47,11 +47,13 @@
 
   // ---------------------------------------------------------------- commands (each behind the 1.5 s hold)
   function orbit(v, ll, name, reachM) {
+    if (Ops.targets && Ops.targets().length > 1 && Ops.orbitMulti) return Ops.orbitMulti(ll, name, reachM);   // a selection: one ring each
     var r = radius(v), alt = Math.max(v.vclass === 'Plane' ? 30 : 5, Math.round(v.alt));
     mark(ll, r);
     var facts = [['Centre', (name ? name + ' · ' : '') + ll.lat.toFixed(6) + ', ' + ll.lng.toFixed(6)],
       ['Distance', Ops.fmtDist(dist(v, ll))], ['Radius', U.a(r) + ' (ACTIONS · ORBIT R)'], ['Altitude', U.a(alt) + ' rel (present height)'],
       ['Camera', 'on the centre, on the ground'],
+      ['Mission', Ops.missionAt && Ops.missionAt(v) ? 'leaves it at ' + Ops.missionAt(v) + '; CONTINUE picks it up there' : 'none running'],
       ['How', v.vclass === 'Plane' ? 'GUIDED to the centre; circles at the radius' : 'GUIDED to the circle edge, face the centre, then CIRCLE']];
     if (reachM > 0 && r < reachM) facts.push(['WARNING', 'Orbit is inside this threat\'s reach (' + U.a(reachM) + ')', 'warning']);
     Ops.confirmHold({
