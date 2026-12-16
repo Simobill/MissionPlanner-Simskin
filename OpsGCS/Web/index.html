@@ -72,6 +72,7 @@
     <div class="p-actions i-pane">
       <button id="p-add" class="pbtn">Add item</button>
       <button id="p-survey" class="pbtn" title="Survey an area: lanes, overlaps, camera and trigger. With an item of a survey selected, edits that survey">Survey</button>
+      <button id="p-landing" class="pbtn" title="Landing block for this airframe: primary at the end of the mission, or an alternate the vehicle can divert to (DO_LAND_START)">Landing</button>
       <button id="p-del" class="pbtn" title="Delete (Del)">Delete</button>
       <span class="p-draghint muted">Drag a row to reorder</span>
     </div>
@@ -546,6 +547,14 @@
   <div class="sv-acts" id="sv-acts"><button class="pbtn" id="sv-cancel">Cancel</button><button class="pbtn" id="sv-new" title="Leave this survey as it is and draw another" hidden>New</button><button class="pbtn primary" id="sv-add" disabled>Add to mission</button></div>
 </div>
 
+<div class="ed-fly sv-fly" id="l-fly" role="dialog" aria-labelledby="lb-title">
+  <i class="fly-caret"></i>
+  <div class="fly-hd"><span class="sec-title" id="lb-title">LANDING</span><button class="fly-x" aria-label="Close landing" title="Close">×</button></div>
+  <div class="p-editor fly-body" id="lb-body"></div>
+  <div class="sv-foot" id="lb-foot"></div>
+  <div class="sv-acts"><button class="pbtn" id="lb-cancel">Cancel</button><button class="pbtn primary" id="lb-add" disabled>Add landing</button></div>
+</div>
+
 <div class="modal" id="modal" hidden>
   <div class="dialog" role="dialog" aria-labelledby="dlg-title">
     <div class="lbl" id="dlg-kicker">CONFIRM COMMAND</div>
@@ -599,6 +608,7 @@
 <script src="plan.js"></script>
 <script src="zones.js"></script>
 <script src="survey.js"></script>
+<script src="landing.js"></script>
 <script src="prefs.js"></script>
 <script src="params.js"></script>
 <script src="fleet.js"></script>

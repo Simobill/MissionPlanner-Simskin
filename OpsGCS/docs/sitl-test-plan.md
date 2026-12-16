@@ -61,3 +61,13 @@ Record failures as issues with the build sha.
 - [ ] Survey: KML as the area; drag a corner; the angle slider updates the preview.
 - [ ] KML/KMZ dialog and drag-drop; mission file open/save; QGC WPL download.
 - [ ] 1366×768 and 125 % scaling: note what clips (bug B1).
+
+## 10. Landing blocks (17 Dec; SIM: ArduPlane, QuadPlane, ArduCopter, Rover)
+- [ ] PLAN → Landing on each airframe: write, read back, compare; fly the mission to the end. Plane: watch the
+      LOITER_TO_ALT exit on the tangent, final aligned before the final WP, flare at LAND_FLARE_ALT.
+- [ ] Plane go-around: DO_GO_AROUND during the final → climbs to the abort altitude, flies the block again.
+- [ ] Two alternates (plane, RTL_AUTOLAND 2): RTL near each one → it flies that block, not the home one.
+- [ ] Copter: Auto RTL near an alternate pad → flies that block; QuadPlane: VTOL_LAND entry into the wind, slows, lands.
+- [ ] FLY LAND HERE on a plane whose mission has no DO_LAND_START: block added after the last item, DO_LAND_START taken,
+      lands. Repeat with a hill under the pattern (SIM home beside terrain): another heading or refusal, never a block into terrain.
+- [ ] LAND ALL with that plane and a copter: the plane gets its block, the copter lands where it is.

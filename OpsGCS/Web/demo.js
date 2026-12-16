@@ -103,7 +103,7 @@ window.OpsDemo = (function () {
       v.vclass = ({ ArduPlane: 'Plane', ArduCopter2: 'Copter', ArduRover: 'Rover' })[v.firmware] || 'Other';
       v.inAir = v.armed && v.vclass !== 'Rover' && (v.alt > 3 || v.gs > 3);
       if (!v.settings) v.settings = v.vclass === 'Plane' ? { orbitRadius: 80, orbitRadiusParam: 'WP_LOITER_RAD', rtlAlt: 100, rtlAltParam: 'RTL_ALTITUDE' } : v.vclass === 'Copter' ? { orbitRadius: 10, orbitRadiusParam: 'CIRCLE_RADIUS', rtlAlt: 15, rtlAltParam: 'RTL_ALT' } : null;
-      if (!v.landing) v.landing = v.vclass === 'Plane' ? { RTL_AUTOLAND: 0, WP_LOITER_RAD: 80, Q_ENABLE: 0, vtol: false, landStart: null } : v.vclass === 'Copter' ? { LAND_SPEED: 50, vtol: false } : null;
+      if (!v.landing) v.landing = v.vclass === 'Plane' ? { RTL_AUTOLAND: 0, WP_LOITER_RAD: 80, Q_ENABLE: 0, vtol: false, landStart: null, AIRSPEED_CRUISE: 22, TECS_LAND_ARSPD: 17, ROLL_LIMIT_DEG: 45, LAND_FLARE_ALT: 2, LAND_ABORT_THR: 90 } : v.vclass === 'Copter' ? { LAND_SPEED: 50, vtol: false, WPNAV_SPEED: 1000, PLND_ENABLED: 0 } : v.vclass === 'Rover' ? { WP_SPEED: 3, MIS_DONE_BEHAVE: 0 } : null;
       if (v.vclass === 'Plane') v.terrain = { TERRAIN_ENABLE: 1, TERRAIN_FOLLOW: (ovr[v.key] || {}).tf != null ? ovr[v.key].tf : 0, RTL_ALTITUDE: 150 };
     });
     var grid = [];

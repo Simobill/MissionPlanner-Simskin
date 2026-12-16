@@ -638,23 +638,19 @@ namespace MissionPlanner.OpsGCS.Core
                 items.Add(wp(b[0], b[1], v.TransitM));
             }
 
-            if (v.Airframe == "fw")
+            if (v.Airframe == "fw" || v.Airframe == "quad")
             {
-                // the same approach PLAN builds: into the wind, else as it comes in, on a 5° glide
+                // the landing block PLAN builds (LandingBlocks): into the wind, else as it comes in
                 var hdg = v.WindFrom ?? SurveyGrid.Bearing(e.Lat, e.Lon, v.HomeLat, v.HomeLon);
-                double my, mx, back = (hdg + 180) * D2R;
-                SurveyGrid.Metres(v.HomeLat, out my, out mx);
-                Func<double, double[]> at = m => new[] { v.HomeLat + m * Math.Cos(back) / my, v.HomeLon + m * Math.Sin(back) / mx };
-                double[] p2 = at(1500), p1 = at(750);
-                items.Add(SurveyGrid.Item(189, 3, p2[0], p2[1], 0));
-                items.Add(SurveyGrid.Item(16, 3, p2[0], p2[1], 130));
-                items.Add(SurveyGrid.Item(16, 3, p1[0], p1[1], 65));
-                items.Add(SurveyGrid.Item(21, 3, v.HomeLat, v.HomeLon, 0));
+                var blk = LandingBlocks.Build(v.Airframe, new LandingSite { Lat = v.HomeLat, Lon = v.HomeLon, HeadingDeg = hdg },
+                    new LandingProfile { CruiseMs = v.Cruise, BankDeg = v.BankDeg });
+                foreach (var x in blk.Items)
+                    items.Add(SurveyGrid.Item(x.Cmd, x.Frame, x.Lat, x.Lon, x.Alt, x.P1, x.P2, x.P3, x.P4));
             }
             else
             {
                 items.Add(wp(v.HomeLat, v.HomeLon, v.TransitM));
-                items.Add(v.Airframe == "quad" ? SurveyGrid.Item(85, 3, v.HomeLat, v.HomeLon, 0) : SurveyGrid.Item(20, 3, 0, 0, 0));
+                items.Add(SurveyGrid.Item(20, 3, 0, 0, 0));
             }
 
             return items;

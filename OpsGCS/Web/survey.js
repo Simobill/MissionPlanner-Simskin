@@ -72,6 +72,7 @@
     PS.addMode(false);
     if (Ops.setXY) Ops.setXY(false);
     Ops.flyItem.close();
+    if (Ops.landingTool) Ops.landingTool.close();
     S.open = true;
     if (!S.cams.length) send({ type: 'planSurveyCams' });
     fly.open($('p-survey'));

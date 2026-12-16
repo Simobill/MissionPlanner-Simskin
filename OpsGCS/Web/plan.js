@@ -16,10 +16,10 @@
     17: { n: 'LOITER_UNLIM', pos: 'req', alt: true, ps: { 3: 'Radius m' } },
     18: { n: 'LOITER_TURNS', pos: 'req', alt: true, ps: { 1: 'Turns', 3: 'Radius m' } },
     19: { n: 'LOITER_TIME', pos: 'req', alt: true, ps: { 1: 'Time s', 3: 'Radius m' } },
-    31: { n: 'LOITER_TO_ALT', pos: 'req', alt: true, ps: { 2: 'Radius m' } },
+    31: { n: 'LOITER_TO_ALT', pos: 'req', alt: true, ps: { 2: 'Radius m', 4: 'Leave on tangent (1)' } },
     22: { n: 'TAKEOFF', pos: 'opt', alt: true, ps: { 1: 'Pitch ° (plane)' } },
     84: { n: 'VTOL_TAKEOFF', pos: 'opt', alt: true, ps: {} },
-    21: { n: 'LAND', pos: 'opt', alt: false, ps: { 1: 'Abort alt m' } },
+    21: { n: 'LAND', pos: 'opt', alt: false, ps: { 1: 'Abort alt m (plane)', 2: 'Precision land (copter 1)' } },
     85: { n: 'VTOL_LAND', pos: 'req', alt: false, ps: {} },
     20: { n: 'RETURN_TO_LAUNCH', pos: 'none', alt: false, ps: {} },
     93: { n: 'DELAY', pos: 'none', alt: false, ps: { 1: 'Seconds' } },
@@ -99,7 +99,7 @@
   }
   function normItem(it) {
     return { cmd: +it.cmd || 16, frame: it.frame == null ? 3 : +it.frame, lat: +it.lat || 0, lon: +it.lon || 0, alt: +it.alt || 0,
-      p1: +it.p1 || 0, p2: +it.p2 || 0, p3: +it.p3 || 0, p4: +it.p4 || 0, note: it.note ? String(it.note) : undefined, sv: it.sv || undefined };
+      p1: +it.p1 || 0, p2: +it.p2 || 0, p3: +it.p3 || 0, p4: +it.p4 || 0, note: it.note ? String(it.note) : undefined, sv: it.sv || undefined, lb: it.lb || undefined };
   }
 
   function snapshot(whole) {
@@ -517,6 +517,7 @@
         (prof.legs || []).forEach(function (l) {
           if (!l.checked || l.minClear == null) return;
           // the landing approach descends on purpose: there only going into the ground counts
+          if (appr[l.to] === 'skip') return;
           if (appr[l.to]) { if (l.minClear < 0) { add('fail', 'Landing approach leg to item ' + l.to + ' goes ' + U.a(-l.minClear) + ' into terrain: raise it or move the approach', { ovr: 1, seq: l.to, phase: 'landing', deep: 1 }); overridable++; } return; }
           if (lowest == null || l.minClear < lowest) lowest = l.minClear;
           if (l.minClear < minC) lowLegs.push(l);
@@ -573,9 +574,10 @@
   // adds the way home. Usable time = the FLEET role's enduranceMin less its reservePct (20 % when not given).
   function planWalk() {
     if (!P.home || !Ops.endu) return null;
-    var v = Ops.active(), pts = [[P.home.lat, P.home.lon]], seqs = [0];
-    P.items.forEach(function (it, i) { if (flownPos(it)) { pts.push([it.lat, it.lon]); seqs.push(i + 1); } });
-    var lastIt = P.items[P.items.length - 1];
+    var v = Ops.active(), pts = [[P.home.lat, P.home.lon]], seqs = [0], pe = primaryEnd();
+    var upTo = function (i) { return pe < 0 || i <= pe; };          // alternate landings are not flown in the normal mission
+    P.items.forEach(function (it, i) { if (flownPos(it) && upTo(i)) { pts.push([it.lat, it.lon]); seqs.push(i + 1); } });
+    var lastIt = pe >= 0 ? P.items[pe] : P.items[P.items.length - 1];
     if (lastIt && lastIt.cmd === 20 && pts.length > 1) { pts.push([P.home.lat, P.home.lon]); seqs.push('home'); }
     if (pts.length < 2) return null;
     var sp = Ops.endu.cruiseOf(v), em = v && v.perf && v.perf.enduranceMin, rp = Ops.endu.reservePct(v);
@@ -584,7 +586,8 @@
     // speed and time per leg: DO_CHANGE_SPEED holds until the next one, timed items add their time, and survey legs
     // get Mission Planner's 20 % allowance for the turns
     var copter = v && v.vclass === 'Copter', cur = sp, dwell = 0, legSp = [sp], legDw = [0], slow = false;
-    P.items.forEach(function (it) {
+    P.items.forEach(function (it, i) {
+      if (!upTo(i)) return;
       if (it.cmd === 178 && it.p2 > 0 && it.p1 < 2) { cur = it.p2; slow = true; }
       if (it.cmd === 93) dwell += Math.max(0, it.p1);
       if (!flownPos(it)) return;
@@ -634,22 +637,42 @@
     if (v.vclass === 'Plane') return v.landing && (v.landing.vtol || v.landing.Q_ENABLE > 0) ? 'quad' : 'fw';
     return null;
   }
-  /** Seq numbers (1-based) of the legs that make up the plane's landing approach: after DO_LAND_START, up to LAND. */
+  /**
+   * Seq numbers (1-based) of the legs that make up a landing approach: after DO_LAND_START, up to LAND / VTOL_LAND (1),
+   * for the primary and for every alternate. The leg into an alternate's first point is no leg at all (the vehicle gets
+   * there only by jumping to its DO_LAND_START): 'skip'.
+   */
   function approachSeqs() {
     var o = {}, li = lastNav();
-    if (li < 0 || P.items[li].cmd !== 21) return o;
+    if (li < 0 || (P.items[li].cmd !== 21 && P.items[li].cmd !== 85)) return o;
     for (var i = li - 1; i >= 0; i--) { if (P.items[i].cmd === 189) { for (var k = i + 1; k <= li; k++) o[k + 1] = 1; break; } }
+    var first = false;
+    for (var j = li + 1; j < P.items.length; j++) {
+      if (P.items[j].cmd === 189) { first = true; continue; }
+      if (flownPos(P.items[j])) { o[j + 1] = first ? 'skip' : 1; first = false; }
+    }
     return o;
   }
-  function lastNav() {
-    for (var i = P.items.length - 1; i >= 0; i--) if (FLOWN[P.items[i].cmd] || P.items[i].cmd === 20) return i;
+  /** Index of the item where the mission comes down (first LAND / VTOL_LAND / RTL), or -1: items after it are alternates. */
+  function primaryEnd() {
+    for (var k = 0; k < P.items.length; k++) if (P.items[k].cmd === 20 || P.items[k].cmd === 21 || P.items[k].cmd === 85) return k;
     return -1;
   }
-  function landSeqAt(touch, hdg) {
-    // two approach waypoints downwind of the touchdown, on a ~5° glide: 1500 m at 130 m, 750 m at 65 m
-    var back = (hdg + 180) % 360, a2 = offsetLL(touch.lat, touch.lon, back, 1500), a1 = offsetLL(touch.lat, touch.lon, back, 750);
-    var it = function (cmd, p, alt) { return { cmd: cmd, frame: 3, lat: p ? p.lat : 0, lon: p ? p.lon : 0, alt: alt, p1: 0, p2: 0, p3: 0, p4: 0 }; };
-    return [it(189, a2, 0), it(16, a2, 130), it(16, a1, 65), it(21, touch, 0)];
+  /**
+   * The item where the mission comes down: the first LAND / VTOL_LAND / RTL (the vehicle never flies past it; alternate
+   * landing blocks after it are reached only through DO_LAND_START), else the last flown item.
+   */
+  function lastNav() {
+    for (var k = 0; k < P.items.length; k++) if (P.items[k].cmd === 20 || P.items[k].cmd === 21 || P.items[k].cmd === 85) return k;
+    for (var i = P.items.length - 1; i >= 0; i--) if (FLOWN[P.items[i].cmd]) return i;
+    return -1;
+  }
+  /** The airframe's landing block (landing.js / Core/LandingBlocks) at touch, landing on hdg, from the active vehicle's figures. */
+  function landSeqAt(touch, hdg, af) {
+    var v = Ops.active();
+    af = af || airframe(v) || 'fw';
+    var b = Ops.landing.build(af, { lat: touch.lat, lon: touch.lon, hdg: hdg }, Ops.landing.profileOf(v, af));
+    return b.items.map(function (x) { var it = normItem(x); it.lb = 'p'; return it; });
   }
   function windHdg(v) {
     var w = v && v.windMs > 2 && v.windFrom != null ? v.windFrom : null;
@@ -675,9 +698,9 @@
     if (hdg == null && touch && lastPos && dist(lastPos.lat, lastPos.lon, touch.lat, touch.lon) > 50) hdg = brgOf(lastPos.lat, lastPos.lon, touch.lat, touch.lon);
     if (hdg == null) hdg = 0;
     var fwFix = touch ? { label: 'Add landing approach at ' + (P.home ? 'home' : 'the last point') + ' (' + pad3(hdg) + '°' + (windHdg(v) != null ? ', into the wind' : '') + ')',
-      fn: function () { endWith(landSeqAt(touch, hdg), last && last.cmd === 20 ? li : null); Ops.toast('Landing approach added: DO_LAND_START, two approach waypoints on a 5° glide, LAND. Check the approach is clear. Ctrl+Z undoes it.', 7000); } } : null;
+      fn: function () { endWith(landSeqAt(touch, hdg, 'fw'), last && last.cmd === 20 ? li : null); Ops.toast('Landing block added: DO_LAND_START, LOITER_TO_ALT down to the pattern, final approach, LAND, sized from this plane\'s speed and turn radius. Check the approach is clear. Ctrl+Z undoes it.', 7000); } } : null;
     var quadFix = touch ? { label: 'End with VTOL_LAND at ' + (P.home ? 'home' : 'the last point'),
-      fn: function () { endWith([{ cmd: 85, frame: 3, lat: touch.lat, lon: touch.lon, alt: 0, p1: 0, p2: 0, p3: 0, p4: 0 }], last && last.cmd === 20 ? li : null); } } : null;
+      fn: function () { endWith(landSeqAt(touch, hdg, 'quad'), last && last.cmd === 20 ? li : null); Ops.toast('Landing block added: DO_LAND_START, entry into the wind, VTOL_LAND. Ctrl+Z undoes it.', 6000); } } : null;
     var copFix = { label: 'End with RTL (returns and lands at home)', fn: function () { endWith([{ cmd: 20, frame: 3, lat: 0, lon: 0, alt: 0, p1: 0, p2: 0, p3: 0, p4: 0 }]); } };
     var fixFor = af === 'fw' ? fwFix : af === 'quad' ? quadFix : copFix;
 
@@ -721,6 +744,36 @@
     if (tp && Ops.zones && Ops.zones.pointHits) Ops.zones.pointHits(tp.lat, tp.lon).forEach(function (h) {
       add('fail', 'Touchdown is inside ' + h.what + ' "' + h.name + '"', { ovr: 1, seq: li + 1 }); ovr++;
     });
+    ovr += blockOrder(v, af, li, add);
+    return ovr;
+  }
+  /**
+   * Landing order: mission, primary block, alternates. After the primary touchdown only DO_LAND_START blocks can be
+   * reached (nearest to the aircraft); anything else there is never flown. Alternates: each must start with
+   * DO_LAND_START, end on the ground, and not touch down in a zone; RTL_AUTOLAND 2 is what makes a plane use them.
+   */
+  function blockOrder(v, af, li, add) {
+    var ovr = 0, ld = (v && v.landing) || {};
+    var bad = Ops.landing.unreachable(P.items.map(function (x) { return x.cmd; }));
+    if (bad.length) {
+      add('fail', 'Item' + (bad.length > 1 ? 's ' + bad[0] + '–' + bad[bad.length - 1] : ' ' + bad[0]) + ' after the landing ' + (bad.length > 1 ? 'are' : 'is') + ' never flown: an alternate landing must start with DO_LAND_START', {
+        ovr: 1, seq: bad[0], fix: { label: 'Insert DO_LAND_START before item ' + bad[0], fn: function () { pushUndo(); var a = P.items[bad[0] - 1]; P.items.splice(bad[0] - 1, 0, { cmd: 189, frame: 3, lat: a.lat, lon: a.lon, alt: 0, p1: 0, p2: 0, p3: 0, p4: 0, lb: a.lb }); renumberJumps(bad[0] - 1, 1); changed(); } }
+      });
+      ovr++;
+    }
+    var alts = [];
+    for (var i = li + 1; i < P.items.length; i++) if (P.items[i].cmd === 189) alts.push(i);
+    if (!alts.length) return ovr;
+    alts.forEach(function (s, n) {
+      var e = -1;
+      for (var k = s + 1; k < P.items.length && P.items[k].cmd !== 189; k++) if (P.items[k].cmd === 21 || P.items[k].cmd === 85) { e = k; break; }
+      if (e < 0) { add('fail', 'Alternate landing ' + (n + 1) + ' (from item ' + (s + 1) + ') never comes down: end it with ' + (af === 'quad' ? 'VTOL_LAND' : 'LAND'), { ovr: 1, seq: s + 1 }); ovr++; return; }
+      var td = P.items[e];
+      if (hasPos(td) && Ops.zones && Ops.zones.pointHits) Ops.zones.pointHits(td.lat, td.lon).forEach(function (h) { add('fail', 'Alternate landing ' + (n + 1) + ' touches down inside ' + h.what + ' "' + h.name + '"', { ovr: 1, seq: e + 1 }); ovr++; });
+    });
+    var how = af === 'fw' ? (ld.RTL_AUTOLAND === 2 ? 'RTL flies to the nearest one (RTL_AUTOLAND 2)' : 'set RTL_AUTOLAND 2 so RTL flies to the nearest one') :
+      af === 'copter' ? 'Auto RTL, a DO_LAND_START failsafe and LAND ALL fly to the nearest one' : 'LAND ALL and RTL_AUTOLAND 2 fly to the nearest one';
+    add(af === 'fw' && ld.RTL_AUTOLAND !== 2 ? 'caution' : 'ok', alts.length + ' alternate landing' + (alts.length > 1 ? 's' : '') + ' after the primary: ' + how, { seq: alts[0] + 1 });
     return ovr;
   }
   /** TAKEOFF vs VTOL_TAKEOFF for the airframe. */
@@ -1104,6 +1157,9 @@
   function legLen(i) {
     var it = P.items[i];
     if (!flownPos(it)) return null;
+    // the first point of an alternate landing: reached by a jump to its DO_LAND_START, not by a leg
+    var pe = primaryEnd();
+    if (pe >= 0 && i > pe) for (var k = i - 1; k > pe; k--) { if (P.items[k].cmd === 189) return null; if (flownPos(P.items[k])) break; }
     var l = P.prof && P.profRev === P.rev && (P.prof.legs || []).filter(function (x) { return x.to === i + 1; })[0];
     if (l) return l.len;
     for (var j = i - 1; j >= 0; j--) if (flownPos(P.items[j])) return dist(P.items[j].lat, P.items[j].lon, it.lat, it.lon);
@@ -1148,7 +1204,7 @@
     P.items.forEach(function (it, i) {
       var cm = cmdOf(it.cmd), len = legLen(i);
       if (len) total += len;
-      rows.push('<button class="p-row' + (i === P.sel && !P.homeSel ? ' sel' : '') + (bad[i + 1] ? ' bad' : '') + (errs[i + 1] ? ' err' : '') + (it.sv ? ' sv' : '') + '" data-i="' + i + '">' +
+      rows.push('<button class="p-row' + (i === P.sel && !P.homeSel ? ' sel' : '') + (bad[i + 1] ? ' bad' : '') + (errs[i + 1] ? ' err' : '') + (it.sv ? ' sv' : '') + (it.lb ? ' lb' : '') + '" data-i="' + i + '">' +
         '<span class="seq">' + (i + 1) + losDot(i + 1) + '</span><span class="cmd">' + esc(label(it)) + '</span>' +
         '<span class="alt">' + (cm.alt ? U.aR(it.alt) + '<span class="fr">' + (FRAME_SHORT[it.frame] || it.frame) + '</span>' : '<span class="dim">—</span>') + '</span>' +
         '<span>' + (len ? U.dN(len).toFixed(2) : '<span class="dim">—</span>') + '</span></button>');
@@ -1172,6 +1228,7 @@
     if (i < 0) { P.homeSel = true; P.sel = -1; } else { P.homeSel = false; P.sel = i; }
     render();
     if (Ops.survey) Ops.survey.close();              // one editor beside the list at a time; the survey keeps its area
+    if (Ops.landingTool) Ops.landingTool.close();
     if (same && Ops.flyItem.isOpen()) Ops.flyItem.close();
     else Ops.flyItem.open(selRow);
   }
@@ -1401,8 +1458,20 @@
   function drawLanding() {
     var li = lastNav(), last = li >= 0 ? P.items[li] : null, v = Ops.active(), af = airframe(v), ld = (v && v.landing) || {};
     if (!last) return;
-    var col = '#FF8A8A';
-    var tip = function (ll, text) { L.marker(ll, { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div class="landlbl">' + esc(text) + '</div>' }) }).addTo(lyr); };
+    var col = '#FF8A8A', ALTC = '#F2C46D';
+    var tip = function (ll, text, alt) { L.marker(ll, { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div class="landlbl' + (alt ? ' alt' : '') + '">' + esc(text) + '</div>' }) }).addTo(lyr); };
+    // the pattern circles of LOITER_TO_ALT in landing blocks
+    P.items.forEach(function (it, i) { if (it.cmd === 31 && hasPos(it) && it.p2) L.circle([it.lat, it.lon], { radius: Math.abs(it.p2), color: i > li ? ALTC : col, weight: 1.5, dashArray: '4 6', fill: false, interactive: false }).addTo(lyr); });
+    // alternates: reached only by jumping to their DO_LAND_START
+    var n = 0;
+    for (var a = li + 1; a < P.items.length; a++) {
+      if (P.items[a].cmd !== 189) continue;
+      var ap = [], td = null;
+      for (var b = a + 1; b < P.items.length && P.items[b].cmd !== 189; b++) { if (flownPos(P.items[b])) ap.push([P.items[b].lat, P.items[b].lon]); if (P.items[b].cmd === 21 || P.items[b].cmd === 85) { td = P.items[b]; break; } }
+      n++;
+      if (ap.length > 1) L.polyline(ap, { color: ALTC, weight: 2.5, dashArray: '8 6', interactive: false }).addTo(lyr);
+      if (td && hasPos(td)) { L.circleMarker([td.lat, td.lon], { radius: 7, color: ALTC, weight: 2, fillColor: ALTC, fillOpacity: .3, interactive: false }).addTo(lyr); tip([td.lat, td.lon], 'ALTERNATE ' + n + (td.cmd === 85 ? ' · VTOL' : ''), true); }
+    }
     if (last.cmd === 21 && hasPos(last)) {
       var ls = -1;
       for (var i = li - 1; i >= 0; i--) if (P.items[i].cmd === 189) { ls = i; break; }
@@ -1431,9 +1500,9 @@
     if (s === mapSig) return;
     mapSig = s;
     lyr.clearLayers();
-    var line = [];
+    var line = [], pe = primaryEnd();
     if (P.home) line.push([P.home.lat, P.home.lon]);
-    P.items.forEach(function (it) { if (flownPos(it)) line.push([it.lat, it.lon]); });
+    P.items.forEach(function (it, i) { if (flownPos(it) && (pe < 0 || i <= pe)) line.push([it.lat, it.lon]); });
     if (P.fp) Object.keys(P.fp.plans).forEach(function (k) {
       var p = P.fp.plans[k];
       if (k === P.slot || !p.part || P.svEdit) return;
@@ -1455,6 +1524,7 @@
     var legs = [], prev = P.home ? { lat: P.home.lat, lon: P.home.lon, i: -1, alt: null, frame: null } : null;
     P.items.forEach(function (it, i) {
       if (!flownPos(it)) return;
+      if (pe >= 0 && i > pe && (P.items[i - 1] || {}).cmd === 189) prev = null;   // an alternate starts: no leg into it
       if (prev) legs.push({ a: prev, b: it, at: i });
       prev = { lat: it.lat, lon: it.lon, i: i, alt: it.alt, frame: it.frame, sv: it.sv };
     });
@@ -1942,10 +2012,9 @@
         if (li < 0 || [20, 21, 85].indexOf(P.items[li].cmd) < 0) {
           var h = P.home ? { lat: P.home.lat, lon: P.home.lon } : null;
           if (ends === 'rtl' || !h || !af || af === 'copter') P.items.push({ cmd: 20, frame: 3, lat: 0, lon: 0, alt: 0, p1: 0, p2: 0, p3: 0, p4: 0 });
-          else if (af === 'quad') P.items.push({ cmd: 85, frame: 3, lat: h.lat, lon: h.lon, alt: 0, p1: 0, p2: 0, p3: 0, p4: 0 });
           else {
             var wh = windHdg(v), le = items.filter(flownPos).pop();
-            landSeqAt(h, wh != null ? wh : le ? brgOf(le.lat, le.lon, h.lat, h.lon) : 0).forEach(function (x) { P.items.push(x); });
+            landSeqAt(h, wh != null ? wh : le ? brgOf(le.lat, le.lon, h.lat, h.lon) : 0, af).forEach(function (x) { P.items.push(x); });
           }
           added.push(ends === 'rtl' ? 'RTL' : 'landing');
         }
@@ -1956,6 +2025,55 @@
     }
   };
   Ops.planHome = function () { return P.home ? { lat: P.home.lat, lon: P.home.lon } : null; };
+
+  // ---------------------------------------------------------------- landing blocks (landing.js)
+  /** The primary landing in the draft: [from, to] item indexes (its DO_LAND_START when it has one, to the touchdown / RTL). */
+  function primaryRange() {
+    var li = lastNav();
+    if (li < 0 || [20, 21, 85].indexOf(P.items[li].cmd) < 0) return null;
+    var from = li;
+    if (P.items[li].lb === 'p') { while (from > 0 && P.items[from - 1].lb === 'p') from--; return [from, li]; }
+    // an older block: back to its DO_LAND_START over approach items only (at most 6), else just the landing item
+    for (var i = li - 1; i >= 0 && li - i <= 6; i--) {
+      var c = P.items[i].cmd;
+      if (c === 189) { from = i; break; }
+      if ([16, 31, 178].indexOf(c) < 0) break;
+    }
+    return [from, li];
+  }
+  Ops.planLanding = {
+    home: function () { return P.home ? { lat: P.home.lat, lon: P.home.lon } : null; },
+    addMode: function (on) { if (P.addMode !== on) setMode(on); },
+    /** Where the aircraft comes from towards the site: the last flown point before the landing. */
+    comingFrom: function (site) {
+      var r = primaryRange(), end = r ? r[0] : P.items.length;
+      for (var i = end - 1; i >= 0; i--) { var it = P.items[i]; if (flownPos(it) && (!site || dist(it.lat, it.lon, site.lat, site.lon) > 50)) return { lat: it.lat, lon: it.lon }; }
+      return null;
+    },
+    info: function () {
+      var r = primaryRange(), n = 0;
+      if (r) for (var i = r[1] + 1; i < P.items.length; i++) if (P.items[i].cmd === 189) n++;
+      return { primary: r ? { from: r[0] + 1, to: r[1] + 1, cmd: P.items[r[1]].cmd } : null, alternates: n };
+    },
+    /** role 'primary' replaces the primary landing (or goes at the end), 'alternate' goes after everything. One undo step. */
+    put: function (role, items, af) {
+      pushUndo();
+      if (!P.home) { var v0 = Ops.active(); if (v0 && v0.home) P.home = { lat: v0.home.lat, lon: v0.home.lon, alt: v0.home.alt != null ? v0.home.alt : null }; }
+      var tag = role === 'alternate' ? 'a' + Date.now().toString(36) : 'p';
+      var add = items.map(function (x) { var it = normItem(x); it.lb = tag; return it; }), at;
+      if (role === 'alternate') { at = P.items.length; P.items = P.items.concat(add); }
+      else {
+        var r = primaryRange();
+        at = r ? r[0] : P.items.length;
+        var gone = r ? r[1] - r[0] + 1 : 0;
+        P.items.splice.apply(P.items, [at, gone].concat(add));
+        renumberJumps(at + gone, add.length - gone);
+      }
+      P.sel = at + add.length - 1; P.homeSel = false;
+      changed();
+      return { from: at + 1, to: at + add.length };
+    }
+  };
 
   var lastKey = null;
   Ops.onState(function (st) {

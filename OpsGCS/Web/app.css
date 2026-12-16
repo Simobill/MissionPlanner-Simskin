@@ -1241,3 +1241,12 @@ circle.blink{animation:actpulse 1s steps(2,start) infinite}
 .flp-v.off span{color:var(--caution)}
 .flp-a{display:flex;gap:6px;margin-top:8px}
 .flp-n{margin-top:8px;font-size:12px;line-height:1.4;color:var(--soft)}
+
+/* LANDING (landing.js): landing blocks, primary and alternates */
+.p-list .p-row.lb .seq{white-space:nowrap;box-shadow:inset 2px 0 0 #FF8A8A;padding-left:7px;margin-left:-7px}
+.landlbl.alt{background:#1A140AD9;border-color:#F2C46D;color:#FFE7B8}
+.lb-td{width:22px;height:22px;box-sizing:border-box;border:2.5px solid #FF8A8A;border-radius:50%;background:#05080CE6;color:#fff;font:700 11px/17px 'JetBrains Mono',monospace;text-align:center;cursor:grab}
+.lb-figs{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;padding:10px 14px;font-size:12px}
+.lb-figs span{color:var(--muted)}
+.lb-items{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 14px 10px;border-top:1px solid var(--border);font-size:11px;color:var(--soft)}
+#l-fly .sv-foot .chk{margin:6px 14px;font-size:12px;line-height:1.4}

@@ -102,6 +102,7 @@ The owner's decisions, in order. Keep them unless he changes them.
 | 16 Dec (2) | Fleet survey (branch `opsgcs/fleet-survey`, README "Fleet survey"): one area shared by the aircraft by speed, endurance and camera, the same ground resolution for all; one PLAN draft per vehicle; separation 150 m / 30 m checked over time. Each mission is still written with its own confirm. |
 | 16 Dec | Survey in PLAN with Mission Planner's survey grid options (branch `opsgcs/survey-grid`, README "Survey"). PLAN endurance and ETA now follow DO_CHANGE_SPEED, holds and a 20 % allowance for survey turns; a mission over 718 items blocks Write. |
 | 14 Dec | After the controls review: no FLY top strip (card drop-downs instead); no right-click on the map; automatic terrain escape (ORBIT/HOLD by max bank, cancellable countdown); endurance X and red route; ETA hover on waypoints; TERRAIN / ALERTS / LIVE DATA tabs under the map; PLAN checks grouped by flight phase. |
+| 17 Dec | Landing blocks per airframe from the vehicle's own parameters (`Core/LandingBlocks`): mission → primary → alternates, each alternate behind its own DO_LAND_START. PLAN Landing tool; FLY LAND / LAND ALL adds a terrain-checked block at home for a plane without one (it writes the mission after the LAND confirm: recorded here as part of that confirm). |
 
 ## Open work
 

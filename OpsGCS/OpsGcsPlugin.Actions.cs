@@ -462,8 +462,9 @@ namespace MissionPlanner.OpsGCS
         }
 
         /// <summary>
-        /// LAND HERE: the landing each aircraft type can do (FlightActions.LandHow). emergency (LAND ALL): a fixed-wing
-        /// plane with no approach in its mission tries AUTOLAND (Plane 4.6+), else RTL, and says it cannot land itself.
+        /// LAND HERE: the landing each aircraft type can do (FlightActions.LandHow). A fixed-wing plane with no approach in
+        /// its mission gets the landing block at home added and flown (InjectLanding, terrain-checked); when that cannot be
+        /// done, LAND ALL tries AUTOLAND (Plane 4.6+), else RTL, and says it cannot land itself; LAND HERE is refused.
         /// QuadPlane without LOITER to QLAND (older firmware) uses QLAND.
         /// </summary>
         private void RunLand(string key, string name, MAVLinkInterface port, MAVState mav, VehicleClass cls, bool emergency = false)
@@ -489,10 +490,18 @@ namespace MissionPlanner.OpsGCS
             };
             try
             {
+                string injected = null, notInjected = null;
                 if (how == "DO_LAND_START")
                 {
                     if (port.doCommand((byte)mav.sysid, mav.compid, MAVLink.MAV_CMD.DO_LAND_START, 0, 0, 0, 0, 0, 0, 0))
                         did = "joins the landing approach in its mission";
+                    // no approach in its mission: add the landing block at home (terrain-checked) and fly it
+                    else if ((injected = InjectLanding(port, mav, out notInjected)) != null &&
+                             port.doCommand((byte)mav.sysid, mav.compid, MAVLink.MAV_CMD.DO_LAND_START, 0, 0, 0, 0, 0, 0, 0))
+                    {
+                        did = injected + ", flying it";
+                        _alerts.Add(name, HealthLevel.Caution, "LAND: no approach in the mission of " + name + ": " + injected);
+                    }
                     else if (emergency)
                     {
                         var al = FlightActions.FindMode(modes, "AUTOLAND");
@@ -505,10 +514,13 @@ namespace MissionPlanner.OpsGCS
                         }
                         else
                             fail = "no landing approach, and RTL not entered";
+                        if (notInjected != null)
+                            _alerts.Add(name, HealthLevel.Warning, "LAND ALL: landing block for " + name + " not added: " + notInjected);
                     }
                     else
-                        fail = "a fixed-wing plane lands only along the landing approach in its mission, and this mission has none. " +
-                               "In PLAN add the landing approach (DO_LAND_START ... NAV_LAND) and write it; or ORBIT and land it by hand";
+                        fail = "a fixed-wing plane lands only along a landing approach, this mission has none" +
+                               (injected != null ? ", and the added block was not taken" : notInjected != null ? ", and the landing block could not be added (" + notInjected + ")" : "") +
+                               ". ORBIT and land it by hand, or add a landing in PLAN and write it";
                 }
                 else if (how == "LOITER2QLAND")
                 {

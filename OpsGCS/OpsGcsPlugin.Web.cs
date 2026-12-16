@@ -729,6 +729,17 @@ namespace MissionPlanner.OpsGCS
         /// RTL lands vertically), Q_RTL_ALT (where LOITER to QLAND changes to hover), WP_LOITER_RAD, LAND_SPEED (copter).
         /// Raw values; null when the parameters are not loaded.
         /// </summary>
+        /// <summary>
+        /// What the landing checks and the landing blocks (Core/LandingBlocks, Web/landing.js) read: also cruise and
+        /// approach speed, bank limit, QuadPlane transition, precision landing, the mission-end behaviour of a rover/boat.
+        /// </summary>
+        internal static readonly string[] LandingParamNames =
+        {
+            "RTL_AUTOLAND", "Q_ENABLE", "Q_RTL_MODE", "Q_RTL_ALT", "WP_LOITER_RAD", "RTL_RADIUS", "LAND_SPEED", "Q_LAND_SPEED", "LAND_FLARE_ALT",
+            "AIRSPEED_CRUISE", "TRIM_ARSPD_CM", "TECS_LAND_ARSPD", "AIRSPEED_MIN", "ARSPD_FBW_MIN", "ROLL_LIMIT_DEG", "LIM_ROLL_CD",
+            "LAND_ABORT_THR", "Q_OPTIONS", "Q_TRANS_DECEL", "WPNAV_SPEED", "PLND_ENABLED", "MIS_DONE_BEHAVE", "WP_SPEED"
+        };
+
         private static JObject LandingParams(FleetRow r)
         {
             try
@@ -737,7 +748,7 @@ namespace MissionPlanner.OpsGCS
                 if (p == null || p.Count == 0)
                     return null;
                 var o = new JObject();
-                foreach (var n in new[] { "RTL_AUTOLAND", "Q_ENABLE", "Q_RTL_MODE", "Q_RTL_ALT", "WP_LOITER_RAD", "RTL_RADIUS", "LAND_SPEED", "Q_LAND_SPEED", "LAND_FLARE_ALT" })
+                foreach (var n in LandingParamNames)
                     if (p.ContainsKey(n))
                         o[n] = Math.Round(p[n].Value, 2);
                 o["vtol"] = FlightActions.IsVtol((int)r.Mav.aptype);

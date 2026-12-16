@@ -200,6 +200,38 @@ One area flown by several different aircraft at once, all at the same ground res
 - **START:** in FLY select the vehicles and press START; they go in fleet order, PREFERENCES · START interval apart.
 - **Not covered:** wind in the endurance figure, replanning when a vehicle drops out, cross / corridor / spiral patterns.
 
+## Landing blocks (PLAN → MISSION → Landing; FLY LAND / LAND ALL)
+
+Each airframe comes down its own way, as a **block** of mission items built from the aircraft's own parameters
+(`Core/LandingBlocks.cs`, mirrored in `Web/landing.js`; `node OpsGCS/tools/landing-check.js` runs the C# test cases
+against the page's copy).
+
+| Airframe | Block | Sized from |
+|---|---|---|
+| Fixed-wing | DO_LAND_START · LOITER_TO_ALT (circle down to the pattern, leave on the tangent) · final WP · LAND (p1 go-around altitude) | turn radius = max(WP_LOITER_RAD, V²/(g·tan φ), φ ≤ 30°); final = max(400 m, 4 R, 25 s at TECS_LAND_ARSPD or 80 % of cruise), up to 50 m; 5° glide (3–6° settable); pattern 3 R / 300 m further out on the same glide |
+| QuadPlane | DO_LAND_START · entry WP into the wind · VTOL_LAND | entry = max(300 m, 3 R, cruise²/(2·Q_TRANS_DECEL) + 10 s); height ≥ Q_RTL_ALT + 10 m (40 m default) |
+| Copter / heli | DO_LAND_START · WP over the pad (2 s hold) · LAND (p2 precision landing) | approach height 20 m; precision landing needs PLND_ENABLED |
+| Rover / boat | DO_CHANGE_SPEED (slow) · gate WP · recovery WP; the mission end holds it (boat: MIS_DONE_BEHAVE 1 to keep station) | 1.5 m/s, gate 30 m |
+
+- **Order:** mission → **primary** block (flown at the end; replaces a final RTL or an older landing) → **alternates**.
+  Every flying block starts with DO_LAND_START placed where the block starts, because ArduPilot jumps to the
+  DO_LAND_START nearest the aircraft (Plane RTL_AUTOLAND 2, Copter Auto RTL and DO_LAND_START failsafes, LAND ALL).
+  Alternates are reached only that way. Rovers have no DO_LAND_START, so one recovery point only.
+- **The tool:** airframe (the vehicle's own, or chosen), primary / alternate, site at home or picked on the map (drag
+  the touchdown to move it), heading into the wind / as it comes in / set, field height against home, and the
+  airframe's own settings. It shows the figures, the items, what each block does and what the vehicle's parameters
+  say (RTL_AUTOLAND, Q_RTL_MODE, TECS_LAND_ARSPD, PLND_ENABLED). One undo step; block items carry a red mark in the list.
+- **Checks (LANDING):** items after the primary touchdown outside a DO_LAND_START block are never flown (red, with a
+  fix); each alternate must come down and not touch down in a zone; a plane with alternates and RTL_AUTOLAND ≠ 2 is a
+  caution. Alternates are left out of the route line, endurance, leg lengths and cruise clearance (their approach legs
+  still go red into terrain). The PLAN fixes and the survey's added landing use the same blocks; so does the fleet
+  survey (fixed-wing and QuadPlane).
+- **FLY:** LAND / LAND ALL on a fixed-wing plane whose mission has no DO_LAND_START now adds the landing block at home
+  and flies it (`OpsGcsPlugin.Landing.cs`): into the wind (else as it comes in), proved clear of terrain from SRTM
+  (pattern circle ≥ 30 m; approach at least half its planned height; other headings tried in 30° steps; missing terrain
+  fails), appended after the mission's last item, then DO_LAND_START. The confirmation says so and draws it. If it
+  cannot be added: LAND ALL falls back to AUTOLAND, then RTL; LAND HERE is refused.
+
 ## Units with WEZ (PLAN → ZONES → + Unit)
 
 - Ground units placed as shared zones (`kind: "unit"`, saved in zones.json with the other shared zones), always drawn as

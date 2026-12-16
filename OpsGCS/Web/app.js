@@ -1575,13 +1575,23 @@
       if (ld.landStart != null) {
         o.how = 'Flies the landing approach in its mission: joins at item ' + ld.landStart + (ld.touchdown ? ', touchdown at item ' + ld.touchdown.seq + ' (' + fmtDist(map.distance(here, [ld.touchdown.lat, ld.touchdown.lon])) + ' away)' : '');
         if (ld.approach && ld.approach.length) o.draw.push(['approach', here, ld.approach, ld.touchdown]);
-      } else if (emergency) {
-        o.how = 'No landing approach in its mission: AUTOLAND if its firmware has it, else RETURN, where it circles home and must be landed by hand';
+      } else if (x.home && Ops.landing) {
+        // no approach in its mission: the host adds the landing block at home (Core/LandingBlocks), terrain-checked, and flies it
+        var r0 = Math.PI / 180, inB = (Math.atan2((x.home.lon - here[1]) * Math.cos((x.home.lat + here[0]) / 2 * r0), x.home.lat - here[0]) / r0 + 360) % 360;
+        var hdg = Ops.landing.heading(x.windFrom, x.windMs, inB);
+        var blk = Ops.landing.build('fw', { lat: x.home.lat, lon: x.home.lon, hdg: hdg }, Ops.landing.profileOf(x, 'fw'));
+        o.how = 'No landing approach in its mission: adds the landing block at home and flies it (lands on ' + ('00' + Math.round(hdg)).slice(-3) + '°' + (x.windMs > 2 ? ' into the wind' : '') +
+          ', circles down ' + fmtDist(blk.patternM) + ' out to ' + U.a(blk.patternAltM) + ', ' + fmtDist(blk.finalM) + ' final). It is checked against terrain first (other headings tried) and written to the vehicle\'s mission after its last item. ' +
+          (emergency ? 'If that fails: AUTOLAND if its firmware has it, else RETURN, where it circles home and must be landed by hand' : 'If that fails, LAND is refused: ORBIT and land it by hand');
         o.warn = true;
-        if (x.home) o.draw.push(['home', here, [x.home.lat, x.home.lon]]);
+        var pts = blk.items.filter(function (it) { return it.cmd !== 189; }).map(function (it) { return [it.lat, it.lon]; });
+        o.draw.push(['approach', here, pts, { lat: x.home.lat, lon: x.home.lon, seq: 'new' }]);
+      } else if (emergency) {
+        o.how = 'No landing approach in its mission and no home: AUTOLAND if its firmware has it, else RETURN, where it circles home and must be landed by hand';
+        o.warn = true;
       } else {
         o.ok = false;
-        o.how = 'Cannot land here: a fixed-wing plane lands only along a landing approach in its mission (DO_LAND_START … LAND). Add one in PLAN, or ORBIT and land it by hand';
+        o.how = 'Cannot land here: a fixed-wing plane lands only along a landing approach, and with no home there is nowhere to put one. ORBIT and land it by hand';
       }
     } else { o.ok = false; o.how = 'Not an aircraft'; }
     return o;
@@ -2225,13 +2235,13 @@
     addEventListener('resize', F.place);
     return F;
   }
-  var flyItem = flyout('p-fly'), flyZone = flyout('z-fly'), flySurvey = flyout('s-fly');
+  var flyItem = flyout('p-fly'), flyZone = flyout('z-fly'), flySurvey = flyout('s-fly'), flyLanding = flyout('l-fly');
   ['p-list', 'z-list'].forEach(function (id) { $(id).addEventListener('scroll', function () { flyItem.place(); flyZone.place(); }); });
   screenHooks.push(function (n) { if (n !== 'PLAN') { flyItem.close(); flyZone.close(); } });
 
   // shared with plan.js
   var Ops = window.Ops = {
-    flyItem: flyItem, flyZone: flyZone, flySurvey: flySurvey,
+    flyItem: flyItem, flyZone: flyZone, flySurvey: flySurvey, flyLanding: flyLanding,
     camPointOf: function (key) { var c = S.camViews && S.camViews[key]; return !!(c && !c.auto); },
     vlines: function () { return JSON.parse(JSON.stringify(VL)); }, setVlines: function (o) { setVlines(o); },
     trailMin: function () { return TRAIL_MIN; }, setTrailMin: function (m) { setTrailMin(m); },
