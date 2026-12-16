@@ -173,7 +173,7 @@ namespace MissionPlanner.OpsGCS.Core
 
         // ------------------------------------------------------------------ geometry helpers
 
-        private static void Metres(double lat0, out double perLat, out double perLon)
+        internal static void Metres(double lat0, out double perLat, out double perLon)
         {
             // WGS84 metres per degree at this latitude
             double p = lat0 * D2R, s = Math.Sin(p), q = 1 - 0.00669437999014 * s * s, a = 6378137.0;
@@ -181,7 +181,7 @@ namespace MissionPlanner.OpsGCS.Core
             perLon = a / Math.Sqrt(q) * Math.Cos(p) * D2R;
         }
 
-        private static double Dist(double la1, double lo1, double la2, double lo2)
+        internal static double Dist(double la1, double lo1, double la2, double lo2)
         {
             double my, mx;
             Metres((la1 + la2) / 2, out my, out mx);
@@ -190,7 +190,7 @@ namespace MissionPlanner.OpsGCS.Core
             return Math.Sqrt(dx * dx + dy * dy);
         }
 
-        private static double Bearing(double la1, double lo1, double la2, double lo2)
+        internal static double Bearing(double la1, double lo1, double la2, double lo2)
         {
             double my, mx;
             Metres((la1 + la2) / 2, out my, out mx);
@@ -586,7 +586,7 @@ namespace MissionPlanner.OpsGCS.Core
 
         // ------------------------------------------------------------------ mission items
 
-        private static JObject Item(int cmd, int frame, double lat, double lon, double alt, double p1 = 0, double p2 = 0, double p3 = 0, double p4 = 0)
+        internal static JObject Item(int cmd, int frame, double lat, double lon, double alt, double p1 = 0, double p2 = 0, double p3 = 0, double p4 = 0)
         {
             return new JObject
             {

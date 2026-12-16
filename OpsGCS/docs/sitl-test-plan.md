@@ -50,7 +50,14 @@ Record failures as issues with the build sha.
 - [ ] Above terrain over a hill with TERRAIN_ENABLE 1: height above ground holds.
 - [ ] Save a camera; Mission Planner's `cameras.xml` keeps its other entries.
 
-## 8. Inside WebView2
+## 8. Fleet survey (SIM with 2-3 vehicles, FLEET roles set)
+- [ ] Set real `enduranceMin`, `reservePct` and a survey camera per role first: the starter figures are notional.
+- [ ] Whole fleet: shares, altitudes and times look right for each vehicle; write each; read one back and compare.
+- [ ] FLY: select them all, START. Order and interval as in the plan; watch the distance between neighbours at the seams.
+- [ ] Compare the flown time of each with the planned one (the check allows 5 % drift).
+- [ ] Switch vehicle in PLAN while a write runs: the draft on screen must not change until it ends.
+
+## 9. Inside WebView2
 - [ ] Survey: KML as the area; drag a corner; the angle slider updates the preview.
 - [ ] KML/KMZ dialog and drag-drop; mission file open/save; QGC WPL download.
 - [ ] 1366×768 and 125 % scaling: note what clips (bug B1).

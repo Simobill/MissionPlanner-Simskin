@@ -180,6 +180,26 @@ Mission Planner's survey grid with its options, over the PLAN map. Lanes and spi
 - **Not carried over:** `.grid` files and camera figures from a sample photo. The survey's settings live in the draft: a
   mission saved to the library or read from a vehicle comes back as plain items.
 
+## Fleet survey (PLAN → Survey → Whole fleet)
+
+One area flown by several different aircraft at once, all at the same ground resolution (owner's decision, 16 Dec).
+
+- **Share:** each aircraft gets one strip, as wide as it covers in the time they all take (lane gap × speed). No strip asks
+  for more than `enduranceMin` less `reservePct`, the way out and back included. What the fleet cannot reach is drawn red.
+- **Per aircraft:** altitude and lane gap from its own camera, lanes to skip from its turn, take-off and landing by
+  airframe, and its own altitude to and from the strip.
+- **Left out, with the reason:** ground vehicles, no survey camera, no endurance figure, altitude over `ceilingM` or under
+  the terrain clearance, endurance too short for the area.
+- **Cameras:** choose one per vehicle in the list. It is kept with the vehicle's binding in `fleet.json` (`camera`); a role
+  may give a default (`surveyCamera`, a name from the camera list).
+- **Make N missions** gives PLAN one draft per vehicle. The strip over the item list switches between them; checks, edits
+  and Write stay per vehicle, each with its own hold-to-confirm. While the plan is open, writing one mission to a group is off.
+- **Separation:** the drafts are flown on the clock against each other, hand edits included, with a window of 10 s plus 5 %
+  of the time flown. Two vehicles inside both `SepHorzM` (150) and `SepVertM` (30, `opsgcs.json`) block Write (engineer
+  override). Take-off and landing are left out of it; arrivals under 2 min apart are a caution.
+- **START:** in FLY select the vehicles and press START; they go in fleet order, PREFERENCES · START interval apart.
+- **Not covered:** wind in the endurance figure, replanning when a vehicle drops out, cross / corridor / spiral patterns.
+
 ## Units with WEZ (PLAN → ZONES → + Unit)
 
 - Ground units placed as shared zones (`kind: "unit"`, saved in zones.json with the other shared zones), always drawn as

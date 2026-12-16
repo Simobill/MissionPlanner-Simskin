@@ -126,6 +126,11 @@ namespace MissionPlanner.OpsGCS.Core
         /// <summary>PLAN: minimum terrain clearance (m) on every cruise leg; lower blocks Write. FLY shades below it.</summary>
         public double PlanMinClearanceM { get; set; } = 60;
 
+        /// <summary>Fleet plans: two vehicles may not be closer than both of these at once (decision 5 Dec). Deployment config only.</summary>
+        public double SepHorzM { get; set; } = 150;
+
+        public double SepVertM { get; set; } = 30;
+
         /// <summary>PLAN: default altitude (m) and frame ("REL" above home, "AGL" terrain, "AMSL") for new items.</summary>
         public double PlanDefaultAltM { get; set; } = 120;
 

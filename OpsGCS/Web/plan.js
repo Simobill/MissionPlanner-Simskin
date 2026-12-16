@@ -49,19 +49,22 @@
     baseline: null, baselineFrom: '', busy: null, addMode: false, undo: [], loadedOnce: false,
     defaults: { minClearance: 60, defaultAlt: 120, defaultFrame: 'REL' },
     los: { on: true, every: '1', mast: 2, mhz: 900, fresnel: true },
+    fp: null, slot: null, sep: null, sepRev: -1,   // fleet plan: one draft per vehicle, P.items being the selected one's (slot)
     surveys: {}, svEdit: null   // survey areas by id (survey.js); the items each one made carry its id in .sv
   };
   var MAX_ITEMS = 718;          // PlanCodec.MaxItems: ArduPilot's largest mission storage
   try { var ls = JSON.parse(Ops.store('opsgcs.plan.los') || 'null'); if (ls) for (var lk in ls) P.los[lk] = ls[lk]; } catch (e) { /* defaults */ }
   P.los.on = false; // map layers start off; the antenna settings are remembered
 
-  function sig() {
+  function sig() { return sigOf(P.items, P.home); }
+  function sigOf(items, home) {
     var r = function (n) { return Math.round((n || 0) * 1e6) / 1e6; };
-    return JSON.stringify({ h: P.home ? [r(P.home.lat), r(P.home.lon)] : null,
-      i: P.items.map(function (it) { return [it.cmd, it.frame, r(it.lat), r(it.lon), r(it.alt), r(it.p1), r(it.p2), r(it.p3), r(it.p4)]; }) });
+    return JSON.stringify({ h: home ? [r(home.lat), r(home.lon)] : null,
+      i: items.map(function (it) { return [it.cmd, it.frame, r(it.lat), r(it.lon), r(it.alt), r(it.p1), r(it.p2), r(it.p3), r(it.p4)]; }) });
   }
   function save() {
-    Ops.store('opsgcs.plan', JSON.stringify({ name: P.name, items: P.items, home: P.home, surveys: P.surveys, baseline: P.baseline, baselineFrom: P.baselineFrom, repoId: P.repoId, savedSig: P.savedSig,
+    if (P.fp) stash();
+    Ops.store('opsgcs.plan', JSON.stringify({ fp: P.fp ? fpOut() : undefined, slot: P.slot || undefined, name: P.name, items: P.items, home: P.home, surveys: P.surveys, baseline: P.baseline, baselineFrom: P.baselineFrom, repoId: P.repoId, savedSig: P.savedSig,
       fence: Ops.zones ? Ops.zones.fenceGet() : [] }));
   }
   // The planner starts empty every time. The previous session's draft is kept aside so the mission
@@ -69,7 +72,7 @@
   function startEmpty() {
     try {
       var d = JSON.parse(Ops.store('opsgcs.plan') || 'null');
-      if (d && Array.isArray(d.items) && (d.items.length || d.home || (d.fence && d.fence.length))) {
+      if (d && Array.isArray(d.items) && (d.items.length || d.fp || d.home || (d.fence && d.fence.length))) {
         d.keptUtc = new Date().toISOString();
         Ops.store('opsgcs.plan.last', JSON.stringify(d));
       }
@@ -83,7 +86,8 @@
   function restoreLast() {
     var d = lastSession();
     if (!d) return;
-    pushUndo();
+    pushUndo(true);
+    P.fp = d.fp || null; P.slot = P.fp ? d.slot : null; P.sep = null;
     P.name = d.name || 'Untitled mission'; P.items = d.items.map(normItem); P.home = d.home || null; P.surveys = d.surveys || {};
     P.baseline = d.baseline || null; P.baselineFrom = d.baselineFrom || '';
     P.repoId = d.repoId || null; P.savedSig = d.savedSig || null;
@@ -98,24 +102,107 @@
       p1: +it.p1 || 0, p2: +it.p2 || 0, p3: +it.p3 || 0, p4: +it.p4 || 0, note: it.note ? String(it.note) : undefined, sv: it.sv || undefined };
   }
 
-  function snapshot() {
-    return JSON.stringify({ items: P.items, home: P.home, sel: P.sel, name: P.name, surveys: P.surveys,
+  function snapshot(whole) {
+    return JSON.stringify({ whole: whole ? { fp: P.fp ? fpOut() : null, slot: P.slot } : undefined, items: P.items, home: P.home, sel: P.sel, name: P.name, surveys: P.surveys,
       fence: Ops.zones ? Ops.zones.fenceGet() : null, shared: Ops.zones ? Ops.zones.sharedGet() : null });
   }
-  function pushUndo() { P.undo.push(snapshot()); if (P.undo.length > 100) P.undo.shift(); }
+  /** whole: the step also changes the fleet plan itself (made, dropped, replaced), not just the selected vehicle's draft. */
+  function pushUndo(whole) { if (P.fp) stash(); P.undo.push(snapshot(whole === true)); if (P.undo.length > 100) P.undo.shift(); }
   function undo() {
     var s = P.undo.pop();
     if (!s) { Ops.toast('Nothing to undo'); return; }
     var d = JSON.parse(s);
+    if (d.whole) { P.fp = d.whole.fp; P.slot = d.whole.slot; P.sep = null; }
     P.items = d.items; P.home = d.home; P.sel = d.sel; P.name = d.name; P.surveys = d.surveys || {}; P.homeSel = false;
     if (Ops.zones && d.fence) Ops.zones.fenceSet(d.fence);
     if (Ops.zones && d.shared) Ops.zones.sharedSet(d.shared, true);
     changed();
   }
 
+  // ---------------------------------------------------------------- fleet plan: one draft per vehicle
+  // Made by a fleet survey. The draft on screen is the selected vehicle's; the others wait in P.fp.plans and are drawn
+  // in their own colour. Every check and every write stays per vehicle, and the separation check covers them together.
+  function fpOut() {
+    var f = { id: P.fp.id, name: P.fp.name, def: P.fp.def, plans: {} };
+    Object.keys(P.fp.plans).forEach(function (k) { var p = Object.assign({}, P.fp.plans[k]); delete p.undo; f.plans[k] = p; });
+    return f;
+  }
+  function stash() {
+    if (!P.fp || !P.slot) return;
+    var p = P.fp.plans[P.slot] = P.fp.plans[P.slot] || {};
+    p.items = P.items; p.home = P.home; p.name = P.name; p.surveys = P.surveys; p.baseline = P.baseline; p.baselineFrom = P.baselineFrom;
+    p.repoId = P.repoId; p.savedSig = P.savedSig; p.undo = P.undo;
+  }
+  function loadSlot(key) {
+    var p = P.fp.plans[key], v = ((Ops.state() || {}).vehicles || []).filter(function (x) { return x.key === key; })[0];
+    P.slot = key;
+    P.items = p ? p.items : []; P.home = p ? p.home : v && v.home ? { lat: v.home.lat, lon: v.home.lon, alt: v.home.alt != null ? v.home.alt : null } : null;
+    P.name = p && p.name || 'Untitled mission'; P.surveys = p && p.surveys || {}; P.baseline = p && p.baseline || null; P.baselineFrom = p && p.baselineFrom || '';
+    P.repoId = p && p.repoId || null; P.savedSig = p && p.savedSig || null; P.undo = p && p.undo || [];
+    P.sel = -1; P.homeSel = false;
+    if (Ops.flyItem) Ops.flyItem.close();
+    changed(false, true);
+  }
+  /** The vehicles with a part in the fleet plan, in START order. */
+  function parts() { return P.fp ? Object.keys(P.fp.plans).filter(function (k) { return P.fp.plans[k].part; }).sort(function (a, b) { return P.fp.plans[a].part.order - P.fp.plans[b].part.order; }) : []; }
+  function inFleet() { return !!(P.fp && P.slot && P.fp.plans[P.slot] && P.fp.plans[P.slot].part); }
+  /** The selected vehicle changed: put its own draft on screen. */
+  function syncSlot() {
+    var a = Ops.active();
+    if (P.expect && (Date.now() > P.expect.until || (a && a.key === P.expect.key))) P.expect = null;
+    if (!P.fp || !a || a.key === P.slot || P.busy || P.expect) return false;
+    stash();
+    loadSlot(a.key);
+    return true;
+  }
+  var sepTimer = null, sepReq = 0, sepReqRev = -1;
+  function requestSep() {
+    clearTimeout(sepTimer);
+    if (!P.fp || parts().length < 2) { P.sep = null; return; }
+    sepTimer = setTimeout(function () {
+      if (!P.fp) return;
+      stash();
+      sepReqRev = P.rev;
+      var vs = (Ops.state() || {}).vehicles || [];
+      send({ type: 'planFleetCheck', id: ++sepReq, gapSec: startGap(), routes: parts().map(function (k) {
+        var p = P.fp.plans[k], v = vs.filter(function (x) { return x.key === k; })[0];
+        return { key: k, name: v ? v.name : p.part.name, airframe: p.part.airframe, cruise: v && Ops.endu ? Ops.endu.cruiseOf(v) : p.part.cruise, home: p.home,
+          items: p.items.map(function (it) { var o = Object.assign({}, it); o.sv = !!it.sv; delete o.note; return o; }) };
+      }) });
+    }, 260);
+  }
+  Ops.on('planFleetCheck', function (m) { if (m.id !== sepReq) return; P.sep = m; P.sepRev = sepReqRev; render(); });
+  function startGap() { return Ops.multi ? Ops.multi.startSec : 60; }
+  function partName(k) { var v = ((Ops.state() || {}).vehicles || []).filter(function (x) { return x.key === k; })[0]; return v ? v.name : P.fp.plans[k].part.name; }
+  /** Separation from the rest of the fleet plan, for the vehicle on screen. Returns how many red items; -1 while waiting. */
+  function fleetChecks(add) {
+    if (!inFleet() || parts().length < 2) return 0;
+    if (!P.sep || P.sepRev !== P.rev) { add('pending', 'Checking separation from the fleet…'); return -1; }
+    if (P.sep.error) { add('fail', 'Fleet separation not checked: ' + P.sep.error, { ovr: 1 }); return 1; }
+    var H = P.defaults.sepH || 150, V = P.defaults.sepV || 30, n = 0, min = U.d(H) + ' / ' + U.a(V);
+    (P.sep.conflicts || []).forEach(function (c) {
+      if (c.a !== P.slot && c.b !== P.slot) return;
+      n++;
+      add('fail', 'Too close to ' + partName(c.a === P.slot ? c.b : c.a) + ' at T+' + Ops.fmtDur(c.t) + ': ' + U.d(c.h) + ' apart and ' + U.a(c.v) + ' in height, minimum ' + min, { ovr: 1, deep: 1,
+        fix: { label: 'Show on map', fn: function () { map.setView([c.lat, c.lon], Math.max(map.getZoom(), 15)); } } });
+    });
+    if (!n) add('ok', 'Keeps ' + min + ' from the fleet plan, STARTs ' + startGap() + ' s apart');
+    return n;
+  }
+  function fleetArrivals(add) {
+    if (!inFleet() || !P.sep || P.sepRev !== P.rev || !P.sep.arrivals) return;
+    var me = P.sep.arrivals.filter(function (x) { return x.key === P.slot; })[0];
+    if (!me) return;
+    P.sep.arrivals.forEach(function (x) {
+      if (x.key === P.slot || Math.abs(x.t - me.t) >= 120) return;
+      add('caution', 'Lands ' + Math.round(Math.abs(x.t - me.t)) + ' s ' + (x.t > me.t ? 'before ' : 'after ') + partName(x.key) + ': have the landing area clear, or hold one of them');
+    });
+  }
+
   /** Every edit ends here: bump the revision, persist, ask for a fresh profile, redraw. */
-  function changed(keepProfile) {
+  function changed(keepProfile, slotOnly) {
     P.rev++;
+    if (P.fp) { if (slotOnly && P.sep && P.sepRev === P.rev - 1) P.sepRev = P.rev; else requestSep(); }   // another draft on screen changes no route
     if (P.sel >= P.items.length) P.sel = P.items.length - 1;
     // a survey whose items are all gone (deleted, or another mission loaded) goes too; undo brings it back
     Object.keys(P.surveys).forEach(function (id) { if (!P.items.some(function (it) { return it.sv === id; })) delete P.surveys[id]; });
@@ -392,6 +479,7 @@
     var lowest = null, overridable = 0, hardFail = 0, pending = false;
 
     if (!v || !v.connected) { add('fail', 'No connected vehicle selected', { hard: 1 }); hardFail++; }
+    else if (P.fp && v.key !== P.slot) { add('fail', 'The draft on screen belongs to another vehicle of the fleet plan: switching to ' + v.name, { hard: 1 }); hardFail++; }
     else add('ok', 'Target ' + v.name + ' · ' + v.firmware);
     if (v && v.armed && /auto/i.test(v.mode || '')) add('caution', v.name + ' is flying AUTO: the new mission replaces the current one in flight');
 
@@ -454,6 +542,8 @@
     }
 
     phase = 'cruise';
+    var fc = fleetChecks(add);
+    if (fc < 0) pending = true; else overridable += fc;
     overridable += enduranceCheck(v, add);
     if (Ops.zones) overridable += Ops.zones.checks(add, { prof: P.prof && P.profRev === P.rev && !P.prof.error ? P.prof : null, home: P.home, items: P.items, flown: flownPos, vehicle: v });
 
@@ -470,6 +560,7 @@
     takeoffChecks(v, add);
     phase = 'landing';
     terrainChecks(v, add);
+    fleetArrivals(add);
 
     var eng = st.role === 'ENGINEER';
     var overridden = eng && $('p-override').checked && overridable > 0;
@@ -933,6 +1024,7 @@
     if (Ops.screen() !== 'PLAN') return;
     var c = checks();
     renderToolbar();
+    renderFleet();
     renderList(c);
     renderChecks(c);
     renderEditor();
@@ -954,7 +1046,8 @@
 
   function renderToolbar() {
     var st = Ops.state() || {}, vs = st.vehicles || [], a = Ops.active();
-    var groups = vs.length > 1 && Ops.fleetGroups ? Ops.fleetGroups() : [];
+    // a fleet plan holds a different mission for each vehicle: writing one to a group would undo it
+    var groups = !P.fp && vs.length > 1 && Ops.fleetGroups ? Ops.fleetGroups() : [];
     if (P.writeGroup && !groups.some(function (g) { return g.id === P.writeGroup; })) P.writeGroup = null;
     var html = vs.length ? '<optgroup label="Vehicle">' + vs.map(function (v) {
       return '<option value="' + esc(v.key) + '"' + (v.active && !P.writeGroup ? ' selected' : '') + '>' + esc(v.name) + ' · ' + esc(v.firmware) + (v.connected ? '' : ' (lost)') + '</option>';
@@ -972,6 +1065,41 @@
     $('p-namev').textContent = P.name;
     $('p-minclr').textContent = U.a(P.defaults.minClearance);
   }
+
+  /** The fleet plan's strip over the item list: one chip per vehicle, in START order. */
+  function renderFleet() {
+    var el = $('p-fleet'), ks = parts();
+    el.hidden = !P.fp;
+    if (!P.fp) return;
+    var vs = (Ops.state() || {}).vehicles || [], done = 0;
+    var html = ks.map(function (k, i) {
+      var p = P.fp.plans[k], cur = k === P.slot, v = vs.filter(function (x) { return x.key === k; })[0];
+      var items = cur ? P.items : p.items, wr = (cur ? P.baseline : p.baseline) && (cur ? P.baseline : p.baseline) === (cur ? sig() : sigOf(p.items, p.home));
+      if (wr) done++;
+      return '<button class="flp-v' + (cur ? ' on' : '') + (v && v.connected ? '' : ' off') + '" data-k="' + esc(k) + '" title="' + (i + 1) + ' to start"><i style="background:' + p.part.color + '"></i><b>' + esc(partName(k)) + '</b><span>' +
+        (v && v.connected ? wr ? 'written' : items.length + ' items' : 'no link') + '</span></button>';
+    }).join('');
+    var next = ks.filter(function (k) { var p = P.fp.plans[k], cur = k === P.slot; return (cur ? P.baseline : p.baseline) !== (cur ? sig() : sigOf(p.items, p.home)); });
+    Ops.setHtml(el, '<div class="flp-hd"><span>FLEET PLAN · ' + esc(P.fp.name) + '</span><em>' + done + '/' + ks.length + ' written</em></div><div class="flp-l">' + html + '</div>' +
+      '<div class="flp-a"><button class="pbtn small" data-a="edit">Edit survey</button><button class="pbtn small" data-a="next"' + (next.some(function (k) { return k !== P.slot; }) ? '' : ' disabled') + '>Next to write</button><button class="pbtn small" data-a="drop">Close plan</button></div>' +
+      (done === ks.length ? '<div class="flp-n">All written. In FLY select these vehicles and press START: they go in this order, ' + startGap() + ' s apart.</div>' : inFleet() ? '' : '<div class="flp-n">The selected vehicle has no part in this plan.</div>'));
+  }
+  $('p-fleet').addEventListener('click', function (e) {
+    var v = e.target.closest('[data-k]'), a = e.target.closest('[data-a]');
+    if (v) { send({ type: 'select', key: v.dataset.k }); return; }
+    if (!a || !P.fp) return;
+    if (a.dataset.a === 'edit') { if (Ops.survey) Ops.survey.edit(P.fp.id); return; }
+    if (a.dataset.a === 'next') {
+      var ks = parts(), at = ks.indexOf(P.slot), todo = ks.slice(at + 1).concat(ks.slice(0, Math.max(0, at))).filter(function (k) { var p = P.fp.plans[k]; return k !== P.slot && p.baseline !== sigOf(p.items, p.home); });
+      if (todo.length) send({ type: 'select', key: todo[0] });
+      return;
+    }
+    // closing keeps the draft on screen as an ordinary one
+    pushUndo(true);
+    P.fp = null; P.slot = null; P.sep = null;
+    changed();
+    Ops.toast('Fleet plan closed. This draft stays; Ctrl+Z brings the plan back.');
+  });
 
   function legLen(i) {
     var it = P.items[i];
@@ -1220,7 +1348,8 @@
     }
     [1, 2, 3, 4].forEach(function (k) { if (c.ps[k]) h += field(c.ps[k].toUpperCase(), 'e-p' + k, it['p' + k]); });
     var pt = P.prof && P.profRev === P.rev && (P.prof.wpMarks || []).filter(function (w) { return w.seq === seq; })[0];
-    if (it.sv && P.surveys[it.sv]) h = '<div class="sv-of full"><span>Part of <b>' + esc(P.surveys[it.sv].name) + '</b>. Changes made here are lost when the survey is updated.</span><button class="pbtn small" id="e-sv">Edit survey</button></div>' + h;
+    var svOf = it.sv && (P.surveys[it.sv] || (P.fp && P.fp.id === it.sv ? P.fp : null));
+    if (svOf) h = '<div class="sv-of full"><span>Part of <b>' + esc(svOf.name) + '</b>. Changes made here are lost when the survey is updated.</span><button class="pbtn small" id="e-sv">Edit survey</button></div>' + h;
     if (pt) h += '<div class="hint">Terrain here ' + U.a(pt.terrain) + ' AMSL · planned ' + U.a(pt.amsl) + ' AMSL · ' + U.a(pt.amsl - pt.terrain) + ' above terrain</div>';
     ed.innerHTML = h;
     if ($('e-sv')) $('e-sv').onclick = function () { if (Ops.survey) Ops.survey.edit(it.sv); };
@@ -1298,13 +1427,22 @@
   function renderMap(c) {
     var bad = badSeqs(c);
     var av = Ops.active();
-    var s = JSON.stringify([P.items, P.home, P.sel, P.homeSel, bad, P.svEdit, av ? [av.key, av.perf, av.det && av.det.cruise] : null]);
+    var s = JSON.stringify([P.items, P.home, P.sel, P.homeSel, bad, P.svEdit, P.fp ? [P.fp.id, P.slot, P.rev] : 0, av ? [av.key, av.perf, av.det && av.det.cruise] : null]);
     if (s === mapSig) return;
     mapSig = s;
     lyr.clearLayers();
     var line = [];
     if (P.home) line.push([P.home.lat, P.home.lon]);
     P.items.forEach(function (it) { if (flownPos(it)) line.push([it.lat, it.lon]); });
+    if (P.fp) Object.keys(P.fp.plans).forEach(function (k) {
+      var p = P.fp.plans[k];
+      if (k === P.slot || !p.part || P.svEdit) return;
+      var l = p.home ? [[p.home.lat, p.home.lon]] : [];
+      p.items.forEach(function (it) { if (flownPos(it)) l.push([it.lat, it.lon]); });
+      L.polyline(l, { color: p.part.color, weight: 2, opacity: .75, interactive: false }).addTo(lyr);
+      var mid = p.items.filter(function (it) { return it.sv && flownPos(it); })[0];
+      if (mid) L.marker([mid.lat, mid.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div class="svflag" style="border-color:' + p.part.color + '">' + esc(partName(k)) + '</div>' }) }).addTo(lyr);
+    });
     drawLanding();
     if (line.length > 1) L.polyline(line, { color: '#E0A832', weight: 2.5, opacity: P.svEdit ? .3 : .95, interactive: false }).addTo(lyr);
     var ew = planWalk();
@@ -1628,13 +1766,15 @@
   $('p-write').onclick = writeToVehicle;
   $('p-addmode').onclick = function () { setMode(!P.addMode); };
   function newMission() {
-    if (!P.items.length && !P.home) return;
-    pushUndo();
+    if (!P.items.length && !P.home && !P.fp) return;
+    var had = !!P.fp;
+    pushUndo(had);
+    P.fp = null; P.slot = null; P.sep = null;
     var v = Ops.active();
     P.items = []; P.surveys = {}; P.sel = -1; P.homeSel = false; P.name = 'Untitled mission'; P.loadedOnce = true; P.repoId = null; P.savedSig = null;
     P.home = v && v.home ? { lat: v.home.lat, lon: v.home.lon, alt: v.home.alt != null ? v.home.alt : null } : null;
     changed();
-    Ops.toast('New mission. Ctrl+Z brings the previous one back.');
+    Ops.toast(had ? 'New mission. The fleet plan is closed; Ctrl+Z brings it back.' : 'New mission. Ctrl+Z brings the previous one back.');
   }
   $('p-name').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); saveToLibrary(false); } };
   $('p-namebtn').onclick = function () { missionPanel(true); setTimeout(function () { $('p-name').select(); }, 0); };
@@ -1698,6 +1838,11 @@
     else map.fitBounds(pts, { padding: [50, 50], maxZoom: 17 });
     return true;
   }
+  function fitFleet() {
+    var pts = [];
+    parts().forEach(function (k) { P.fp.plans[k].items.forEach(function (it) { if (hasPos(it)) pts.push([it.lat, it.lon]); }); });
+    if (pts.length) map.fitBounds(pts, { padding: [50, 50], maxZoom: 17 });
+  }
   Ops.planFit = fit;
   Ops.planAddMode = function () { return !!P.addMode; };
   Ops.planSetAddMode = function (on) { if (!!P.addMode !== !!on) setMode(!!on); };
@@ -1735,7 +1880,28 @@
     get: function (id) { return P.surveys[id] ? JSON.parse(JSON.stringify(P.surveys[id])) : null; },
     count: function () { return Object.keys(P.surveys).length; },
     othersCount: function (id) { return P.items.filter(function (it) { return !id || it.sv !== id; }).length; },
-    ofSelected: function () { var it = P.homeSel ? null : P.items[P.sel]; return it && it.sv && P.surveys[it.sv] ? it.sv : null; },
+    /**
+     * A fleet survey's missions: one draft per vehicle, replacing the fleet plan of the same id. One undo step, which
+     * any of the vehicles' drafts can take back. plans: [{key, name, color, airframe, cruise, home, items}] in START order.
+     */
+    putFleet: function (id, name, def, plans) {
+      pushUndo(true);
+      var back = P.undo, a = Ops.active();
+      P.fp = { id: id, name: name, def: JSON.parse(JSON.stringify(def)), plans: {} };
+      P.slot = null; P.sep = null; P.svEdit = null;
+      plans.forEach(function (p, i) {
+        P.fp.plans[p.key] = { name: name + ' · ' + p.name, home: p.home, surveys: {}, undo: back.slice(),
+          items: p.items.map(function (it) { var sv = it.sv; it = normItem(it); it.sv = sv ? id : undefined; return it; }),
+          part: { order: i, name: p.name, color: p.color, airframe: p.airframe, cruise: p.cruise } };
+      });
+      var first = plans.filter(function (p) { return a && p.key === a.key; })[0] || plans[0];
+      loadSlot(first.key);
+      // the host takes a moment to select it: until then the draft on screen is not the active vehicle's, and Write is locked
+      if (!a || a.key !== first.key) { P.expect = { key: first.key, until: Date.now() + 3000 }; send({ type: 'select', key: first.key }); }
+      fitFleet();
+    },
+    fleet: function () { return P.fp ? { id: P.fp.id, name: P.fp.name, def: JSON.parse(JSON.stringify(P.fp.def)) } : null; },
+    ofSelected: function () { var it = P.homeSel ? null : P.items[P.sel]; return it && it.sv && (P.surveys[it.sv] || (P.fp && P.fp.id === it.sv)) ? it.sv : null; },
     homeAmsl: homeAmsl,
     defaults: function () { return { alt: defAlt(), frame: defFrame() }; },
     airframe: function () { return airframe(Ops.active()); },
@@ -1797,7 +1963,8 @@
     var a = Ops.active();
     // first time PLAN has a vehicle and no draft: start from what Mission Planner holds for it
     if (Ops.screen() === 'PLAN' && a && !P.loadedOnce && a.key !== lastKey) { lastKey = a.key; send({ type: 'planGet', key: a.key, fromVehicle: false }); }
-    if (Ops.screen() === 'PLAN') { renderToolbar(); renderStatus(); var c = checks(); renderChecks(c); renderButtons(c); }
+    if (Ops.screen() === 'PLAN' && syncSlot()) return;
+    if (Ops.screen() === 'PLAN') { renderToolbar(); renderFleet(); renderStatus(); var c = checks(); renderChecks(c); renderButtons(c); }
   });
   Ops.onScreen(function (name) {
     if (name === 'PLAN') {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -28,6 +29,12 @@ namespace MissionPlanner.OpsGCS
                 case "planSurvey":
                     Task.Run(() => PlanSurvey(m));
                     return true;
+                case "planFleetSurvey":
+                    Task.Run(() => PlanFleetSurvey(m));
+                    return true;
+                case "planFleetCheck":
+                    Task.Run(() => PlanFleetCheck(m));
+                    return true;
                 case "planSurveyCams":
                     PostSurveyCameras(null, null);
                     return true;
@@ -54,8 +61,7 @@ namespace MissionPlanner.OpsGCS
             try
             {
                 var o = SurveyOptions.FromJson(m["options"] as JObject);
-                var area = ((m["area"] as JArray) ?? new JArray()).OfType<JArray>().Where(p => p.Count >= 2)
-                    .Select(p => new[] { p[0].Value<double>(), p[1].Value<double>() }).ToList();
+                var area = SurveyArea(m["area"]);
                 var h = m["home"] as JObject;
                 var home = h == null ? null : new[] { h.Value<double>("lat"), h.Value<double>("lon") };
                 var height = area.Count == 0 ? o.Alt : SurveyGrid.PlanHeight(o, area, SurveyGround);
@@ -80,6 +86,68 @@ namespace MissionPlanner.OpsGCS
 
             reply["type"] = "planSurvey";
             reply["id"] = m["id"];
+            PostPlan(reply);
+        }
+
+        private static List<double[]> SurveyArea(JToken a)
+        {
+            return ((a as JArray) ?? new JArray()).OfType<JArray>().Where(p => p.Count >= 2).Select(p => new[] { p[0].Value<double>(), p[1].Value<double>() }).ToList();
+        }
+
+        /// <summary>One survey shared between several vehicles (Core/FleetSurvey). Answers with a mission for each; nothing is written.</summary>
+        private void PlanFleetSurvey(JObject m)
+        {
+            JObject reply;
+            try
+            {
+                var o = SurveyOptions.FromJson(m["options"] as JObject);
+                var fleet = ((m["vehicles"] as JArray) ?? new JArray()).OfType<JObject>().Select(v => FleetSurvey.VehicleFromJson(v, SurveyGround)).ToList();
+                var r = FleetSurvey.Build(SurveyArea(m["area"]), o, m.Value<double?>("gsdCm") ?? 0, Math.Max(0, m.Value<double?>("gapSec") ?? 60), fleet,
+                    _cfg.PlanMinClearanceM, _cfg.SepHorzM, _cfg.SepVertM, SurveyGround);
+                reply = FleetSurvey.ToJson(r);
+                // heights are only as good as the terrain: the page asks again until the tiles are here
+                reply["terrainMissing"] = fleet.Any(v => !SurveyGround(v.HomeLat, v.HomeLon).HasValue) || SurveyArea(m["area"]).Any(p => !SurveyGround(p[0], p[1]).HasValue);
+            }
+            catch (Exception ex)
+            {
+                log.Error("OpsGCS fleet survey", ex);
+                reply = new JObject { ["ok"] = false, ["why"] = "Fleet survey not computed: " + (ex.InnerException ?? ex).Message };
+            }
+
+            reply["type"] = "planFleetSurvey";
+            reply["id"] = m["id"];
+            PostPlan(reply);
+        }
+
+        /// <summary>The fleet plan's drafts as they stand now, hand edits included, flown on the clock against each other.</summary>
+        private void PlanFleetCheck(JObject m)
+        {
+            var reply = new JObject { ["type"] = "planFleetCheck", ["id"] = m["id"] };
+            try
+            {
+                var gap = Math.Max(0, m.Value<double?>("gapSec") ?? 60);
+                var routes = ((m["routes"] as JArray) ?? new JArray()).OfType<JObject>().Select((r, i) =>
+                {
+                    var h = r["home"] as JObject;
+                    if (h == null)
+                        throw new ArgumentException((string)r["name"] + " has no home");
+                    double la = h.Value<double>("lat"), lo = h.Value<double>("lon");
+                    return new FleetRoute
+                    {
+                        Key = (string)r["key"], Name = (string)r["name"], Airframe = (string)r["airframe"] ?? "", Cruise = r.Value<double?>("cruise") ?? 10, StartSec = i * gap,
+                        HomeLat = la, HomeLon = lo, HomeAmsl = h.Value<double?>("alt") ?? SurveyGround(la, lo) ?? 0, Items = r["items"] as JArray ?? new JArray()
+                    };
+                }).ToList();
+                var tracks = routes.Select(r => FleetSeparation.Fly(r, SurveyGround)).ToList();
+                foreach (var p in FleetSeparation.ToJson(routes, tracks, FleetSeparation.Check(routes, tracks, _cfg.SepHorzM, _cfg.SepVertM)).Properties())
+                    reply[p.Name] = p.Value;
+            }
+            catch (Exception ex)
+            {
+                log.Error("OpsGCS fleet check", ex);
+                reply["error"] = (ex.InnerException ?? ex).Message;
+            }
+
             PostPlan(reply);
         }
 

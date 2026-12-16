@@ -73,7 +73,9 @@ namespace MissionPlanner.OpsGCS
             {
                 ["minClearance"] = _cfg.PlanMinClearanceM,
                 ["defaultAlt"] = _cfg.PlanDefaultAltM,
-                ["defaultFrame"] = _cfg.PlanDefaultFrame
+                ["defaultFrame"] = _cfg.PlanDefaultFrame,
+                ["sepH"] = _cfg.SepHorzM,
+                ["sepV"] = _cfg.SepVertM
             };
         }
 

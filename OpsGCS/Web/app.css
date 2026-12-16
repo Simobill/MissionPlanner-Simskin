@@ -1216,3 +1216,28 @@ circle.blink{animation:actpulse 1s steps(2,start) infinite}
 .zh.sv.m{opacity:.7}
 .svflag{position:absolute;transform:translate(8px,-50%);padding:1px 5px;background:#0B1017E0;border:1px solid #C8F04B;color:#E9F7BE;font:700 10px 'JetBrains Mono',monospace;white-space:nowrap}
 .svflag.l{transform:translate(calc(-100% - 8px),-50%)}
+.svflag.c{transform:translate(-50%,-50%)}
+.sv-fl{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:4px}
+.fv{display:grid;grid-template-columns:minmax(0,1fr) 156px;gap:2px 8px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border)}
+.fv:last-child{border-bottom:0}
+.p-editor .fv .chkrow{min-height:28px;align-self:center;color:var(--text)}
+.fv .chkrow b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fv i,.flp-v i{width:10px;height:10px;border-radius:2px;flex:none}
+.p-editor .fv select{height:28px}
+.fv span{grid-column:1/-1;padding-left:22px;color:var(--soft);font:11px 'JetBrains Mono',monospace}
+.fv.out span{color:var(--caution)}
+/* fleet plan strip over the PLAN item list */
+.p-fleet{padding:10px 12px;border-bottom:1px solid var(--border);background:var(--deep)}
+.p-fleet[hidden]{display:none}
+.flp-hd{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--muted)}
+.flp-hd span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flp-hd em{font-style:normal;color:var(--soft);white-space:nowrap}
+.flp-l{display:flex;flex-direction:column;gap:4px}
+.flp-v{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;background:var(--raised);border:1px solid var(--border);border-radius:4px;color:var(--text);cursor:pointer;text-align:left}
+.flp-v:hover{border-color:var(--muted)}
+.flp-v.on{border-color:var(--accent);background:var(--raised2)}
+.flp-v b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flp-v span{font:11px 'JetBrains Mono',monospace;color:var(--soft)}
+.flp-v.off span{color:var(--caution)}
+.flp-a{display:flex;gap:6px;margin-top:8px}
+.flp-n{margin-top:8px;font-size:12px;line-height:1.4;color:var(--soft)}

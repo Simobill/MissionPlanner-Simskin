@@ -16,12 +16,14 @@
     manual: false, laneM: 50, shotM: 50, overshoot1: 0, overshoot2: 0, leadIn1: 0, leadIn2: 0, startFrom: 'home', startPoint: 1,
     corridorW: 100, laps: 0, clockwiseLaps: 0, matchPerimeter: false, minLaneSep: 0, optimise: false,
     delay: 0, hold: false, holdDeg: 0, spline: false,
+    fleet: false, gsd: null,
     trigger: 'dist', breakStarts: true, repServo: 5, repPwm: 1100, repCycle: 2, setServo: 5, setLow: 1100, setHigh: 1900
   };
   // what belongs to one survey only and is not carried into the next
-  var NOT_KEPT = ['angleMode', 'angle', 'speed', 'useSpeed', 'split', 'part', 'hold', 'holdDeg', 'startPoint'];
+  var NOT_KEPT = ['angleMode', 'angle', 'speed', 'useSpeed', 'split', 'part', 'hold', 'holdDeg', 'startPoint', 'fleet'];
+  var FCOL = ['#C8F04B', '#5BC8F5', '#FF9F5B', '#D69BFF', '#5FE0B0', '#FF8FB1', '#FFE27A', '#9FB4FF'];   // one per vehicle, in fleet order
 
-  var S = { open: false, id: null, name: '', isNew: true, pts: [], o: null, tab: 'simple', draw: null, res: null, resRev: -1, rev: 0, req: 0, cams: [], camName: '', importing: 0, n: 0 };
+  var S = { open: false, id: null, name: '', isNew: true, pts: [], o: null, tab: 'simple', draw: null, res: null, resRev: -1, rev: 0, req: 0, cams: [], camName: '', importing: 0, n: 0, fv: {} };   // fv: fleet survey, by vehicle key {on, cam}
 
   function clone(x) { return JSON.parse(JSON.stringify(x)); }
   function act() { return Ops.active(); }
@@ -49,14 +51,16 @@
   }
   function start() {
     S.id = 'sv' + Date.now().toString(36);
+    S.fv = {};
     S.name = 'Survey ' + (PS.count() + 1);
     S.isNew = true; S.pts = []; S.o = fresh(); S.res = null; S.tab = 'simple';
     show();
     startDraw();
   }
   function edit(id) {
-    var d = PS.get(id);
+    var fp = PS.fleet(), d = fp && fp.id === id ? Object.assign({ name: fp.name }, fp.def) : PS.get(id);
     if (!d) return;
+    if (d.fv) S.fv = d.fv;
     S.id = id; S.name = d.name; S.isNew = false; S.pts = d.pts; S.o = Object.assign(clone(DEF), d.o); S.res = null; S.tab = 'simple';
     stopDraw();
     show();
@@ -99,6 +103,7 @@
   function request() {
     clearTimeout(timer); clearTimeout(again);
     if (!S.open || S.draw || S.pts.length < least()) return;
+    if (S.o.fleet) { timer = setTimeout(requestFleet, 200); return; }
     timer = setTimeout(function () {
       var o = S.o, v = act(), cls = vclass(), copter = cls !== 'Plane' && cls !== 'Rover', cam = o.camera;
       var id = ++S.req;
@@ -122,10 +127,73 @@
     if (m.pending || (m.ok && m.stats.terrainMissing)) { if ((S.tries = (S.tries || 0) + 1) < 12) again = setTimeout(request, 3000); } else S.tries = 0;
     render(); draw();
   });
+  // ---------------------------------------------------------------- the fleet
+  // One area, every ticked aircraft at once: the host (planFleetSurvey → Core/FleetSurvey) gives each a strip by its
+  // speed, endurance and camera, all at the same ground resolution.
+  function vehicles() { return ((Ops.state() || {}).vehicles || []).filter(function (v) { return v.connected; }); }
+  function vehOf(key) { return vehicles().filter(function (v) { return v.key === key; })[0]; }
+  function nameOf(key) { var v = vehOf(key); return v ? v.name : key; }
+  function frameOf(v) { return v.vclass === 'Copter' ? 'copter' : v.vclass === 'Plane' ? (v.landing && (v.landing.vtol || v.landing.Q_ENABLE > 0) ? 'quad' : 'fw') : v.vclass === 'Rover' ? 'rover' : ''; }
+  function colorOf(key) { var i = vehicles().map(function (v) { return v.key; }).indexOf(key); return FCOL[Math.max(0, i) % FCOL.length]; }
+  function startGap() { return Ops.multi ? Ops.multi.startSec : 60; }
+  function myCams() { try { return JSON.parse(Ops.store('opsgcs.survey.cams') || '{}') || {}; } catch (e) { return {}; } }
+  function fvOf(v) {
+    var f = S.fv[v.key];
+    if (!f) f = S.fv[v.key] = { on: frameOf(v) !== 'rover' && frameOf(v) !== '', cam: v.surveyCam || myCams()[v.sysid] || '' };
+    return f;
+  }
+  function camByName(n) { var c = S.cams.filter(function (x) { return x.name === n; })[0]; return c ? { name: c.name, flen: c.flen, senw: c.senw, senh: c.senh, imgw: c.imgw, imgh: c.imgh } : null; }
+  function requestFleet() {
+    var o = S.o, id = ++S.req, vs = vehicles().filter(function (v) { return fvOf(v).on; });
+    S.reqRev = S.rev;
+    if (!vs.length) { S.res = { ok: false, fleet: 1, why: 'Tick the vehicles to fly with' }; S.resRev = S.rev; render(); draw(); return; }
+    send({ type: 'planFleetSurvey', id: id, area: S.pts, gsdCm: o.gsd, gapSec: startGap(),
+      options: { angle: o.angleMode === 'long' ? null : o.angle, frame: o.frame, camForward: o.camForward, overlap: o.overlap, sidelap: o.sidelap,
+        overshoot1: o.overshoot1, overshoot2: o.overshoot2, leadIn1: o.leadIn1, leadIn2: o.leadIn2, delay: o.delay, headingHold: o.hold ? o.holdDeg : null, spline: o.spline,
+        trigger: o.trigger, breakStarts: o.breakStarts, repServo: o.repServo, repPwm: o.repPwm, repCycle: o.repCycle, setServo: o.setServo, setLow: o.setLow, setHigh: o.setHigh },
+      vehicles: vs.map(function (v) {
+        var p = v.perf || {}, b = v.det && v.det.maxBank, h = v.home || Ops.planHome();
+        return { key: v.key, name: v.name, airframe: frameOf(v), camera: camByName(fvOf(v).cam), cruise: Ops.endu.cruiseOf(v), enduranceMin: p.enduranceMin, reservePct: Ops.endu.reservePct(v),
+          ceilingM: p.ceilingM, linkRangeKm: p.linkRangeKm, bank: b >= 10 && b <= 70 ? b : 45, windFrom: v.windMs > 2 ? v.windFrom : null, home: h ? { lat: h.lat, lon: h.lon, alt: h.alt != null ? h.alt : null } : null };
+      }) });
+  }
+  Ops.on('planFleetSurvey', function (m) {
+    if (m.id !== S.req || !S.open) return;
+    m.fleet = 1;
+    S.res = m; S.resRev = S.reqRev;
+    if (m.ok && S.o.angleMode === 'long') S.o.angle = m.angle;
+    if (m.terrainMissing) { if ((S.tries = (S.tries || 0) + 1) < 12) again = setTimeout(request, 3000); } else S.tries = 0;
+    render(); draw();
+  });
+  function fleetTable() {
+    var ok = S.res && S.res.ok && S.res.fleet, names = S.cams.map(function (c) { return c.name; });
+    return '<div class="sv-fl full">' + vehicles().map(function (v) {
+      var f = fvOf(v), r = ok && f.on ? S.res.vehicles.filter(function (x) { return x.key === v.key; })[0] : null, p = v.perf || {}, no = frameOf(v) === 'rover' || !frameOf(v);
+      var say = no ? 'not an aircraft' : !f.on ? 'left out' : r ? r.used ? Math.round(r.areaM2 / S.res.areaM2 * 100) + ' % · ' + U.a(r.altM) + ' · ' + Ops.fmtDur(r.durSec) + ' of ' + Ops.fmtDur(r.usableSec) : r.why
+        : !f.cam ? 'no survey camera chosen' : p.enduranceMin ? U.s(Ops.endu.cruiseOf(v), 0) + ' · ' + p.enduranceMin + ' min' : 'no endurance figure: give it a FLEET role';
+      return '<div class="fv' + (r && !r.used ? ' out' : '') + '"><label class="chkrow"><input type="checkbox" data-fv="' + esc(v.key) + '" id="fv-' + esc(v.sysid) + '"' + (f.on && !no ? ' checked' : '') + (no ? ' disabled' : '') + '><i style="background:' + colorOf(v.key) + '"></i><b>' + esc(v.name) + '</b></label>' +
+        '<select data-fc="' + esc(v.key) + '" id="fc-' + esc(v.sysid) + '"' + (no || !f.on ? ' disabled' : '') + '><option value="">Choose its camera…</option>' + (f.cam && names.indexOf(f.cam) < 0 ? '<option value="' + esc(f.cam) + '" selected>' + esc(f.cam) + ' (not in the list)</option>' : '') +
+        names.map(function (c) { return '<option value="' + esc(c) + '"' + (c === f.cam ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select><span>' + esc(say) + '</span></div>';
+    }).join('') + '</div>';
+  }
+  function setFleet(on) {
+    if (S.o.fleet === on) return;
+    S.o.fleet = on;
+    if (on) {
+      S.o.pattern = 'grid'; S.tab = 'simple';
+      if (S.o.gsd == null) S.o.gsd = Math.round((gsdAt(S.o.alt) || 3) * 10) / 10;
+      S.o.frame = 10;                                       // one resolution for all needs one height over the ground
+      S.o.split = 1; S.o.part = 1;
+    }
+    S.res = null; sig = '';
+    keep(); changed();
+  }
+
   Ops.on('planSurveyCams', function (m) {
     S.cams = m.cameras || [];
     if (m.error) Ops.toast('Camera not saved: ' + m.error, 7000);
     if (m.saved) { Ops.toast('Camera "' + m.saved + '" saved. Mission Planner\'s own survey screen lists it too.'); pickCam(m.saved); return; }
+    if (S.open && S.o.fleet) { S.rev++; request(); }          // the vehicles' cameras are known by name
     render();
   });
   function pickCam(name) {
@@ -231,7 +299,8 @@
     [lyr, lyrH, lyrD].forEach(function (x) { if (on) x.addTo(map); else map.removeLayer(x); });
     if (!on || S.draw || S.pts.length < least()) return;
     var ring = corridor() ? S.pts : S.pts.concat([S.pts[0]]), r = S.res && S.res.ok ? S.res : null, st = r && r.stats;
-    if (r) {
+    if (r && r.fleet) drawFleet(r);
+    else if (r) {
       if (S.o.footprints && st.footW > 0) {
         var al = (S.o.camForward ? st.footH : st.footW) / 2, ac = (S.o.camForward ? st.footW : st.footH) / 2, held = S.o.hold && vclass() !== 'Plane';
         r.shots.slice(0, 600).forEach(function (s) {
@@ -266,6 +335,20 @@
     });
   }
 
+  function drawFleet(r) {
+    if (r.left && r.left.length > 2) L.polygon(r.left, { pane: 'svPane', renderer: cv, color: '#E5484D', weight: 1.5, dashArray: '4 4', fillColor: '#E5484D', fillOpacity: .18, interactive: false }).addTo(lyr);
+    r.vehicles.forEach(function (v) {
+      if (!v.used) return;
+      var c = colorOf(v.key);
+      L.polygon(v.strip, { pane: 'svPane', renderer: cv, interactive: false, color: c, weight: 1, opacity: .8, fillColor: c, fillOpacity: .1 }).addTo(lyr);
+      line(v.track, { color: c, weight: 2 }).addTo(lyr);
+      line([[v.home.lat, v.home.lon], v.track[0]], { color: c, weight: 1.5, opacity: .7, dashArray: '2 6' }).addTo(lyr);
+      L.marker(L.latLngBounds(v.strip).getCenter(), { pane: 'zoneHandles', interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
+        html: '<div class="svflag c" style="border-color:' + c + '">' + esc(nameOf(v.key)) + ' · ' + Math.round(v.areaM2 / r.areaM2 * 100) + ' %</div>' }) }).addTo(lyr);
+    });
+    (r.conflicts || []).forEach(function (c) { L.circleMarker([c.lat, c.lon], { pane: 'svPane', renderer: cv, radius: 10, color: '#E5484D', weight: 3, fill: false, interactive: false }).addTo(lyr); });
+  }
+
   // ---------------------------------------------------------------- fields
   // k: option · l: label · u: a (altitude and ground distances), s (speed) · t: n number, c tick, s list · w: full width
   function f(k, l, x) { return Object.assign({ k: k, l: l, t: 'n' }, x); }
@@ -273,11 +356,21 @@
   function cornerNames() { return corridor() ? [['home', 'End nearer home'], ['bl', 'First point'], ['point', 'Last point']] : [['home', 'Corner nearest home'], ['bl', 'Bottom left'], ['tl', 'Top left'], ['br', 'Bottom right'], ['tr', 'Top right'], ['point', 'Corner number…']]; }
   function fields() {
     var o = S.o, p = o.pattern, cls = vclass(), fw = cls === 'Plane' || !cls, cop = cls !== 'Plane' && cls !== 'Rover', lanes = p === 'grid' || p === 'cross', man = o.manual || !o.camera;
+    if (o.fleet && S.tab === 'simple') return [
+      f('gsd', 'GROUND RES. cm/px', { min: .1, max: 200, tip: 'The same for every vehicle: each flies at the height its own camera needs' }), f('frame', 'HEIGHTS', { t: 's', num: 1, o: [[10, 'Above terrain'], [3, 'Above home']] }),
+      f('overlap', 'OVERLAP %', { min: 0, max: 95 }), f('sidelap', 'SIDELAP %', { min: 0, max: 95 }),
+      f('angleMode', 'LANE ANGLE', { t: 's', o: [['long', 'Longest side'], ['wind', 'Across the wind'], ['set', 'Set by hand']] }), f('camForward', 'Camera top forward', { t: 'c' }), angleRow()
+    ];
+    if (o.fleet && S.tab === 'grid') return [
+      f('overshoot1', 'OVERSHOOT, OUTBOUND', { u: 'a', min: -999 }), f('overshoot2', 'OVERSHOOT, RETURN', { u: 'a', min: -999 }), f('leadIn1', 'LEAD-IN, OUTBOUND', { u: 'a', min: -999 }), f('leadIn2', 'LEAD-IN, RETURN', { u: 'a', min: -999 }),
+      { html: '<div class="sv-sec full">COPTERS</div>' }, f('delay', 'HOLD AT EACH WP s', { min: 0 }), f('spline', 'Spline lane entry', { t: 'c', dis: o.delay > 0 }), f('hold', 'Hold one heading', { t: 'c' }), f('holdDeg', 'HEADING °', { min: 0, max: 360, dis: !o.hold }),
+      { html: '<div class="hint">Altitude, lane gap and lanes to skip follow from each vehicle\'s camera, speed and bank.</div>' }
+    ];
     if (S.tab === 'simple') return [
       f('alt', 'ALTITUDE', { u: 'a', min: 1 }), f('frame', 'REFERENCE', { t: 's', num: 1, o: FRAMES }),
       f('gsd', 'GROUND RES. cm/px', { calc: 1, min: .01, dis: !o.camera, tip: 'Type the resolution you need: the altitude follows' }),
       p === 'corridor' ? f('corridorW', 'CORRIDOR WIDTH', { u: 'a', min: 1 }) : f('angleMode', 'LANE ANGLE', { t: 's', o: [['long', 'Longest side'], ['wind', 'Across the wind'], ['set', 'Set by hand']] }),
-      lanes ? { html: '<label class="full sv-ang">ANGLE °<span><input type="range" min="0" max="359" step="1" id="sv-rng" value="' + Math.round(o.angle) + '"><input id="sv-angle" inputmode="decimal" value="' + Math.round(o.angle * 10) / 10 + '"></span></label>' } : null,
+      lanes ? angleRow() : null,
       f('overlap', 'OVERLAP %', { min: 0, max: 95, dis: man }), f('sidelap', 'SIDELAP %', { min: 0, max: 95, dis: man }),
       f('camForward', 'Camera top facing forward', { t: 'c', w: 1 }),
       f('speed', 'FLYING SPEED', { u: 's', min: .1, w: 0 }), f('useSpeed', 'Set it in the mission', { t: 'c', tip: 'DO_CHANGE_SPEED before the survey, and back to the cruise speed after it' }),
@@ -302,24 +395,26 @@
       cop ? f('hold', 'Hold one heading', { t: 'c' }) : null, cop ? f('holdDeg', 'HEADING °', { min: 0, max: 360, dis: !o.hold }) : null
     ];
     var c = o.camera || {}, t = o.trigger;
-    return [
+    var figs = o.fleet ? [{ html: '<div class="hint">Each vehicle has its own camera, chosen in the list. To add one, switch to One vehicle, enter its figures here and save it.</div>' }] : [
       f('flen', 'FOCAL LENGTH mm', { cam: 1 }), { html: '<span></span>' },
       f('senw', 'SENSOR WIDTH mm', { cam: 1 }), f('senh', 'SENSOR HEIGHT mm', { cam: 1 }),
       f('imgw', 'IMAGE WIDTH px', { cam: 1 }), f('imgh', 'IMAGE HEIGHT px', { cam: 1 }),
-      { html: '<div class="sv-save full"><label>SAVE THESE FIGURES AS<input id="sv-camname" autocomplete="off" spellcheck="false" value="' + esc(S.camName || c.name || '') + '"></label><button class="pbtn" id="sv-camsave">Save camera</button></div>' },
+      { html: '<div class="sv-save full"><label>SAVE THESE FIGURES AS<input id="sv-camname" autocomplete="off" spellcheck="false" value="' + esc(S.camName || c.name || '') + '"></label><button class="pbtn" id="sv-camsave">Save camera</button></div>' }];
+    return figs.concat([
       { html: '<div class="sv-sec full">TRIGGER</div>' },
       f('trigger', 'METHOD', { t: 's', w: 1, o: [['dist', 'By distance · CAM_TRIGG_DIST'], ['digicam', 'At each photo point · DO_DIGICAM_CONTROL'], ['repeat', 'Pulse a servo · DO_REPEAT_SERVO'], ['servo', 'Servo on along the lane · DO_SET_SERVO'], ['none', 'None (video or continuous recording)']] }),
       (t === 'dist' || t === 'repeat') && p !== 'spiral' ? f('breakStarts', 'Stop between lanes (no photos in the turns)', { t: 'c', w: 1 }) : null,
       t === 'repeat' ? f('repServo', 'SERVO', { min: 1, max: 32, int: 1 }) : null, t === 'repeat' ? f('repPwm', 'PWM', { min: 0, max: 5000, int: 1 }) : null, t === 'repeat' ? f('repCycle', 'CYCLE s', { min: .1 }) : null,
       t === 'servo' ? f('setServo', 'SERVO', { min: 1, max: 32, int: 1, w: 1 }) : null, t === 'servo' ? f('setLow', 'PWM ON THE LANE', { min: 0, max: 5000, int: 1 }) : null, t === 'servo' ? f('setHigh', 'PWM IN THE TURN', { min: 0, max: 5000, int: 1 }) : null
-    ];
+    ]);
   }
+  function angleRow() { return { html: '<label class="full sv-ang">ANGLE °<span><input type="range" min="0" max="359" step="1" id="sv-rng" value="' + Math.round(S.o.angle) + '"><input id="sv-angle" inputmode="decimal" value="' + Math.round(S.o.angle * 10) / 10 + '"></span></label>' }; }
   function range(n) { var r = []; for (var i = 1; i <= n; i++) r.push([i, i + ' of ' + n]); return r; }
   function gsdAt(alt) { var c = S.o.camera; return c ? c.senh * alt / c.flen / c.imgh * 100 : null; }
   function unitOf(x) { return x.u === 'a' ? ' ' + U.aL() : x.u === 's' ? ' ' + U.sL() : ''; }
   function shown(x) {
     var o = S.o, v;
-    if (x.k === 'gsd') { v = S.res && S.res.ok && S.resRev === S.rev && o.frame === 0 ? S.res.stats.gsdCm : gsdAt(o.alt); return v == null ? '' : +v.toFixed(2); }
+    if (x.k === 'gsd' && !o.fleet) { v = S.res && S.res.ok && S.resRev === S.rev && o.frame === 0 ? S.res.stats.gsdCm : gsdAt(o.alt); return v == null ? '' : +v.toFixed(2); }
     if (x.cam) return o.camera ? o.camera[x.k] : '';
     v = x.live && x.dis && S.res && S.res.ok ? S.res.stats[x.live] : o[x.k];
     if (x.u === 'a') v = U.aN(v); else if (x.u === 's') v = U.sN(v);
@@ -350,7 +445,7 @@
         if (x.min != null) v = Math.max(x.min, v);
         if (x.max != null) v = Math.min(x.max, v);
         if (x.int) v = Math.round(v);
-        if (x.k === 'gsd') {
+        if (x.k === 'gsd' && !o.fleet) {
           // the altitude that gives this resolution; for AMSL, on top of the ground it was worked out over
           var h = v / 100 * o.camera.imgh * o.camera.flen / o.camera.senh, st = S.res && S.res.ok ? S.res.stats : null;
           if (o.frame === 0 && !st) { sig = ''; render(); return; }
@@ -361,7 +456,7 @@
           o.camera[x.k] = v; o.camera.name = 'Custom';
         } else o[x.k] = v;
       }
-      if (x.k === 'frame' && S.prevFrame !== o.frame) reframe(S.prevFrame, o.frame);
+      if (!o.fleet && x.k === 'frame' && S.prevFrame !== o.frame) reframe(S.prevFrame, o.frame);
       if (x.k === 'split') o.part = Math.min(o.part, o.split);
       if (x.k === 'angleMode' && o.angleMode === 'wind') {
         var a = act();
@@ -419,6 +514,28 @@
     if (st.terrainMissing) add('Terrain data is incomplete here: overlap over high ground is not fully checked.');
     return w;
   }
+  function fleetFigures() {
+    var r = S.res, used = r.vehicles.filter(function (v) { return v.used; }), big = Math.pow(U.dIn(1), 2), sum = function (k) { return used.reduce(function (s, v) { return s + v[k]; }, 0); };
+    return [['AREA', U.dL() === 'km' && r.areaM2 < 1e6 ? (r.areaM2 / 1e4).toFixed(1) + ' ha' : (r.areaM2 / big).toFixed(2) + ' ' + U.dL() + '²'], ['COVERED', Math.floor((1 - r.leftM2 / r.areaM2) * 100) + ' %'],
+      ['VEHICLES', used.length + ' of ' + vehicles().length], ['PHOTOS', S.o.trigger === 'none' ? 'none' : sum('shots')], ['ALL DOWN', 'T+' + Ops.fmtDur(r.endSec), 'From the first START to the last landing'],
+      ['START GAP', startGap() + ' s', 'PREFERENCES · SEVERAL VEHICLES'], ['LANES', sum('lanes')], ['RESOLUTION', S.o.gsd + ' cm']];
+  }
+  function fleetWarnings() {
+    var r = S.res, w = [], used = r.vehicles.filter(function (v) { return v.used; }), add = function (t, fix, bad) { w.push({ t: t, fix: fix, bad: bad }); };
+    var terrain = ['Follow the terrain', function () { S.o.frame = 10; }];
+    if (r.leftM2 > 0) add('One battery each covers ' + Math.floor((1 - r.leftM2 / r.areaM2) * 100) + ' %. The red part is left: ' + (r.leftM2 / 1e6).toFixed(2) + ' km².', ['Coarser: ' + (S.o.gsd * 1.25).toFixed(1) + ' cm', function () { S.o.gsd = Math.round(S.o.gsd * 12.5) / 10; }]);
+    (r.conflicts || []).forEach(function (c) { add(nameOf(c.a) + ' and ' + nameOf(c.b) + ' may come within ' + U.d(c.h) + ' and ' + U.a(c.v) + ' of height at T+' + Ops.fmtDur(c.t) + '. Turn the lane angle, leave one out, or lengthen the START interval in PREFERENCES.', null, 1); });
+    used.forEach(function (v) {
+      var o = vehOf(v.key), p = o && o.perf || {}, n = nameOf(v.key), every = o ? v.shotM / Ops.endu.cruiseOf(o) : 9;
+      if (v.items.length > PS.max) add(n + ' would carry ' + v.items.length + ' items; a vehicle holds at most ' + PS.max + '.', S.o.trigger === 'digicam' ? ['Trigger by distance', function () { S.o.trigger = 'dist'; }] : null, 1);
+      if (v.aglMin != null && v.aglMin < 1) add(n + '\'s track goes into the ground.', terrain, 1);
+      else if (v.sidelapMin != null && S.o.frame !== 10 && S.o.sidelap - v.sidelapMin > 8) add(n + ': the sidelap drops to ' + v.sidelapMin + ' % over the highest ground.', terrain);
+      if (p.linkRangeKm && v.farKm > p.linkRangeKm) add(n + ' goes ' + v.farKm + ' km from home; its link reaches ' + p.linkRangeKm + ' km.');
+      if (S.o.trigger !== 'none' && S.o.trigger !== 'servo' && every < 1) add(n + ' takes a photo every ' + every.toFixed(1) + ' s: check its camera can keep up.');
+    });
+    if (r.terrainMissing) add('Terrain data is still loading: heights are not final.', null, 1);
+    return w;
+  }
   function follow() {
     var st = S.res.stats;
     S.o.alt = Math.max(1, Math.round(S.o.frame === 0 ? st.heightM : S.o.alt)); S.o.frame = 10;
@@ -435,11 +552,11 @@
   }
   function render() {
     if (!S.open) return;
-    $('sv-title').textContent = (S.isNew ? 'NEW SURVEY' : 'SURVEY') + ' · ' + S.name;
+    $('sv-title').textContent = (S.isNew ? 'NEW ' : '') + (S.o.fleet ? 'FLEET SURVEY' : 'SURVEY') + ' · ' + S.name;
     var body = $('sv-body'), o = S.o, fs = fields();
     S.prevFrame = o.frame;
     var ar = areas(), fresh = S.res && S.resRev === S.rev;
-    var s = JSON.stringify([S.tab, o, S.draw ? S.draw.pts.length : -1, S.pts.length, S.cams.length, S.camName, ar.map(function (a) { return a.id + a.name; }), vclass(), U.units, fresh && S.tab === 'grid' && S.res.ok ? [S.res.stats.laneM, S.res.stats.shotM] : 0]);
+    var s = JSON.stringify([S.tab, o, S.draw ? S.draw.pts.length : -1, S.pts.length, S.cams.length, S.camName, ar.map(function (a) { return a.id + a.name; }), vclass(), U.units, vehicles().length > 1, o.fleet ? [S.fv, vehicles().map(function (v) { return [v.key, v.name, v.surveyCam, v.perf]; }), S.res && (S.res.ok ? S.res.vehicles.map(function (v) { return [v.used, v.areaM2, v.altM, v.durSec, v.why]; }) : S.res.why)] : fresh && S.tab === 'grid' && S.res.ok ? [S.res.stats.laneM, S.res.stats.shotM] : 0]);
     // a field being typed in (or the angle slider being dragged) is left alone; otherwise the focus survives the rebuild
     var el = body.contains(document.activeElement) ? document.activeElement : null, typing = el && el.tagName === 'INPUT' && el.type !== 'checkbox' && el.value !== el.defaultValue;
     if (s !== sig && !typing) {
@@ -448,10 +565,11 @@
       var src = '<label class="full">AREA FROM<select id="sv-src"><option value="">' + (S.draw ? 'Drawing on the map' : S.pts.length + (corridor() ? ' points' : ' corners') + ' on the map') + '</option><option value="draw">Draw it again</option><option value="kml">Import KML / KMZ…</option>' +
         (ar.length ? '<optgroup label="Zones">' + ar.map(function (a, i) { return '<option value="' + i + '">' + esc(a.name) + ' · ' + esc(a.kind) + '</option>'; }).join('') + '</optgroup>' : '') + '</select></label>';
       var top = body.scrollTop;
-      body.innerHTML = '<div class="seg full" id="sv-pat">' + pats.map(function (p) { return '<button data-p="' + p[0] + '" class="' + (o.pattern === p[0] ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') + '</div>' + src +
+      body.innerHTML = '<div class="seg full" id="sv-pat">' + pats.map(function (p) { return '<button data-p="' + p[0] + '" class="' + (o.pattern === p[0] ? 'on' : '') + '"' + (o.fleet && p[0] !== 'grid' ? ' disabled title="A fleet flies a plain grid"' : '') + '>' + p[1] + '</button>'; }).join('') + '</div>' + src +
         (S.draw ? '<div class="sv-draw full"><b>' + (corridor() ? 'Draw the centre line' : 'Draw the area') + '</b><span>Click the map for each ' + (corridor() ? 'point' : 'corner') + ' (' + S.draw.pts.length + ' so far). ' +
           (corridor() ? 'Double-click or Enter finishes.' : 'Click the first corner, double-click or Enter to finish.') + ' Backspace removes the last one.</span><div class="row"><button class="pbtn" id="sv-done"' + (S.draw.pts.length < least() ? ' disabled' : '') + '>Finish</button><button class="pbtn" id="sv-undo"' + (S.draw.pts.length ? '' : ' disabled') + '>Undo point</button><button class="pbtn" id="sv-stop">Cancel</button></div></div>' : '') +
-        camSelect() + '<div class="seg full" id="sv-tabs">' + [['simple', 'Simple'], ['grid', 'Grid options'], ['camera', 'Camera config']].map(function (t) { return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
+        (vehicles().length > 1 || o.fleet ? '<div class="seg full" id="sv-who"><button data-w="0" class="' + (o.fleet ? '' : 'on') + '">One vehicle</button><button data-w="1" class="' + (o.fleet ? 'on' : '') + '">Whole fleet</button></div>' : '') +
+        (o.fleet ? fleetTable() : camSelect()) + '<div class="seg full" id="sv-tabs">' + [['simple', 'Simple'], ['grid', 'Grid options'], ['camera', 'Camera config']].map(function (t) { return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
         fs.map(html).join('');
       body.scrollTop = top;
       fs.forEach(bind);
@@ -464,9 +582,9 @@
     else if (!r) foot = '<div class="hint">Computing…</div>';
     else if (!r.ok) foot = '<div class="sv-w bad">' + esc(r.why || 'No survey') + '</div>';
     else {
-      var fg = figures();
-      W = warnings(fg.turn);
-      can = fresh && !W.some(function (x) { return x.bad && /at most/.test(x.t); });
+      var fg = r.fleet ? { q: fleetFigures() } : figures();
+      W = r.fleet ? fleetWarnings() : warnings(fg.turn);
+      can = fresh && !W.some(function (x) { return x.bad && /at most|still loading/.test(x.t); });
       foot = '<div class="sv-st">' + fg.q.map(function (x) { return '<span' + (x[2] ? ' title="' + esc(x[2]) + '"' : '') + '>' + x[0] + '</span><b class="mono">' + esc(x[1]) + '</b>'; }).join('') + '</div>' +
         W.map(function (x, i) { return '<div class="sv-w' + (x.bad ? ' bad' : '') + '">' + esc(x.t) + (x.fix && !x.fix[2] ? '<button class="fix" data-w="' + i + '">' + esc(x.fix[0]) + '</button>' : '') + '</div>'; }).join('');
     }
@@ -474,7 +592,8 @@
     $('sv-acts').hidden = !!S.draw;
     $('sv-new').hidden = S.isNew;
     $('sv-add').disabled = !can;
-    $('sv-add').textContent = (S.isNew ? 'Add to mission' : 'Update survey') + (o.split > 1 ? ' · part ' + o.part : '');
+    if (o.fleet) { var nu = r && r.ok && r.fleet ? r.vehicles.filter(function (v) { return v.used; }).length : 0; $('sv-add').textContent = (S.isNew ? 'Make ' : 'Update ') + (nu || '') + ' mission' + (nu === 1 ? '' : 's'); }
+    else $('sv-add').textContent = (S.isNew ? 'Add to mission' : 'Update survey') + (o.split > 1 ? ' · part ' + o.part : '');
     setTimeout(fly.place, 0);
   }
   function wire() {
@@ -497,7 +616,19 @@
       else if (v === 'kml') { S.importing = Date.now(); send({ type: 'zonesImport' }); }
       else if (v !== '') useArea(areas()[+v]);
     };
-    $('sv-cam').onchange = function () {
+    if ($('sv-who')) $('sv-who').onclick = function (e) { var b = e.target.closest('button[data-w]'); if (b) setFleet(b.dataset.w === '1'); };
+    $('sv-body').querySelectorAll('[data-fv]').forEach(function (x) { x.onchange = function () { S.fv[x.dataset.fv].on = x.checked; later(); }; });
+    $('sv-body').querySelectorAll('[data-fc]').forEach(function (x) {
+      x.onchange = function () {
+        var v = vehOf(x.dataset.fc);
+        S.fv[x.dataset.fc].cam = x.value;
+        // a vehicle with a FLEET role keeps its camera in fleet.json, any other on this laptop
+        if (v && v.fleetRole) send({ type: 'fleetCamera', sysid: v.sysid, camera: x.value });
+        else if (v) { var m = myCams(); m[v.sysid] = x.value; Ops.store('opsgcs.survey.cams', JSON.stringify(m)); }
+        later();
+      };
+    });
+    if ($('sv-cam')) $('sv-cam').onchange = function () {
       if (this.value.indexOf('n:') === 0) pickCam(this.value.slice(2));
       else if (this.value === '') { if (S.res && S.res.ok) { S.o.laneM = S.res.stats.laneM; S.o.shotM = S.res.stats.shotM || S.o.shotM; } S.o.camera = null; S.o.footprints = false; S.tab = 'grid'; keep(); changed(); }
     };
@@ -534,6 +665,17 @@
   $('sv-add').onclick = function () {
     var r = S.res;
     if (!r || !r.ok || S.resRev !== S.rev) return;
+    if (r.fleet) {
+      var was = S.isNew, ps = r.vehicles.filter(function (v) { return v.used; }).sort(function (a, b) { return a.slot - b.slot; }).map(function (v) {
+        var q = vehOf(v.key);
+        return { key: v.key, name: q ? q.name : v.key, color: colorOf(v.key), airframe: q ? frameOf(q) : '', cruise: q ? Ops.endu.cruiseOf(q) : 10, home: v.home, items: v.items };
+      });
+      PS.putFleet(S.id, S.name, { pts: S.pts, o: S.o, fv: S.fv }, ps);
+      S.isNew = false;
+      close();
+      Ops.toast(S.name + ': ' + ps.length + (was ? ' missions made' : ' missions updated') + ', one for each vehicle. Check and write them one by one; Ctrl+Z undoes it.', 7000);
+      return;
+    }
     var isNew = S.isNew, name = S.name, part = S.o.split > 1 ? ', part ' + S.o.part + ' of ' + S.o.split : '';
     var out = PS.put(S.id, { name: name, pts: S.pts, o: S.o }, r.items, S.o.ends === 'none' ? null : S.o.ends);
     S.isNew = false;
@@ -544,7 +686,12 @@
   U.onChange(function () { sig = ''; render(); });
   Ops.onScreen(function () { close(); });
   var lastV = null;
-  Ops.onState(function () { if (!S.open) return; var v = act(), k = v ? v.key : null; if (k !== lastV) { lastV = k; sig = ''; request(); render(); } });
+  Ops.onState(function () { if (!S.open) return; var v = act(), k = v ? v.key : null; if (S.o && S.o.fleet) { // a vehicle came, left, or got another role, camera or START interval
+      var fk = JSON.stringify([vehicles().map(function (x) { return [x.key, x.name, x.surveyCam, x.perf, x.home]; }), startGap()]);
+      if (fk !== S.fk) { S.fk = fk; S.rev++; request(); render(); }
+      return;
+    }
+    if (k !== lastV) { lastV = k; sig = ''; request(); render(); } });
 
   Ops.survey = { edit: edit, close: close, takeImport: takeImport, isOpen: function () { return S.open; } };
 })();

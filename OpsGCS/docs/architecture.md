@@ -80,7 +80,9 @@ the user-facing feature reference is `../README.md`.
 - PLAN: `planGet {key, fromVehicle}` → `planData {home, items, defaults}`; `planProfile {id, home, items}` → SRTM legs
   (`minClear`, `checked`) and `terrainMissing`; `planWrite {key, home, items, override}` → PlanCodec, then upload;
   `planSurvey {id, area, home, homeAmsl, options}` → `planSurvey {id, ok, why, items, track, shots, others, stats}` (Core/SurveyGrid;
-  `pending` while SRTM loads); `planSurveyCams` / `planSurveyCamSave {camera}` → `planSurveyCams {cameras, saved, error}`;
+  `pending` while SRTM loads); `planFleetSurvey {id, area, gsdCm, gapSec, options, vehicles[]}` → per vehicle `items, strip, track, altM, durSec, usableSec` or `why`, plus
+  `left`, `conflicts`, `arrivals` (Core/FleetSurvey); `planFleetCheck {id, gapSec, routes[]}` → `conflicts`, `arrivals` (Core/FleetSeparation);
+  `fleetCamera {sysid, camera}`; `planSurveyCams` / `planSurveyCamSave {camera}` → `planSurveyCams {cameras, saved, error}`;
   progress `planProgress`, outcome `planResult`.
 - Page item format: `{cmd, frame (3 REL / 10 terrain / 0 AMSL), lat, lon, alt, p1..p4}`; home is kept apart and
   written as item 0.

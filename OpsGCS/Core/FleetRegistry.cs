@@ -50,7 +50,7 @@ namespace MissionPlanner.OpsGCS.Core
                     var sys = b.Value<int?>("sysid");
                     var role = (string)b["role"];
                     if (sys.HasValue && sys.Value > 0 && sys.Value < 256 && !string.IsNullOrEmpty(role) && Bindings.All(x => x.SysId != sys.Value))
-                        Bindings.Add(new FleetBinding { SysId = sys.Value, Role = role, Callsign = ((string)b["callsign"] ?? "").Trim() });
+                        Bindings.Add(new FleetBinding { SysId = sys.Value, Role = role, Callsign = ((string)b["callsign"] ?? "").Trim(), Camera = (string)b["camera"] });
                 }
             }
             catch (Exception ex)
@@ -80,7 +80,13 @@ namespace MissionPlanner.OpsGCS.Core
                     o["about"] = "HCDI GCS fleet: role profiles and which vehicle (MAVLink sysid) fills each role. Edit roles freely; " +
                                  "the FLEET screen rewrites only 'bindings'. Starter roles are notional: replace with your platforms.";
                 o["roles"] = Roles;
-                o["bindings"] = new JArray(Bindings.Select(b => new JObject { ["sysid"] = b.SysId, ["role"] = b.Role, ["callsign"] = b.Callsign ?? "" }));
+                o["bindings"] = new JArray(Bindings.Select(b =>
+                {
+                    var j = new JObject { ["sysid"] = b.SysId, ["role"] = b.Role, ["callsign"] = b.Callsign ?? "" };
+                    if (!string.IsNullOrEmpty(b.Camera))
+                        j["camera"] = b.Camera;
+                    return j;
+                }));
                 var tmp = Path + ".tmp";
                 File.WriteAllText(tmp, o.ToString(Formatting.Indented));
                 if (File.Exists(Path))
@@ -165,6 +171,29 @@ namespace MissionPlanner.OpsGCS.Core
             return null;
         }
 
+        /// <summary>Name of the vehicle's survey camera: its own, else the role's surveyCamera. Null when neither is given.</summary>
+        public string SurveyCameraOf(int sysid)
+        {
+            var b = BindingOf(sysid);
+            if (b == null)
+                return null;
+            if (!string.IsNullOrEmpty(b.Camera))
+                return b.Camera;
+            var role = Role(b.Role);
+            var c = role == null ? null : role["surveyCamera"];
+            return c != null && c.Type == JTokenType.String && ((string)c).Length > 0 ? (string)c : null;
+        }
+
+        /// <summary>Sets a bound vehicle's survey camera; null or empty goes back to the role's. False when it has no role.</summary>
+        public bool SetSurveyCamera(int sysid, string camera)
+        {
+            var b = BindingOf(sysid);
+            if (b == null)
+                return false;
+            b.Camera = string.IsNullOrWhiteSpace(camera) ? null : camera.Trim();
+            return true;
+        }
+
         /// <summary>Roles without an id or name are dropped; ids are kept unique.</summary>
         private static JArray Clean(JArray roles)
         {
@@ -223,5 +252,6 @@ namespace MissionPlanner.OpsGCS.Core
         public int SysId;
         public string Role;
         public string Callsign;
+        public string Camera;      // survey camera by its name in the camera list; null: the role's "surveyCamera"
     }
 }

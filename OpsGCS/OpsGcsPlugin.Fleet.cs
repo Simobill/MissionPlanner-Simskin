@@ -86,11 +86,14 @@ namespace MissionPlanner.OpsGCS
             v["roleTag"] = (string)role["role"] ?? "";
             // endurance inputs (decision 14 Dec): FLY falls back on these without BATT_CAPACITY, PLAN uses them
             var perf = new JObject();
-            foreach (var n in new[] { "cruiseMs", "enduranceMin", "reservePct" })
+            foreach (var n in new[] { "cruiseMs", "enduranceMin", "reservePct", "ceilingM", "linkRangeKm" })
                 if (role[n] != null && (role[n].Type == JTokenType.Float || role[n].Type == JTokenType.Integer))
                     perf[n] = role[n].Value<double>();
             if (perf.Count > 0)
                 v["perf"] = perf;
+            var cam = Fleet().SurveyCameraOf(sysid);
+            if (cam != null)
+                v["surveyCam"] = cam;
         }
 
         private bool HandleFleetMessage(string type, JObject m)
@@ -128,6 +131,18 @@ namespace MissionPlanner.OpsGCS
                         : "Vehicle " + sys + " released from its role", why);
                     return true;
                 }
+
+                case "fleetCamera":
+                    // the survey camera a bound vehicle carries, kept with its binding
+                    if (Fleet().SetSurveyCamera(m.Value<int?>("sysid") ?? 0, (string)m["camera"]))
+                    {
+                        _fleetSelfWrite = DateTime.UtcNow;
+                        var err = Fleet().Save();
+                        if (err != null)
+                            PostFleet(null, "camera not saved: " + err);
+                    }
+
+                    return true;
 
                 case "fleetOpen":
                     try

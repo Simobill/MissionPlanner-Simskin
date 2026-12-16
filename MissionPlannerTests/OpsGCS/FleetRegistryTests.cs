@@ -67,6 +67,36 @@ namespace MissionPlannerTests.OpsGCS
         }
 
         [TestMethod]
+        public void SurveyCameraIsTheVehiclesOwnElseTheRoles()
+        {
+            var f = TempFile();
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(f));
+                File.WriteAllText(f, "{ roles: [ { id: 'a', name: 'Alpha', surveyCamera: 'Nex7 16mm' }, { id: 'b', name: 'Bravo' } ] }");
+                var r = new FleetRegistry(f);
+                r.Load();
+                r.Bind(1, "a", "");
+                r.Bind(2, "b", "");
+                Assert.AreEqual("Nex7 16mm", r.SurveyCameraOf(1));
+                Assert.IsNull(r.SurveyCameraOf(2));
+                Assert.IsNull(r.SurveyCameraOf(3));
+                Assert.IsTrue(r.SetSurveyCamera(1, "EO pod"));
+                Assert.IsFalse(r.SetSurveyCamera(3, "EO pod"));
+                Assert.IsNull(r.Save());
+                var again = new FleetRegistry(f);
+                again.Load();
+                Assert.AreEqual("EO pod", again.SurveyCameraOf(1));
+                again.SetSurveyCamera(1, "");
+                Assert.AreEqual("Nex7 16mm", again.SurveyCameraOf(1));
+            }
+            finally
+            {
+                Directory.Delete(Path.GetDirectoryName(f), true);
+            }
+        }
+
+        [TestMethod]
         public void BrokenFileKeepsLastGoodAndSaysWhy()
         {
             var f = TempFile();
