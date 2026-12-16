@@ -22,6 +22,8 @@ namespace MissionPlanner.OpsGCS
         /// <summary>True when the message was a PLAN request.</summary>
         private bool HandlePlanMessage(string type, JObject m)
         {
+            if (HandleSurveyMessage(type, m))
+                return true;
             switch (type)
             {
                 case "planGet":

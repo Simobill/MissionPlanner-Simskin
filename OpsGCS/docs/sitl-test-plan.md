@@ -43,6 +43,14 @@ Record failures as issues with the build sha.
 - [ ] LIVE DATA lists the selected vehicle's values at 2 Hz; search filters; the stream stops when the tab closes or
       the panel folds.
 
-## 7. Inside WebView2
+## 7. Survey (PLAN → Survey)
+- [ ] Copter, 4 lanes by distance: write, fly; photos (CAMERA_FEEDBACK or the camera count) only along the lanes.
+- [ ] Plane with lanes to skip: the turn joins the next lane before the trigger starts.
+- [ ] DO_DIGICAM_CONTROL survey: read the mission back; item 203 still has param 5 = 1 and each photo point fires.
+- [ ] Above terrain over a hill with TERRAIN_ENABLE 1: height above ground holds.
+- [ ] Save a camera; Mission Planner's `cameras.xml` keeps its other entries.
+
+## 8. Inside WebView2
+- [ ] Survey: KML as the area; drag a corner; the angle slider updates the preview.
 - [ ] KML/KMZ dialog and drag-drop; mission file open/save; QGC WPL download.
 - [ ] 1366×768 and 125 % scaling: note what clips (bug B1).

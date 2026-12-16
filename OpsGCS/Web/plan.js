@@ -27,15 +27,19 @@
     178: { n: 'DO_CHANGE_SPEED', pos: 'none', alt: false, ps: { 1: 'Type 0 air 1 gnd', 2: 'Speed m/s', 3: 'Throttle % (-1 keep)' } },
     206: { n: 'DO_SET_CAM_TRIGG_DIST', pos: 'none', alt: false, ps: { 1: 'Distance m', 3: 'Trigger once (1)' } },
     183: { n: 'DO_SET_SERVO', pos: 'none', alt: false, ps: { 1: 'Servo', 2: 'PWM' } },
+    184: { n: 'DO_REPEAT_SERVO', pos: 'none', alt: false, ps: { 1: 'Servo', 2: 'PWM', 3: 'Count', 4: 'Cycle s' } },
+    203: { n: 'DO_DIGICAM_CONTROL', pos: 'none', alt: false, ps: { 1: 'Session (1 on)' } },
+    115: { n: 'CONDITION_YAW', pos: 'none', alt: false, ps: { 1: 'Heading °', 2: 'Rate °/s', 3: 'Dir 1 cw -1 ccw', 4: 'Relative (1)' } },
     201: { n: 'DO_SET_ROI', pos: 'req', alt: true, ps: {} },
     189: { n: 'DO_LAND_START', pos: 'opt', alt: false, ps: {} }
   };
-  var ORDER = [16, 82, 17, 18, 19, 31, 22, 84, 21, 85, 20, 189, 93, 177, 178, 206, 183, 201];
+  var ORDER = [16, 82, 17, 18, 19, 31, 22, 84, 21, 85, 20, 189, 93, 177, 178, 206, 203, 183, 184, 115, 201];
   var FRAMES = { REL: 3, AGL: 10, AMSL: 0 };
   var FRAME_SHORT = { 0: 'AMSL', 3: 'REL', 10: 'AGL' };
   var FLOWN = { 16: 1, 82: 1, 17: 1, 18: 1, 19: 1, 31: 1, 22: 1, 84: 1, 21: 1, 85: 1 };
   function cmdOf(c) { return CMDS[c] || { n: 'CMD ' + c, pos: 'opt', alt: true, ps: { 1: 'Param 1', 2: 'Param 2', 3: 'Param 3', 4: 'Param 4' } }; }
-  function hasPos(it) { return Math.abs(it.lat) > 1e-7 || Math.abs(it.lon) > 1e-7; }
+  // a command without a position may still use the lat field (DO_DIGICAM_CONTROL: the shutter is param 5)
+  function hasPos(it) { return !(CMDS[it.cmd] && CMDS[it.cmd].pos === 'none') && (Math.abs(it.lat) > 1e-7 || Math.abs(it.lon) > 1e-7); }
   function flownPos(it) { return FLOWN[it.cmd] && hasPos(it); }
 
   // ---------------------------------------------------------------- draft state
@@ -44,8 +48,10 @@
     rev: 0, prof: null, profRev: -1, reqId: 0, reqRev: {}, timer: null,
     baseline: null, baselineFrom: '', busy: null, addMode: false, undo: [], loadedOnce: false,
     defaults: { minClearance: 60, defaultAlt: 120, defaultFrame: 'REL' },
-    los: { on: true, every: '1', mast: 2, mhz: 900, fresnel: true }
+    los: { on: true, every: '1', mast: 2, mhz: 900, fresnel: true },
+    surveys: {}, svEdit: null   // survey areas by id (survey.js); the items each one made carry its id in .sv
   };
+  var MAX_ITEMS = 718;          // PlanCodec.MaxItems: ArduPilot's largest mission storage
   try { var ls = JSON.parse(Ops.store('opsgcs.plan.los') || 'null'); if (ls) for (var lk in ls) P.los[lk] = ls[lk]; } catch (e) { /* defaults */ }
   P.los.on = false; // map layers start off; the antenna settings are remembered
 
@@ -55,7 +61,7 @@
       i: P.items.map(function (it) { return [it.cmd, it.frame, r(it.lat), r(it.lon), r(it.alt), r(it.p1), r(it.p2), r(it.p3), r(it.p4)]; }) });
   }
   function save() {
-    Ops.store('opsgcs.plan', JSON.stringify({ name: P.name, items: P.items, home: P.home, baseline: P.baseline, baselineFrom: P.baselineFrom, repoId: P.repoId, savedSig: P.savedSig,
+    Ops.store('opsgcs.plan', JSON.stringify({ name: P.name, items: P.items, home: P.home, surveys: P.surveys, baseline: P.baseline, baselineFrom: P.baselineFrom, repoId: P.repoId, savedSig: P.savedSig,
       fence: Ops.zones ? Ops.zones.fenceGet() : [] }));
   }
   // The planner starts empty every time. The previous session's draft is kept aside so the mission
@@ -78,7 +84,7 @@
     var d = lastSession();
     if (!d) return;
     pushUndo();
-    P.name = d.name || 'Untitled mission'; P.items = d.items.map(normItem); P.home = d.home || null;
+    P.name = d.name || 'Untitled mission'; P.items = d.items.map(normItem); P.home = d.home || null; P.surveys = d.surveys || {};
     P.baseline = d.baseline || null; P.baselineFrom = d.baselineFrom || '';
     P.repoId = d.repoId || null; P.savedSig = d.savedSig || null;
     P.sel = -1; P.homeSel = false;
@@ -89,11 +95,11 @@
   }
   function normItem(it) {
     return { cmd: +it.cmd || 16, frame: it.frame == null ? 3 : +it.frame, lat: +it.lat || 0, lon: +it.lon || 0, alt: +it.alt || 0,
-      p1: +it.p1 || 0, p2: +it.p2 || 0, p3: +it.p3 || 0, p4: +it.p4 || 0, note: it.note ? String(it.note) : undefined };
+      p1: +it.p1 || 0, p2: +it.p2 || 0, p3: +it.p3 || 0, p4: +it.p4 || 0, note: it.note ? String(it.note) : undefined, sv: it.sv || undefined };
   }
 
   function snapshot() {
-    return JSON.stringify({ items: P.items, home: P.home, sel: P.sel, name: P.name,
+    return JSON.stringify({ items: P.items, home: P.home, sel: P.sel, name: P.name, surveys: P.surveys,
       fence: Ops.zones ? Ops.zones.fenceGet() : null, shared: Ops.zones ? Ops.zones.sharedGet() : null });
   }
   function pushUndo() { P.undo.push(snapshot()); if (P.undo.length > 100) P.undo.shift(); }
@@ -101,7 +107,7 @@
     var s = P.undo.pop();
     if (!s) { Ops.toast('Nothing to undo'); return; }
     var d = JSON.parse(s);
-    P.items = d.items; P.home = d.home; P.sel = d.sel; P.name = d.name; P.homeSel = false;
+    P.items = d.items; P.home = d.home; P.sel = d.sel; P.name = d.name; P.surveys = d.surveys || {}; P.homeSel = false;
     if (Ops.zones && d.fence) Ops.zones.fenceSet(d.fence);
     if (Ops.zones && d.shared) Ops.zones.sharedSet(d.shared, true);
     changed();
@@ -111,6 +117,8 @@
   function changed(keepProfile) {
     P.rev++;
     if (P.sel >= P.items.length) P.sel = P.items.length - 1;
+    // a survey whose items are all gone (deleted, or another mission loaded) goes too; undo brings it back
+    Object.keys(P.surveys).forEach(function (id) { if (!P.items.some(function (it) { return it.sv === id; })) delete P.surveys[id]; });
     save();
     if (!keepProfile) requestProfile();
     render();
@@ -295,7 +303,7 @@
   /** Type for a map click: a click is a position, so position-less commands (RTL, DELAY, DO_*) fall back to WAYPOINT. */
   function newType() { var t = pickedType(); return CMDS[t].pos !== 'none' ? t : 16; }
   function newItem(cmd, lat, lon) {
-    return { cmd: cmd, frame: defFrame(), lat: lat || 0, lon: lon || 0, alt: cmdOf(cmd).alt ? defAlt() : 0, p1: cmd === 22 ? 15 : 0, p2: 0, p3: 0, p4: 0 };
+    return { cmd: cmd, frame: defFrame(), lat: cmd === 203 ? 1 : lat || 0, lon: lon || 0, alt: cmdOf(cmd).alt ? defAlt() : 0, p1: cmd === 22 ? 15 : cmd === 203 ? 1 : 0, p2: 0, p3: 0, p4: 0 };
   }
   function insertAfterSel(it, noZone) {
     pushUndo();
@@ -364,6 +372,7 @@
     P.items.forEach(function (it) { if (it.cmd === 177 && it.p1 > fromSeq) it.p1 += delta; });
   }
   function setMode(on) {
+    if (on && Ops.survey) Ops.survey.close();              // both take map clicks
     if (on && Ops.xyOn && Ops.xyOn()) Ops.setXY(false);   // +WP and XY both take map clicks: one at a time
     P.addMode = on;
     $('p-addmode').classList.toggle('on', on);
@@ -402,6 +411,7 @@
 
     var navs = P.items.filter(flownPos);
     if (!navs.length) { add('fail', 'No waypoints yet', { hard: 1 }); hardFail++; }
+    if (P.items.length > MAX_ITEMS) { add('fail', P.items.length + ' items: a vehicle holds at most ' + MAX_ITEMS + '. Split the survey into parts, or trigger the camera by distance', { hard: 1 }); hardFail++; }
 
     P.items.forEach(function (it, i) {
       var c = cmdOf(it.cmd);
@@ -480,7 +490,20 @@
     var sp = Ops.endu.cruiseOf(v), em = v && v.perf && v.perf.enduranceMin, rp = Ops.endu.reservePct(v);
     var usable = em > 0 ? em * 60 * (1 - rp / 100) : null;
     var tk = P.items[0], t0 = tk && (tk.cmd === 22 || tk.cmd === 84) && tk.alt > 0 ? tk.alt / (v && v.vclass === 'Plane' ? 3 : 2.5) : 0;
-    var w = Ops.endu.walk(pts, sp, usable, [P.home.lat, P.home.lon], t0);
+    // speed and time per leg: DO_CHANGE_SPEED holds until the next one, timed items add their time, and survey legs
+    // get Mission Planner's 20 % allowance for the turns
+    var copter = v && v.vclass === 'Copter', cur = sp, dwell = 0, legSp = [sp], legDw = [0], slow = false;
+    P.items.forEach(function (it) {
+      if (it.cmd === 178 && it.p2 > 0 && it.p1 < 2) { cur = it.p2; slow = true; }
+      if (it.cmd === 93) dwell += Math.max(0, it.p1);
+      if (!flownPos(it)) return;
+      legSp.push(cur * (it.sv ? .8 : 1)); legDw.push(dwell);
+      if (it.sv) slow = true;
+      dwell = it.cmd === 19 || (copter && (it.cmd === 16 || it.cmd === 82)) ? Math.max(0, it.p1) : 0;
+    });
+    while (legSp.length < pts.length) { legSp.push(cur); legDw.push(dwell); dwell = 0; }
+    var w = Ops.endu.walk(pts, sp, usable, [P.home.lat, P.home.lon], t0, { sp: legSp, dwell: legDw });
+    w.mixed = slow || legDw.some(function (x) { return x > 0; });
     w.seqs = seqs; w.sp = sp; w.usable = usable; w.em = em; w.rp = rp;
     return w;
   }
@@ -488,7 +511,7 @@
     var w = planWalk();
     if (!w || !v) return 0;
     if (w.usable == null) { add('caution', 'No endurance figure for ' + v.name + ': give its FLEET role enduranceMin (and reservePct) to check the route'); return 0; }
-    var txt = 'route ' + Ops.fmtDur(w.total) + ' at ' + U.s(w.sp, 0) + ', usable ' + Ops.fmtDur(w.usable) + ' (' + w.em + ' min less ' + w.rp + ' % reserve)';
+    var txt = 'route ' + Ops.fmtDur(w.total) + ' at ' + U.s(w.sp, 0) + (w.mixed ? ' and the speeds, holds and survey turns in the mission' : '') + ', usable ' + Ops.fmtDur(w.usable) + ' (' + w.em + ' min less ' + w.rp + ' % reserve)';
     if (w.x) { add('fail', 'Endurance: ' + txt + '. The X on the map marks where the reserve is reached', { ovr: 1, deep: 1 }); return 1; }
     if (w.total > 0.8 * w.usable) add('caution', 'Endurance tight: ' + txt);
     else add('ok', 'Endurance: ' + txt);
@@ -501,7 +524,7 @@
     var i = w.seqs.indexOf(seq);
     if (i < 0) return 'Item ' + seq;
     var t = w.times[i];
-    return '<b>Item ' + seq + '</b> · ETA T+' + Ops.fmtDur(t) + ' from takeoff · ' + Ops.fmtDist((t - (w.times[0] || 0)) * w.sp) + ' at ' + U.s(w.sp, 0) +
+    return '<b>Item ' + seq + '</b> · ETA T+' + Ops.fmtDur(t) + ' from takeoff · ' + Ops.fmtDist(w.dists[i]) + (w.mixed ? '' : ' at ' + U.s(w.sp, 0)) +
       (w.usable ? (t > w.usable ? ' · <span class="bad">past the battery reserve</span>' : ' · ' + Ops.fmtDur(w.usable - t) + ' to reserve') : '');
   }
 
@@ -969,8 +992,10 @@
       case 16: case 82: return n + (it.p1 ? ' hold ' + it.p1 + ' s' : '');
       case 177: return 'DO_JUMP → ' + it.p1 + (it.p2 ? ' ×' + it.p2 : '');
       case 178: return 'DO_CHANGE_SPEED ' + U.s(it.p2, 1);
-      case 206: return 'DO_SET_CAM_TRIGG ' + it.p1 + ' m';
+      case 206: return 'DO_SET_CAM_TRIGG ' + (it.p1 > 0 ? it.p1 + ' m' : 'off');
       case 183: return 'DO_SET_SERVO ' + it.p1 + ' → ' + it.p2;
+      case 184: return 'DO_REPEAT_SERVO ' + it.p1 + ' ×' + it.p3;
+      case 115: return 'CONDITION_YAW ' + it.p1 + '°';
       case 93: return 'DELAY ' + it.p1 + ' s';
       default: return n;
     }
@@ -995,7 +1020,7 @@
     P.items.forEach(function (it, i) {
       var cm = cmdOf(it.cmd), len = legLen(i);
       if (len) total += len;
-      rows.push('<button class="p-row' + (i === P.sel && !P.homeSel ? ' sel' : '') + (bad[i + 1] ? ' bad' : '') + (errs[i + 1] ? ' err' : '') + '" data-i="' + i + '">' +
+      rows.push('<button class="p-row' + (i === P.sel && !P.homeSel ? ' sel' : '') + (bad[i + 1] ? ' bad' : '') + (errs[i + 1] ? ' err' : '') + (it.sv ? ' sv' : '') + '" data-i="' + i + '">' +
         '<span class="seq">' + (i + 1) + losDot(i + 1) + '</span><span class="cmd">' + esc(label(it)) + '</span>' +
         '<span class="alt">' + (cm.alt ? U.aR(it.alt) + '<span class="fr">' + (FRAME_SHORT[it.frame] || it.frame) + '</span>' : '<span class="dim">—</span>') + '</span>' +
         '<span>' + (len ? U.dN(len).toFixed(2) : '<span class="dim">—</span>') + '</span></button>');
@@ -1018,6 +1043,7 @@
     var same = i < 0 ? P.homeSel : !P.homeSel && P.sel === i;
     if (i < 0) { P.homeSel = true; P.sel = -1; } else { P.homeSel = false; P.sel = i; }
     render();
+    if (Ops.survey) Ops.survey.close();              // one editor beside the list at a time; the survey keeps its area
     if (same && Ops.flyItem.isOpen()) Ops.flyItem.close();
     else Ops.flyItem.open(selRow);
   }
@@ -1194,18 +1220,20 @@
     }
     [1, 2, 3, 4].forEach(function (k) { if (c.ps[k]) h += field(c.ps[k].toUpperCase(), 'e-p' + k, it['p' + k]); });
     var pt = P.prof && P.profRev === P.rev && (P.prof.wpMarks || []).filter(function (w) { return w.seq === seq; })[0];
+    if (it.sv && P.surveys[it.sv]) h = '<div class="sv-of full"><span>Part of <b>' + esc(P.surveys[it.sv].name) + '</b>. Changes made here are lost when the survey is updated.</span><button class="pbtn small" id="e-sv">Edit survey</button></div>' + h;
     if (pt) h += '<div class="hint">Terrain here ' + U.a(pt.terrain) + ' AMSL · planned ' + U.a(pt.amsl) + ' AMSL · ' + U.a(pt.amsl - pt.terrain) + ' above terrain</div>';
     ed.innerHTML = h;
+    if ($('e-sv')) $('e-sv').onclick = function () { if (Ops.survey) Ops.survey.edit(it.sv); };
     $('e-cmd').onchange = function () {
       pushUndo();
       var n = +this.value, nc = cmdOf(n);
       it.cmd = n;
-      if (nc.pos === 'none') { it.lat = 0; it.lon = 0; }
+      if (nc.pos === 'none') { it.lat = n === 203 ? 1 : 0; it.lon = 0; }
       else if (nc.pos === 'req' && !hasPos(it)) { var m = map.getCenter(); it.lat = m.lat; it.lon = m.lng; }
       if (nc.alt && !it.alt) it.alt = defAlt();
       if (!nc.alt) it.alt = 0;
       // sensible first values for the parameters that matter
-      var first = { 19: { p1: 30 }, 18: { p1: 1 }, 22: { p1: 15 }, 177: { p1: 1, p2: 1 }, 178: { p1: 0, p2: 20, p3: -1 }, 206: { p1: 25 } }[n] || {};
+      var first = { 19: { p1: 30 }, 18: { p1: 1 }, 22: { p1: 15 }, 177: { p1: 1, p2: 1 }, 178: { p1: 0, p2: 20, p3: -1 }, 206: { p1: 25 }, 203: { p1: 1 }, 184: { p1: 5, p2: 1100, p3: 1, p4: 2 } }[n] || {};
       ['p1', 'p2', 'p3', 'p4'].forEach(function (k) { it[k] = first[k] != null ? first[k] : 0; });
       changed();
     };
@@ -1270,7 +1298,7 @@
   function renderMap(c) {
     var bad = badSeqs(c);
     var av = Ops.active();
-    var s = JSON.stringify([P.items, P.home, P.sel, P.homeSel, bad, av ? [av.key, av.perf, av.det && av.det.cruise] : null]);
+    var s = JSON.stringify([P.items, P.home, P.sel, P.homeSel, bad, P.svEdit, av ? [av.key, av.perf, av.det && av.det.cruise] : null]);
     if (s === mapSig) return;
     mapSig = s;
     lyr.clearLayers();
@@ -1278,7 +1306,7 @@
     if (P.home) line.push([P.home.lat, P.home.lon]);
     P.items.forEach(function (it) { if (flownPos(it)) line.push([it.lat, it.lon]); });
     drawLanding();
-    if (line.length > 1) L.polyline(line, { color: '#E0A832', weight: 2.5, opacity: .95, interactive: false }).addTo(lyr);
+    if (line.length > 1) L.polyline(line, { color: '#E0A832', weight: 2.5, opacity: P.svEdit ? .3 : .95, interactive: false }).addTo(lyr);
     var ew = planWalk();
     if (ew && ew.red && ew.red.length > 1) L.polyline(ew.red, { color: '#E5484D', weight: 5, opacity: .9, dashArray: '10 8', interactive: false }).addTo(lyr);
     if (ew && ew.pnr && ew.x) L.marker(ew.pnr, { keyboard: false, icon: L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: '<div class="pnrmk"></div>' }) })
@@ -1290,9 +1318,10 @@
     P.items.forEach(function (it, i) {
       if (!flownPos(it)) return;
       if (prev) legs.push({ a: prev, b: it, at: i });
-      prev = { lat: it.lat, lon: it.lon, i: i, alt: it.alt, frame: it.frame };
+      prev = { lat: it.lat, lon: it.lon, i: i, alt: it.alt, frame: it.frame, sv: it.sv };
     });
     legs.forEach(function (lg) {
+      if (lg.b.sv && lg.a.sv === lg.b.sv) return;      // inside a survey the lanes come from its settings
       var mid = [(lg.a.lat + lg.b.lat) / 2, (lg.a.lon + lg.b.lon) / 2];
       var h = L.marker(mid, {
         draggable: true, keyboard: false, zIndexOffset: -100,
@@ -1314,7 +1343,7 @@
     });
     // the leg the vehicle flies after the last item is not drawn: RTL goes home by its own path
     P.items.forEach(function (it, i) {
-      if (!hasPos(it)) return;
+      if (!hasPos(it) || (it.sv && it.sv === P.svEdit)) return;   // the survey being edited is drawn by its preview
       var seq = i + 1, sel = i === P.sel && !P.homeSel, roi = it.cmd === 201;
       // a camera point (DO_SET_ROI) is drawn beside its point with a leader, so the object it points at stays visible
       var mk = L.marker([it.lat, it.lon], {
@@ -1323,7 +1352,7 @@
           html: '<svg class="roi-lead" width="1" height="1" aria-hidden="true"><line x1="2" y1="22" x2="-12" y2="40"/><circle cx="-12" cy="40" r="3"/></svg>' +
             '<div class="pwp roi' + (sel ? ' sel' : '') + (bad[seq] ? ' bad' : '') + '" title="' + esc('Camera point' + (it.note ? ' on ' + it.note : '')) + '">' + seq + '</div>' })
           : L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12],
-          html: '<div class="pwp' + (sel ? ' sel' : '') + (bad[seq] ? ' bad' : '') + '">' + seq + '</div>' })
+          html: '<div class="pwp' + (it.sv ? ' sv' : '') + (sel ? ' sel' : '') + (bad[seq] ? ' bad' : '') + '">' + seq + '</div>' })
       }).addTo(lyr);
       if (sel) mk.bindTooltip((bad[seq] ? 'Low clearance · ' : '') + 'Item ' + seq + ' · ' + U.a(it.alt) + ' ' + (FRAME_SHORT[it.frame] || '') + ' · drag to move',
         { permanent: true, direction: 'right', offset: [14, 0], className: 'ptip' + (bad[seq] ? ' bad' : '') });
@@ -1602,7 +1631,7 @@
     if (!P.items.length && !P.home) return;
     pushUndo();
     var v = Ops.active();
-    P.items = []; P.sel = -1; P.homeSel = false; P.name = 'Untitled mission'; P.loadedOnce = true; P.repoId = null; P.savedSig = null;
+    P.items = []; P.surveys = {}; P.sel = -1; P.homeSel = false; P.name = 'Untitled mission'; P.loadedOnce = true; P.repoId = null; P.savedSig = null;
     P.home = v && v.home ? { lat: v.home.lat, lon: v.home.lon, alt: v.home.alt != null ? v.home.alt : null } : null;
     changed();
     Ops.toast('New mission. Ctrl+Z brings the previous one back.');
@@ -1692,6 +1721,73 @@
     insertAfterSel(it, !!opts.noZone);
     return (kind === 'target' ? 'Camera point (DO_SET_ROI' + (opts.name ? ' on ' + opts.name : '') + ') added as item ' : kind === 'land' ? 'LAND added as item ' : 'Waypoint added as item ') + (P.sel + 1) +
       (Ops.screen() === 'PLAN' ? '.' : ' of the PLAN draft.');
+  };
+  // ---------------------------------------------------------------- surveys (survey.js)
+  /** Where a survey goes: ahead of the landing sequence (DO_LAND_START or the final RTL / LAND / VTOL_LAND), else at the end. */
+  function landingStart() {
+    var li = lastNav();
+    if (li < 0 || [20, 21, 85].indexOf(P.items[li].cmd) < 0) return P.items.length;
+    for (var i = li - 1; i >= 0; i--) if (P.items[i].cmd === 189) return i;
+    return li;
+  }
+  Ops.planSurvey = {
+    max: MAX_ITEMS,
+    get: function (id) { return P.surveys[id] ? JSON.parse(JSON.stringify(P.surveys[id])) : null; },
+    count: function () { return Object.keys(P.surveys).length; },
+    othersCount: function (id) { return P.items.filter(function (it) { return !id || it.sv !== id; }).length; },
+    ofSelected: function () { var it = P.homeSel ? null : P.items[P.sel]; return it && it.sv && P.surveys[it.sv] ? it.sv : null; },
+    homeAmsl: homeAmsl,
+    defaults: function () { return { alt: defAlt(), frame: defFrame() }; },
+    airframe: function () { return airframe(Ops.active()); },
+    editing: function (id) { P.svEdit = id || null; render(); },
+    addMode: function (on) { if (P.addMode !== on) setMode(on); },
+    /**
+     * Puts a survey's items in the draft, as one undo step: in place of its earlier items, else ahead of the landing.
+     * ends: 'land' adds a takeoff and the airframe's own landing, 'rtl' a takeoff and RTL; only what is missing.
+     */
+    put: function (id, def, items, ends) {
+      pushUndo();
+      if (!P.home) { var v0 = Ops.active(); if (v0 && v0.home) P.home = { lat: v0.home.lat, lon: v0.home.lon, alt: v0.home.alt != null ? v0.home.alt : null }; }
+      var old = P.items, at = -1, kept = [], newSeq = {}, n = items.length;
+      old.forEach(function (it, i) {
+        if (it.sv === id) { if (at < 0) at = kept.length; return; }
+        kept.push(it);
+        newSeq[i + 1] = kept.length;
+      });
+      P.items = kept;
+      if (at < 0) at = landingStart();
+      // DO_JUMP targets follow the items they pointed at; one that pointed into the old lanes goes to the survey's start
+      kept.forEach(function (it) {
+        if (it.cmd !== 177 || it.p1 < 1 || it.p1 > old.length) return;
+        var t = newSeq[it.p1];
+        it.p1 = !t ? at + 1 : t > at ? t + n : t;
+      });
+      P.items = kept.slice(0, at).concat(items.map(function (it) { it = normItem(it); it.sv = id; return it; }), kept.slice(at));
+      P.surveys[id] = JSON.parse(JSON.stringify(def));
+      var v = Ops.active(), af = airframe(v), added = [], rover = v && v.vclass === 'Rover';
+      if (ends && !rover) {
+        if (!hasTakeoff()) {
+          P.items.unshift({ cmd: af === 'quad' ? 84 : 22, frame: 3, lat: 0, lon: 0, alt: 30, p1: af === 'fw' ? 15 : 0, p2: 0, p3: 0, p4: 0 });
+          renumberJumps(0, 1);
+          at++;
+          added.push('take-off');
+        }
+        var li = lastNav();
+        if (li < 0 || [20, 21, 85].indexOf(P.items[li].cmd) < 0) {
+          var h = P.home ? { lat: P.home.lat, lon: P.home.lon } : null;
+          if (ends === 'rtl' || !h || !af || af === 'copter') P.items.push({ cmd: 20, frame: 3, lat: 0, lon: 0, alt: 0, p1: 0, p2: 0, p3: 0, p4: 0 });
+          else if (af === 'quad') P.items.push({ cmd: 85, frame: 3, lat: h.lat, lon: h.lon, alt: 0, p1: 0, p2: 0, p3: 0, p4: 0 });
+          else {
+            var wh = windHdg(v), le = items.filter(flownPos).pop();
+            landSeqAt(h, wh != null ? wh : le ? brgOf(le.lat, le.lon, h.lat, h.lon) : 0).forEach(function (x) { P.items.push(x); });
+          }
+          added.push(ends === 'rtl' ? 'RTL' : 'landing');
+        }
+      }
+      P.sel = at; P.homeSel = false; P.svEdit = null;
+      changed();
+      return { at: at + 1, added: added };
+    }
   };
   Ops.planHome = function () { return P.home ? { lat: P.home.lat, lon: P.home.lon } : null; };
 

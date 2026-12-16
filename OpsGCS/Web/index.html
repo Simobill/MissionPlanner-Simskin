@@ -70,6 +70,7 @@
     <div class="p-list mono i-pane" id="p-list"></div>
     <div class="p-actions i-pane">
       <button id="p-add" class="pbtn">Add item</button>
+      <button id="p-survey" class="pbtn" title="Survey an area: lanes, overlaps, camera and trigger. With an item of a survey selected, edits that survey">Survey</button>
       <button id="p-del" class="pbtn" title="Delete (Del)">Delete</button>
       <span class="p-draghint muted">Drag a row to reorder</span>
     </div>
@@ -536,6 +537,14 @@
   <div class="p-editor z-ed fly-body" id="z-editor"></div>
 </div>
 
+<div class="ed-fly sv-fly" id="s-fly" role="dialog" aria-labelledby="sv-title">
+  <i class="fly-caret"></i>
+  <div class="fly-hd"><span class="sec-title" id="sv-title">SURVEY</span><button class="fly-x" aria-label="Close survey" title="Close (the area and settings are kept)">×</button></div>
+  <div class="p-editor fly-body" id="sv-body"></div>
+  <div class="sv-foot" id="sv-foot"></div>
+  <div class="sv-acts" id="sv-acts"><button class="pbtn" id="sv-cancel">Cancel</button><button class="pbtn" id="sv-new" title="Leave this survey as it is and draw another" hidden>New</button><button class="pbtn primary" id="sv-add" disabled>Add to mission</button></div>
+</div>
+
 <div class="modal" id="modal" hidden>
   <div class="dialog" role="dialog" aria-labelledby="dlg-title">
     <div class="lbl" id="dlg-kicker">CONFIRM COMMAND</div>
@@ -588,6 +597,7 @@
 <script src="app6.js"></script>
 <script src="plan.js"></script>
 <script src="zones.js"></script>
+<script src="survey.js"></script>
 <script src="prefs.js"></script>
 <script src="params.js"></script>
 <script src="fleet.js"></script>

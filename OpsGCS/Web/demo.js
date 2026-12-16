@@ -444,7 +444,86 @@ window.OpsDemo = (function () {
       return later(300, { type: 'zoneCoverage', req: m.req, id: z.id, against: m.against, siteGround: g0, covered: hit / tot, terrainMissing: false, rays: rays });
     }
   }
+  // ---- SURVEY (the host runs Mission Planner's grid; the demo lays plain lanes, rings or offsets, enough to review the panel)
+  var surveyCams = [['Canon S110-S120', 5.2, 4000, 3000, 7.44, 5.58], ['Nex5 16mm', 16, 4592, 3056, 23.4, 15.6], ['Nex7 16mm', 16, 6000, 4000, 23.5, 15.6]].map(function (c) { return { name: c[0], flen: c[1], imgw: c[2], imgh: c[3], senw: c[4], senh: c[5], user: false }; });
+  function survey(m) {
+    if (m.type === 'planSurveyCamSave') {
+      surveyCams = surveyCams.filter(function (c) { return c.name !== m.camera.name; });
+      surveyCams.unshift(Object.assign({}, m.camera, { user: true }));
+    }
+    if (m.homeAmsl == null && m.home) m.homeAmsl = terrain(m.home.lat, m.home.lon);
+    if (m.type !== 'planSurvey') return later(60, { type: 'planSurveyCams', cameras: surveyCams, saved: m.camera ? m.camera.name : null });
+    var o = m.options, A = m.area, my = 110990, mx = 111320 * Math.cos(A[0][0] * Math.PI / 180), fail = function (w) { return later(60, { type: 'planSurvey', id: m.id, ok: false, why: w }); };
+    var gs = A.map(function (p) { return terrain(p[0], p[1]); }), mean = gs.reduce(function (s, g) { return s + g; }, 0) / gs.length, H = o.frame === 0 ? o.alt - mean : o.alt, c = o.camera;
+    var fw = c ? c.senw * H / c.flen : 0, fh = c ? c.senh * H / c.flen : 0, lane = o.laneM, shot = o.shotM;
+    if (H < 1) return fail('The survey altitude is at or below the ground of the area');
+    if (c && !o.manual) { shot = (1 - o.overlap / 100) * (o.camForward ? fh : fw); lane = (1 - o.sidelap / 100) * (o.camForward ? fw : fh); }
+    lane = Math.max(1, lane);
+    var P = A.map(function (p) { return [(p[1] - A[0][1]) * mx, (p[0] - A[0][0]) * my]; }), n = P.length, best = -1, ang = o.angle, areaM = 0, i;
+    for (i = 0; i < n; i++) {
+      var q = P[(i + 1) % n], len = Math.hypot(q[0] - P[i][0], q[1] - P[i][1]);
+      areaM += P[i][0] * q[1] - q[0] * P[i][1];
+      if (len > best) { best = len; if (o.angle == null) ang = (Math.atan2(q[0] - P[i][0], q[1] - P[i][1]) * 180 / Math.PI + 360) % 180; }
+    }
+    areaM = Math.abs(areaM / 2);
+    if (areaM / lane / Math.max(1, shot) > 20000) return fail('Too many lanes or photos for this area: fly higher, lower the overlap or draw a smaller area');
+    var blocks = [];
+    var lanes = function (deg) {
+      var s = Math.sin(deg * Math.PI / 180), k = Math.cos(deg * Math.PI / 180), Q = P.map(function (p) { return [p[0] * k - p[1] * s, p[0] * s + p[1] * k]; });   // x across, y along
+      var xs = Q.map(function (p) { return p[0]; }), lo = Math.min.apply(null, xs), hi = Math.max.apply(null, xs), list = [];
+      for (var x = lo + ((hi - lo) % lane) / 2 || lo + lane / 2; x <= hi; x += lane) {
+        var ys = [];
+        for (var j = 0; j < n; j++) { var a = Q[j], b = Q[(j + 1) % n]; if ((a[0] > x) !== (b[0] > x)) ys.push(a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])); }
+        if (ys.length > 1) list.push([x, Math.min.apply(null, ys), Math.max.apply(null, ys)]);
+      }
+      var skip = (o.minLaneSep || 0) + 1, order = [];
+      for (var g = 0; g < skip; g++) for (var z = g; z < list.length; z += skip) order.push(list[z]);
+      order.forEach(function (l, i) {
+        var up = i % 2 === 0, d = up ? 1 : -1, y0 = up ? l[1] : l[2], y1 = up ? l[2] : l[1], at = function (y, t) { return [l[0] * k + y * s, -l[0] * s + y * k, t, (deg + (up ? 0 : 180)) % 360]; };
+        var b = [at(y0 - d * (up ? o.leadIn1 : o.leadIn2), 'S'), at(y0, 'SM')];
+        if (shot > 0) for (var y = shot / 2; y < l[2] - l[1]; y += shot) b.push(at(y0 + d * y, 'M'));
+        b.push(at(y1, 'ME'), at(y1 + d * (up ? o.overshoot1 : o.overshoot2), 'E'));
+        blocks.push(b);
+      });
+    };
+    if (o.pattern === 'corridor') {
+      var side = Math.floor(o.corridorW / lane / 2);
+      for (var w = -side; w <= side; w++) {
+        var L1 = P.map(function (p, i) { var a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], e = Math.hypot(b[0] - a[0], b[1] - a[1]); return [p[0] + (b[1] - a[1]) / e * w * lane, p[1] - (b[0] - a[0]) / e * w * lane]; });
+        if ((w + side) % 2) L1.reverse();
+        blocks.push([L1[0].concat('S', 0), L1[0].concat('SM', 0)].concat(L1.slice(1, -1).map(function (p) { return p.concat('C', 0); }), [L1[n - 1].concat('ME', 0), L1[n - 1].concat('E', 0)]));
+      }
+    } else if (o.pattern === 'spiral') {
+      var cx = 0, cy = 0, rad = 0; P.forEach(function (p) { cx += p[0] / n; cy += p[1] / n; }); P.forEach(function (p) { rad = Math.max(rad, Math.hypot(p[0] - cx, p[1] - cy)); });
+      var sp = []; for (var r = 0; r * lane < rad && (!o.laps || r < o.laps); r++) P.forEach(function (p) { var f = 1 - r * lane / rad; sp.push([cx + (p[0] - cx) * f, cy + (p[1] - cy) * f, 'C', 0]); });
+      sp[0][2] = 'S'; sp[sp.length - 1][2] = 'E'; blocks.push(sp);
+    } else { lanes(ang); if (o.pattern === 'cross') lanes(ang + 90); }
+    if (!blocks.length) return fail('No lane fits inside this area: lower the lane spacing or turn the angle');
+    if (o.split > blocks.length) return fail('Only ' + blocks.length + ' parts possible: the survey has ' + blocks.length + ' lanes');
+    var parts = []; for (i = 0; i < o.split; i++) parts.push([].concat.apply([], blocks.slice(Math.round(i * blocks.length / o.split), Math.round((i + 1) * blocks.length / o.split))));
+    var ll = function (p) { return [A[0][0] + p[1] / my, A[0][1] + p[0] / mx]; }, T = parts[o.part - 1], items = [], lastP = null, length = 0, gLo = 1e9, gHi = -1e9, on = false, per = o.breakStarts && o.pattern !== 'spiral';
+    var cmd = function (k, p1, p2, p3, p4, la) { items.push({ cmd: k, frame: 3, lat: la || 0, lon: 0, alt: 0, p1: p1, p2: p2, p3: p3, p4: p4 || 0 }); };
+    var wp = function (p) { var e = ll(p); if (lastP && Math.hypot(lastP[0] - p[0], lastP[1] - p[1]) < .01) return; if (o.headingHold != null) cmd(115, o.headingHold, 0, 0); items.push({ cmd: o.spline && /^S/.test(p[2]) && !o.delay ? 82 : 16, frame: o.frame, lat: e[0], lon: e[1], alt: o.alt, p1: o.delay, p2: 0, p3: 0, p4: 0 }); if (lastP) length += Math.hypot(lastP[0] - p[0], lastP[1] - p[1]); lastP = p; };
+    if (o.useSpeed) cmd(178, o.speedType, o.speed, -1);
+    T.forEach(function (p) {
+      var e = ll(p), g = terrain(e[0], e[1]), t = p[2]; gLo = Math.min(gLo, g); gHi = Math.max(gHi, g);
+      if (t === 'M') { if (o.trigger === 'digicam') { wp(p); cmd(203, 1, 0, 0, 0, 1); } else if (o.trigger === 'repeat' && !per) { wp(p); cmd(184, o.repServo, o.repPwm, 1, o.repCycle); } return; }
+      if (t !== 'SM' && t !== 'ME') wp(p);
+      if (o.trigger === 'dist') { if (per ? t === 'SM' : !on) { wp(p); cmd(206, shot, 0, 1); on = true; } else if (t === 'ME') { wp(p); if (per) cmd(206, 0, 0, 1); } }
+      else if ((o.trigger === 'servo' || (o.trigger === 'repeat' && per)) && (t === 'SM' || t === 'ME')) { wp(p); if (o.trigger === 'servo') cmd(183, o.setServo, t === 'SM' ? o.setLow : o.setHigh, 0); else cmd(184, o.repServo, o.repPwm, t === 'SM' ? 999 : 0, o.repCycle); }
+    });
+    if (o.trigger === 'dist' && !per) cmd(206, 0, 0, 1);
+    if (o.useSpeed && o.restoreSpeed > 0) cmd(178, o.speedType, o.restoreSpeed, -1);
+    var hi = o.frame === 10 ? o.alt : o.frame === 0 ? o.alt - gHi : m.homeAmsl != null ? m.homeAmsl + o.alt - gHi : null, low = hi == null || o.frame === 10 ? hi : hi + gHi - gLo, acr = o.camForward ? fw : fh, alo = o.camForward ? fh : fw;
+    var shots = T.filter(function (p) { return p[2] === 'M'; }), rnd = Math.round;
+    later(60, { type: 'planSurvey', id: m.id, ok: true, items: items, track: T.filter(function (p) { return p[2] !== 'M'; }).map(function (p) { return ll(p).concat(p[2]); }), shots: shots.map(function (p) { return ll(p).concat(p[3]); }),
+      others: parts.filter(function (p) { return p !== T; }).map(function (t) { return t.filter(function (p) { return p[2] !== 'M'; }).map(ll); }),
+      stats: { angle: rnd(ang * 10) / 10, laneM: lane, shotM: shot, footW: fw, footH: fh, gsdCm: c ? fh / c.imgh * 100 : 0, areaM2: areaM, lengthM: length, lanes: o.pattern === 'spiral' ? rnd(T.length / n) : T.filter(function (p) { return p[2] === 'S'; }).length,
+        shots: o.trigger === 'none' ? 0 : shots.length || rnd(length / Math.max(1, shot)), heightM: H, groundMin: rnd(gLo), groundMax: rnd(gHi), aglMin: hi == null ? null : rnd(hi), aglMax: low == null ? null : rnd(low),
+        sidelapMin: hi == null || !c ? null : rnd((1 - lane * H / (acr * Math.max(.1, hi))) * 100), overlapMin: hi == null || !c ? null : rnd((1 - shot * H / (alo * Math.max(.1, hi))) * 100), gsdMaxCm: low == null || !c ? null : fh / c.imgh * 100 * low / H, terrainMissing: false } });
+  }
   function plan(m) {
+    if (/^planSurvey/.test(m.type)) return survey(m);
     if (m.type === 'planGet') {
       var v = state().vehicles.filter(function (x) { return x.key === (m.key || active); })[0];
       var data = { type: 'planData', key: v.key, vehicle: v.name, source: m.fromVehicle ? 'vehicle' : 'cache', home: { lat: v.home.lat, lon: v.home.lon, alt: 112 }, items: v.key === '1:1' ? demoMission() : [], defaults: { minClearance: 60, defaultAlt: 120, defaultFrame: 'REL' } };

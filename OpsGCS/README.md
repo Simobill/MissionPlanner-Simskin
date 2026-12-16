@@ -157,6 +157,29 @@ before anything changes.
     jammer → EW unit 10/150500; laser → 15/201000; sensor → radar 15/220300; custom → weapon system 15/110000.
 - **Greyscale map:** grey filter on the basemap tiles only, so symbols, routes and zones keep their colours. Kept per workstation.
 
+## Survey (PLAN → MISSION → Survey)
+
+Mission Planner's survey grid with its options, over the PLAN map. Lanes and spirals come from Mission Planner's own
+`ExtLibs/Utilities/Grid.cs`; `Core/SurveyGrid.cs` adds the camera figures, the mission items and the ground under the track.
+
+- **Area:** draw it, take a zone's outline, or import a KML / KMZ. Drag corners and the dots between them; double-click deletes.
+- **Patterns:** grid, cross grid, corridor (a centre line and a width), spiral.
+- **Simple:** camera, altitude and reference (home / terrain / AMSL), ground resolution (typing it sets the altitude),
+  angle (longest side, across the wind, by hand), overlap, sidelap, camera direction, speed, take-off and landing, parts.
+- **Grid options:** spacing by hand, overshoot and lead-in per direction, start corner, lanes to skip (plane), hold,
+  heading hold and spline (copter), laps (spiral).
+- **Camera config:** focal length, sensor, image size, saved to Mission Planner's `cameras.xml`; trigger by distance,
+  DO_DIGICAM_CONTROL, DO_REPEAT_SERVO, DO_SET_SERVO, or none (video), with the trigger off between lanes.
+- **Warnings with a fix:** turn wider than the lane gap, overlap lost over high ground, track into the ground, more than
+  718 items.
+- **Add to mission** is one undo step and goes ahead of the landing. Take-off and landing are added only when missing,
+  the landing by airframe. Select a survey item and press **Edit survey** to change it in place.
+- **Differences from Mission Planner:** parts are separate sorties (choose which one to add) instead of DO_JUMPs in one
+  mission; the corridor works with two points and with segments in line; the angle is a true bearing and the start corner
+  is right across a UTM zone edge (24°E); the flying height is checked against SRTM.
+- **Not carried over:** `.grid` files and camera figures from a sample photo. The survey's settings live in the draft: a
+  mission saved to the library or read from a vehicle comes back as plain items.
+
 ## Units with WEZ (PLAN → ZONES → + Unit)
 
 - Ground units placed as shared zones (`kind: "unit"`, saved in zones.json with the other shared zones), always drawn as

@@ -49,7 +49,7 @@ git checkout -b opsgcs/<feature>      # one branch per feature, stacked on opsgc
 | Host (C#, compiled into MissionPlanner.exe, loaded by PluginLoader "self" scan) | `OpsGCS/OpsGcsPlugin*.cs`: one partial class per feature (Web, State, Plan, Links, Zones, Actions, Verbs, Hold, Multi, Fleet, Missions, Params, Prefs, Pin, Sim, Tiles, Watch, FlyUx) |
 | Pure logic, unit-tested | `OpsGCS/Core/*` (health, zones, KML, line of sight, viewshed, weather, flight actions, command table, hold logic, terrain warning and escape, fleet registry, mission repo, parameters, prefs) |
 | Web host plumbing | `OpsGCS/WebUI/*` (WebView2 host, tile proxy and stores, mission profile, PLAN and fence codecs) |
-| Operator screens (HTML/JS) | `OpsGCS/Web`: `index.html`, `app.js` (FLY, shared `window.Ops` API), `select.js`, `actions.js`, `orbit.js`, `endurance.js`, `plan.js`, `zones.js`, `app6.js`, `coords.js`, `grid.js`, `fleet.js`, `params.js`, `prefs.js`, `sim.js`, `demo.js`, `app.css`; vendored Leaflet, leaflet-rotate, milsymbol, fonts |
+| Operator screens (HTML/JS) | `OpsGCS/Web`: `index.html`, `app.js` (FLY, shared `window.Ops` API), `select.js`, `actions.js`, `orbit.js`, `endurance.js`, `plan.js`, `survey.js`, `zones.js`, `app6.js`, `coords.js`, `grid.js`, `fleet.js`, `params.js`, `prefs.js`, `sim.js`, `demo.js`, `app.css`; vendored Leaflet, leaflet-rotate, milsymbol, fonts |
 | Older WinForms layer (fallback) | `OpsGCS/UI/*`, `OpsGCS/Services/*` (Layout v2 when WebView2 is missing) |
 | Upstream changes | `MainV2.ShortcutFilter` hook, csproj copy rules, `app.config` (auto-update off), workflow guards. Nothing else. |
 
@@ -99,6 +99,7 @@ The owner's decisions, in order. Keep them unless he changes them.
 | 15 Dec | Selection: a click selects one vehicle (a second click on it folds or opens its card); the tick box or Ctrl-click builds a multi-vehicle selection. Mode bar, ACTIONS and engineer buttons (FORCE ARM/DISARM, REBOOT, CAL BARO) act on every selected vehicle, each checked on its own, one confirm listing who gets it and who is skipped. Selected vehicles are gold-outlined in the fleet and ringed on the map; the rest dim. ALERTS: one line each, time first, filtered to the selection (ALL VEHICLES toggle). CAM in the map tools is the only camera field-of-view switch and overrides the viewshed (now GCS radio only). LIVE DATA: focused vehicle only. Smaller confirm dialog. |
 | 15 Dec (2) | GO TO removed from the mode bar (ORBIT covers moving a vehicle to a point; the GUIDED goto verb stays in commands.json). No SELECTED banner or k/n badges: tick boxes, gold cards and the ACTIONS banner show the selection. CAM draws one camera footprint per selected vehicle (web sends `layers.camKeys`; host keeps one footprint per vehicle, state `camView = {ver, views[]}`). ALERTS follow the selection only (no ALL toggle); the scope line counts what other vehicles hold and the tab badge still counts every vehicle. A card click opens the vehicle details in a panel beside the fleet (`#vdet-pop`), not inside the card; a map click selects without opening it. |
 | 15 Dec (3) | Battery: MP's CurrentState stores MAVLink "unknown" (-1) as 0 %; `Core/BatteryPct` turns a 0 that the consumed mAh cannot explain back into unknown (volts shown). SIM writes BATT_MONITOR=4, BATT_CAPACITY and SIM_BATT_CAP_AH per model (QuadPlane 30 Ah, Plane 16, Copter/Heli 10, Rover 20): the 3300 mAh default emptied a QuadPlane within minutes. ORBIT works on a selection: one centre, one ring per vehicle (operator radius, then + GO TO spacing each), present heights, one confirm; a running mission is left at its waypoint and CONTINUE rejoins it. Mode bar shows MISSION RUNNING (green, WP n/m) instead of a grey CONTINUE. |
+| 16 Dec | Survey in PLAN with Mission Planner's survey grid options (branch `opsgcs/survey-grid`, README "Survey"). PLAN endurance and ETA now follow DO_CHANGE_SPEED, holds and a 20 % allowance for survey turns; a mission over 718 items blocks Write. |
 | 14 Dec | After the controls review: no FLY top strip (card drop-downs instead); no right-click on the map; automatic terrain escape (ORBIT/HOLD by max bank, cancellable countdown); endurance X and red route; ETA hover on waypoints; TERRAIN / ALERTS / LIVE DATA tabs under the map; PLAN checks grouped by flight phase. |
 
 ## Open work
@@ -109,7 +110,7 @@ The owner's decisions, in order. Keep them unless he changes them.
 3. **Operational fixes** O1–O10 in the same review: link Close/DISCONNECT without a confirm (S1), one confirmation
    model, LAND ALL placement, small-screen layout, alert acknowledge, PLAN target tied to the draft.
 4. **Roadmap:** shared line-of-sight engine; PLAN line of sight to the GCS antenna; weather-limited sensor viewshed;
-   mesh node counts; ONLINE badges; survey and RALLY; ANALYZE; fleet mission planning and the MCP bridge
+   mesh node counts; ONLINE badges; ANALYZE; fleet mission planning and the MCP bridge
    (`docs/fleet-mission-planning-design.md`, MCP server fork https://github.com/Simobill/missionplanner-mcp-server);
    CoT/TAK and APP-6 phase 2.
 5. **Upstream sync:** `git remote add upstream https://github.com/ArduPilot/MissionPlanner.git`, merge

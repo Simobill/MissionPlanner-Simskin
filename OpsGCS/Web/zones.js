@@ -566,7 +566,7 @@
     $('z-pane').hidden = t !== 'zones';
     if (t === 'zones' && !Z.show) setShow(true);   // editing needs the zones on the map
     if (t !== 'zones') Ops.flyZone.close();
-    if (t !== 'items') Ops.flyItem.close();
+    if (t !== 'items') { Ops.flyItem.close(); if (Ops.survey) Ops.survey.close(); }
     if (t !== 'zones') { cancelDraw(true); menu(null); if (Z.imp) { Z.imp = null; lyrImp.clearLayers(); impSig = ''; } }
     Ops.store('opsgcs.plan.tab', t);
     mapSig = ''; covSig = '';
@@ -969,6 +969,7 @@
   }
 
   Ops.on('zonesImportResult', function (m) {
+    if (Ops.survey && Ops.survey.takeImport(m)) return;      // asked for by SURVEY: an area, not a zone
     if (!m.ok) { Ops.toast(m.text || 'Import failed', 8000); return; }
     if (!(m.items || []).length) {
       Ops.toast('Nothing to import from ' + m.file + (m.skipped && m.skipped.length ? ': ' + m.skipped.join(', ') : '') +
@@ -1225,7 +1226,17 @@
       return o;
     },
     checks: checks, writeFence: writeFence, render: render,
-    drawing: function () { return !!Z.draw; }
+    drawing: function () { return !!Z.draw; },
+    stopDrawing: function () { cancelDraw(true); },
+    toItems: function () { if (Z.tab !== 'items') setTab('items'); },
+    /** Zones a survey can take its area from, each as a ring of [lat, lon]. */
+    areas: function () {
+      return all().filter(function (z) { return z.kind !== 'threat' && z.kind !== 'unit' && (z.shape === 'circle' || (z.shape === 'polygon' && z.points.length >= 3)); }).map(function (z) {
+        var pts = z.shape === 'polygon' ? clone(z.points) : [];
+        if (z.shape === 'circle') for (var a = 0; a < 360; a += 15) pts.push(dest(z.lat, z.lon, a, z.radius));
+        return { id: z.id, name: z.name, kind: KIND[z.kind], points: pts };
+      });
+    }
   };
 
   setTab(Ops.store('opsgcs.plan.tab') === 'zones' ? 'zones' : 'items');

@@ -42,12 +42,19 @@
 
   /**
    * Walks pts ([[lat, lon], …]) at speed (m/s) with usable seconds. Returns times at each point, the X where usable
-   * runs out (with the rest of the path), and the point of no return when home is given.
+   * runs out (with the rest of the path), and the point of no return when home is given. leg (PLAN) gives a speed and
+   * a wait before departure for each leg, by the index of its end point.
    */
-  function walk(pts, speed, usable, home, t0) {
-    var t = t0 || 0, out = { times: [t], x: null, xi: -1, red: null, pnr: null, total: 0 };
+  function walk(pts, speed, usable, home, t0, leg) {
+    var t = t0 || 0, d = 0, out = { times: [t], dists: [0], x: null, xi: -1, red: null, pnr: null, total: 0 };
     for (var i = 1; i < pts.length; i++) {
-      var dt = dist(pts[i - 1], pts[i]) / speed;
+      var len = dist(pts[i - 1], pts[i]), dt = len / (leg ? leg.sp[i] : speed);
+      if (leg && leg.dwell[i] > 0) {
+        t += leg.dwell[i];
+        if (usable != null && !out.x && t > usable) { out.x = pts[i - 1].slice(); out.xi = i; out.red = pts.slice(i - 1); }
+      }
+      d += len;
+      out.dists.push(d);
       if (usable != null && !out.x && t + dt > usable) {
         var f = Math.max(0, (usable - t) / dt);
         out.x = lerp(pts[i - 1], pts[i], f); out.xi = i;

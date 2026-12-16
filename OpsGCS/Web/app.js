@@ -2225,13 +2225,13 @@
     addEventListener('resize', F.place);
     return F;
   }
-  var flyItem = flyout('p-fly'), flyZone = flyout('z-fly');
+  var flyItem = flyout('p-fly'), flyZone = flyout('z-fly'), flySurvey = flyout('s-fly');
   ['p-list', 'z-list'].forEach(function (id) { $(id).addEventListener('scroll', function () { flyItem.place(); flyZone.place(); }); });
   screenHooks.push(function (n) { if (n !== 'PLAN') { flyItem.close(); flyZone.close(); } });
 
   // shared with plan.js
   var Ops = window.Ops = {
-    flyItem: flyItem, flyZone: flyZone,
+    flyItem: flyItem, flyZone: flyZone, flySurvey: flySurvey,
     camPointOf: function (key) { var c = S.camViews && S.camViews[key]; return !!(c && !c.auto); },
     vlines: function () { return JSON.parse(JSON.stringify(VL)); }, setVlines: function (o) { setVlines(o); },
     trailMin: function () { return TRAIL_MIN; }, setTrailMin: function (m) { setTrailMin(m); },
