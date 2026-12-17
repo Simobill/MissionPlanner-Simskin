@@ -13,7 +13,7 @@ reference is `OpsGCS/README.md`; the design records are in `OpsGCS/docs/`.
 | Repository | https://github.com/Simobill/MissionPlanner-Simskin |
 | Integrated branch | **`opsgcs/main`**: every earlier `opsgcs/*` branch is contained in it |
 | Upstream baseline | ArduPilot/MissionPlanner `master` @ 4129869 (19 Nov 2026), kept on `master` |
-| CI | GitHub Actions **OpsGCS Windows Build**: builds the solution, runs the OpsGCS tests (136, all passing), uploads `OpsGCS-<sha>.zip`. A tag `ops-v*` publishes a pre-release. |
+| CI | GitHub Actions **OpsGCS Windows Build**: builds the solution, runs the OpsGCS tests (189, all passing), uploads `OpsGCS-<sha>.zip`. A tag `ops-v*` publishes a pre-release. |
 | Verified | Demo mode in a browser for every web screen. Runtime confirmed by the user: FLY fixes, single pointer, all basemaps. |
 | **Not yet verified** | **SITL**: PLAN read/write, FLY ACTIONS and verbs, links (UDP/TCP/serial), terrain escape, LIVE DATA, endurance with real battery data, KML dialog and drag-drop inside WebView2. The release rule (below) needs this before `ops-v0.3`. |
 | Licence | GPL-3.0 (inherits Mission Planner). Give source with any binary that leaves the organisation. |
@@ -103,7 +103,6 @@ The owner's decisions, in order. Keep them unless he changes them.
 | 16 Dec | Survey in PLAN with Mission Planner's survey grid options (branch `opsgcs/survey-grid`, README "Survey"). PLAN endurance and ETA now follow DO_CHANGE_SPEED, holds and a 20 % allowance for survey turns; a mission over 718 items blocks Write. |
 | 14 Dec | After the controls review: no FLY top strip (card drop-downs instead); no right-click on the map; automatic terrain escape (ORBIT/HOLD by max bank, cancellable countdown); endurance X and red route; ETA hover on waypoints; TERRAIN / ALERTS / LIVE DATA tabs under the map; PLAN checks grouped by flight phase. |
 | 17 Dec | Landing blocks per airframe from the vehicle's own parameters (`Core/LandingBlocks`): mission → primary → alternates, each alternate behind its own DO_LAND_START. PLAN Landing tool; FLY LAND / LAND ALL adds a terrain-checked block at home for a plane without one (it writes the mission after the LAND confirm: recorded here as part of that confirm). |
-
 | 17 Dec (2) | Branch `opsgcs/fleet-ops`. Every start: no zones, default screen on every tab; SIM start clears the last run's mission and fence. ORBIT → ORBIT AT; LOITER added after HOLD; HOLD ALL / LAND ALL → HOLD / LAND on the selection (LAND HERE folded into LAND). Landing parameters set with one button; one path for parameter writes. MSN map button for every vehicle's mission. Write all with one confirm (replaces "each mission with its own confirm" of 16 Dec). Gimbal camera in the survey with the CAM defaults. |
 
 ## Open work
