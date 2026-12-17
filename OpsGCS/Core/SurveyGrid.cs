@@ -107,6 +107,13 @@ namespace MissionPlanner.OpsGCS.Core
             r.Spline = Flag(o, "spline", false);
             if (o["headingHold"] != null && o["headingHold"].Type != JTokenType.Null)
                 r.HeadingHold = (Num(o, "headingHold", 0, -360, 720) % 360 + 360) % 360;
+            if (r.Camera != null && r.Camera.Oblique)
+            {
+                // it looks ahead along the lane: top forward, and the nose has to follow the track
+                r.CamForward = true;
+                r.HeadingHold = null;
+            }
+
             r.Split = (int)Num(o, "split", 1, 1, 300);
             r.Part = Math.Min(r.Split, (int)Num(o, "part", 1, 1, 300));
             return r;
@@ -152,9 +159,34 @@ namespace MissionPlanner.OpsGCS.Core
 
         // ------------------------------------------------------------------ camera
 
-        /// <summary>Ground footprint (across, along the image) and ground resolution at a height.</summary>
+        private const double FarLimitDeg = 5;            // the far edge of an oblique photo counts to 5° below the horizon at most
+
+        /// <summary>Distance ahead of the aircraft where an oblique photo starts; 0 when the photo reaches under or behind it.</summary>
+        public static double NearM(SurveyCamera c, double heightM)
+        {
+            if (c == null || !c.Oblique)
+                return 0;
+            var down = c.TiltDeg * D2R + Math.Atan(c.SensorH / 2 / c.FocalMm);
+            return down >= Math.PI / 2 ? 0 : heightM / Math.Tan(down);
+        }
+
+        /// <summary>
+        /// Ground footprint (across, along the image) and ground resolution at a height. An oblique camera (gimbal) sees
+        /// a trapezium ahead: its length on the ground, its width at the near edge (the narrowest, so neighbouring lanes
+        /// always meet), and the resolution at the centre of the picture.
+        /// </summary>
         public static void Footprint(SurveyCamera c, double heightM, out double w, out double h, out double gsdCm)
         {
+            if (c.Oblique)
+            {
+                double tilt = c.TiltDeg * D2R, half = Math.Atan(c.SensorH / 2 / c.FocalMm);
+                double near = tilt + half, far = Math.Max(FarLimitDeg * D2R, tilt - half);
+                h = heightM / Math.Tan(far) - heightM / Math.Tan(near);
+                w = c.SensorW / c.FocalMm * heightM / Math.Sin(near) * Math.Cos(half);
+                gsdCm = c.SensorH * heightM / Math.Sin(tilt) / c.FocalMm / c.ImageH * 100;
+                return;
+            }
+
             w = c.SensorW * heightM / c.FocalMm;
             h = c.SensorH * heightM / c.FocalMm;
             gsdCm = c.ImageH > 0 ? h / c.ImageH * 100 : 0;
@@ -165,6 +197,7 @@ namespace MissionPlanner.OpsGCS.Core
         {
             double w, h, g;
             Footprint(c, heightM, out w, out h, out g);
+            camForward |= c.Oblique;                        // a gimbal picture is upright: its height lies along the track
             var along = camForward ? h : w;
             var across = camForward ? w : h;
             shot = (1 - overlapPct / 100) * along;
@@ -307,6 +340,13 @@ namespace MissionPlanner.OpsGCS.Core
             if (track.Count == 0)
                 return Fail(r, "No lane fits inside this area: lower the lane spacing or turn the angle");
 
+            if (o.Camera != null && o.Camera.Oblique)
+            {
+                if (o.Pattern == "spiral")
+                    return Fail(r, "A spiral needs the camera straight down: set the camera angle to -90");
+                ShiftBack(track, NearM(o.Camera, heightM));
+            }
+
             Headings(track);
             r.AreaM2 = o.Pattern == "corridor" ? centre * o.CorridorW : AreaM2(area);
             r.Parts = SplitParts(track, o.Split);
@@ -341,6 +381,48 @@ namespace MissionPlanner.OpsGCS.Core
             while (ring && l.Count > 1 && Dist(l[0][0], l[0][1], l[l.Count - 1][0], l[l.Count - 1][1]) <= 0.05)
                 l.RemoveAt(l.Count - 1);
             return l;
+        }
+
+        /// <summary>
+        /// Moves every lane back along its own direction: a camera that looks ahead sees the start of a lane before the
+        /// aircraft is over it, and its end is covered that much earlier.
+        /// </summary>
+        internal static void ShiftBack(List<SurveyPoint> track, double m)
+        {
+            if (m <= 0)
+                return;
+            for (int i = 0; i < track.Count; i++)
+            {
+                if (track[i].Tag != "S")
+                    continue;
+                var z = i;
+                while (z < track.Count - 1 && track[z].Tag != "E")
+                    z++;
+                // each point along its own leg: a corridor lane has bends
+                var dy = new double[z - i + 1];
+                var dx = new double[z - i + 1];
+                double my, mx;
+                Metres(track[i].Lat, out my, out mx);
+                for (int k = i; k <= z; k++)
+                {
+                    int a = k, b = k;
+                    while (b < z && Dist(track[a].Lat, track[a].Lon, track[b].Lat, track[b].Lon) < 0.5)
+                        b++;
+                    while (a > i && Dist(track[a].Lat, track[a].Lon, track[b].Lat, track[b].Lon) < 0.5)
+                        a--;
+                    var brg = Bearing(track[a].Lat, track[a].Lon, track[b].Lat, track[b].Lon) * D2R;
+                    dy[k - i] = -m * Math.Cos(brg) / my;
+                    dx[k - i] = -m * Math.Sin(brg) / mx;
+                }
+
+                for (int k = i; k <= z; k++)
+                {
+                    track[k].Lat += dy[k - i];
+                    track[k].Lon += dx[k - i];
+                }
+
+                i = z;
+            }
         }
 
         private static void Headings(List<SurveyPoint> t)
@@ -616,6 +698,12 @@ namespace MissionPlanner.OpsGCS.Core
             var perLane = o.BreakStarts && track.Any(p => p.Tag == "SM");
             if (o.UseSpeed)
                 cmd(178, o.SpeedType, o.Speed, -1, 0);
+            if (o.Camera != null && o.Camera.Gimbal)
+            {
+                // DO_MOUNT_CONTROL: pitch, roll, yaw relative to the nose; param 7 (in the altitude field) 2 = MAVLink targeting
+                items.Add(Item(205, 3, 0, 0, 2, -o.Camera.TiltDeg));
+            }
+
             var started = false;
             foreach (var p in track)
             {
@@ -737,7 +825,8 @@ namespace MissionPlanner.OpsGCS.Core
                 return;
             double w, h, gsd;
             Footprint(o.Camera, Math.Max(0.1, hMin), out w, out h, out gsd);
-            double across = o.CamForward ? w : h, along = o.CamForward ? h : w;
+            var top = o.CamForward || o.Camera.Oblique;
+            double across = top ? w : h, along = top ? h : w;
             r.SidelapMin = Math.Max(-100, (1 - r.LaneM / across) * 100);
             if (r.ShotM > 0)
                 r.OverlapMin = Math.Max(-100, (1 - r.ShotM / along) * 100);

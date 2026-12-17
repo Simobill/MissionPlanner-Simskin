@@ -21,12 +21,6 @@ namespace MissionPlanner.OpsGCS
     {
         private bool HandleActionMessage(string type, JObject m)
         {
-            if (type == "paramSet")
-            {
-                HandleParamSet(m);
-                return true;
-            }
-
             if (type == "targets")
             {
                 PostTargets((string)m["key"]);
@@ -138,52 +132,6 @@ namespace MissionPlanner.OpsGCS
                 MainV2.instance.BeginInvokeIfRequired(() => PostActionResult(key, act, fail == null, fail));
             });
             return true;
-        }
-
-        /// <summary>One-click parameter fix from a PLAN check (whitelisted, engineer only); answered with paramResult.</summary>
-        private void HandleParamSet(JObject m)
-        {
-            var key = (string)m["key"];
-            var name = (string)m["name"];
-            var value = m["value"] != null && m["value"].Type != JTokenType.Null ? m.Value<double>("value") : double.NaN;
-            var row = FindRow(key);
-            var why = FlightActions.CheckParam(name, value, _role == OpsRole.Engineer, row != null && row.Snapshot != null && row.Snapshot.Connected);
-            var who = row != null ? row.Name : key;
-            if (why != null)
-            {
-                _alerts.Add(who ?? "GCS", HealthLevel.Caution, "Set " + name + " not sent: " + why);
-                PostParamResult(key, name, false, why);
-                return;
-            }
-
-            var port = row.Port;
-            var sysid = row.Mav.sysid;
-            var compid = row.Mav.compid;
-            log.Info("OpsGCS param " + name + "=" + value + " -> " + key);
-            Task.Run(() =>
-            {
-                string fail = null;
-                try
-                {
-                    if (!port.setParam(sysid, compid, name, value))
-                        fail = "the vehicle did not confirm";
-                }
-                catch (Exception ex)
-                {
-                    fail = ex.Message;
-                }
-
-                _alerts.Add(who, fail == null ? HealthLevel.Ok : HealthLevel.Warning,
-                    name + " = " + value + (fail == null ? " set" : " failed: " + fail));
-                MainV2.instance.BeginInvokeIfRequired(() => PostParamResult(key, name, fail == null, fail));
-            });
-        }
-
-        private void PostParamResult(string key, string name, bool ok, string why)
-        {
-            if (_web == null || !_web.Ready)
-                return;
-            _web.Post(new JObject { ["type"] = "paramResult", ["key"] = key, ["name"] = name, ["ok"] = ok, ["why"] = why });
         }
 
         /// <summary>
@@ -462,9 +410,9 @@ namespace MissionPlanner.OpsGCS
         }
 
         /// <summary>
-        /// LAND HERE: the landing each aircraft type can do (FlightActions.LandHow). A fixed-wing plane with no approach in
+        /// LAND: the landing each aircraft type can do (FlightActions.LandHow). A fixed-wing plane with no approach in
         /// its mission gets the landing block at home added and flown (InjectLanding, terrain-checked); when that cannot be
-        /// done, LAND ALL tries AUTOLAND (Plane 4.6+), else RTL, and says it cannot land itself; LAND HERE is refused.
+        /// done, LAND tries AUTOLAND (Plane 4.6+), else RTL, and says it cannot land itself.
         /// QuadPlane without LOITER to QLAND (older firmware) uses QLAND.
         /// </summary>
         private void RunLand(string key, string name, MAVLinkInterface port, MAVState mav, VehicleClass cls, bool emergency = false)
@@ -510,12 +458,12 @@ namespace MissionPlanner.OpsGCS
                         else if (enter(FlightActions.FindMode(modes, "RTL") ?? "RTL"))
                         {
                             did = "RTL: no landing approach in its mission, so it circles home; land it by hand";
-                            _alerts.Add(name, HealthLevel.Warning, "LAND ALL: " + name + " cannot land by itself (no DO_LAND_START approach). It returns and circles home");
+                            _alerts.Add(name, HealthLevel.Warning, name + " cannot land by itself (no DO_LAND_START approach). It returns and circles home");
                         }
                         else
                             fail = "no landing approach, and RTL not entered";
                         if (notInjected != null)
-                            _alerts.Add(name, HealthLevel.Warning, "LAND ALL: landing block for " + name + " not added: " + notInjected);
+                            _alerts.Add(name, HealthLevel.Warning, "Landing block for " + name + " not added: " + notInjected);
                     }
                     else
                         fail = "a fixed-wing plane lands only along a landing approach, this mission has none" +
@@ -550,9 +498,9 @@ namespace MissionPlanner.OpsGCS
             }
 
             if (fail == null)
-                Track(key, "land", emergency ? "LAND ALL" : "LAND HERE", true, null);
+                Track(key, "land", "LAND", true, null);
             _alerts.Add(name, fail == null ? HealthLevel.Ok : HealthLevel.Warning,
-                (emergency ? "LAND ALL: " : "LAND: ") + (fail == null ? did : "refused: " + fail));
+                "LAND: " + (fail == null ? did : "refused: " + fail));
             MainV2.instance.BeginInvokeIfRequired(() => PostActionResult(key, FlightActions.Land, fail == null, fail));
         }
 

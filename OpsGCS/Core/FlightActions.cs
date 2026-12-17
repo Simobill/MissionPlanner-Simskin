@@ -224,7 +224,7 @@ namespace MissionPlanner.OpsGCS.Core
                     // copter: GO TO the point, then LAND; QuadPlane: there, then LOITER to QLAND (circles down over it)
                     if (c.Class == VehicleClass.Copter || (c.Class == VehicleClass.Plane && IsVtol(c.MavType)))
                         return !c.Armed ? "not armed: already down" : !c.InAir ? "airborne vehicles only" : null;
-                    return c.Class == VehicleClass.Plane ? "a fixed-wing plane lands only on its mission approach: use LAND HERE" : "land is for aircraft";
+                    return c.Class == VehicleClass.Plane ? "a fixed-wing plane lands only on its mission approach: use LAND" : "land is for aircraft";
 
                 case Land:
                     if (c.Class == VehicleClass.Rover || c.Class == VehicleClass.Other)
@@ -255,34 +255,6 @@ namespace MissionPlanner.OpsGCS.Core
             }
 
             return "unknown action";
-        }
-
-        /// <summary>
-        /// Parameters the web page may set as a one-click fix (engineer only, disarmed or not: they change no
-        /// motion at once): terrain following in RTL. Name -> inclusive integer range.
-        /// </summary>
-        private static readonly Dictionary<string, int[]> FixParams = new Dictionary<string, int[]>
-        {
-            { "TERRAIN_ENABLE", new[] { 0, 1 } },
-            { "TERRAIN_FOLLOW", new[] { 0, 4095 } },
-            { "RTL_ALT_TYPE", new[] { 0, 1 } },
-            { "RTL_AUTOLAND", new[] { 0, 3 } },   // plane: RTL ends on the mission's landing approach
-            { "Q_RTL_MODE", new[] { 0, 3 } }      // QuadPlane: RTL ends in a vertical landing
-        };
-
-        /// <summary>Null when <paramref name="name"/> may be set to <paramref name="value"/> from the page; else why not.</summary>
-        public static string CheckParam(string name, double value, bool engineer, bool connected)
-        {
-            if (!connected)
-                return "vehicle not connected";
-            if (!engineer)
-                return "engineer only";
-            int[] r;
-            if (name == null || !FixParams.TryGetValue(name, out r))
-                return "parameter '" + name + "' cannot be set from here";
-            if (double.IsNaN(value) || value != Math.Floor(value) || value < r[0] || value > r[1])
-                return name + " must be a whole number " + r[0] + " to " + r[1];
-            return null;
         }
 
         /// <summary>Plane TERRAIN_FOLLOW: bit 0 all modes, bit 4 RTL.</summary>

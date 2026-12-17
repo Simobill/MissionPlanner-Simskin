@@ -32,7 +32,9 @@ namespace MissionPlanner.OpsGCS
                 if (_zoneStore == null)
                 {
                     _zoneStore = new ZoneStore(Path.Combine(Settings.GetUserDataDirectory(), "OpsGCS", "zones.json"));
-                    _zoneStore.Load();
+                    var n = _zoneStore.StartFresh();
+                    if (n > 0)
+                        _alerts.Add("GCS", HealthLevel.Unknown, "New start: " + n + " zone" + (n > 1 ? "s" : "") + " of the last session put aside (PLAN · ZONES brings them back)");
                 }
 
                 return _zoneStore;
@@ -68,6 +70,22 @@ namespace MissionPlanner.OpsGCS
                     {
                         log.Error("OpsGCS zones save", ex);
                         PostPlan(new JObject { ["type"] = "zonesResult", ["ok"] = false, ["text"] = "Zones not saved: " + ex.Message });
+                    }
+
+                    return true;
+                case "zonesPrevious":
+                    try
+                    {
+                        var n = Zones.RestorePrevious();
+                        _siteGround.Clear();
+                        _zonesNext = DateTime.MinValue;
+                        PostPlan(ZonesData());
+                        PostPlan(new JObject { ["type"] = "zonesResult", ["ok"] = true, ["text"] = n + " zone" + (n == 1 ? "" : "s") + " of the last session brought back" });
+                    }
+                    catch (Exception ex)
+                    {
+                        log.Error("OpsGCS zones previous", ex);
+                        PostPlan(new JObject { ["type"] = "zonesResult", ["ok"] = false, ["text"] = "Zones not brought back: " + ex.Message });
                     }
 
                     return true;
@@ -157,7 +175,7 @@ namespace MissionPlanner.OpsGCS
 
         private JObject ZonesData()
         {
-            return new JObject { ["type"] = "zonesData", ["zones"] = Zones.Json(), ["rev"] = Zones.Revision, ["file"] = Zones.File };
+            return new JObject { ["type"] = "zonesData", ["zones"] = Zones.Json(), ["rev"] = Zones.Revision, ["file"] = Zones.File, ["previous"] = Zones.PreviousCount };
         }
 
         /// <summary>Where a threat can engage an aircraft at a given height above the ground.</summary>

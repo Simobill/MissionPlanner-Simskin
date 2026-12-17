@@ -28,6 +28,12 @@ namespace MissionPlanner.OpsGCS.WebUI
         public const string PageHost = "opsgcs.local";
         public const string TileHost = "tiles.opsgcs.local";
 
+        /// <summary>
+        /// One per start of the program, in the page's address: the page opens every tab on its default screen when it
+        /// sees a new one, and keeps its state when only the page reloads (a WebView2 restart in flight).
+        /// </summary>
+        public static readonly string Session = Guid.NewGuid().ToString("N");
+
         private readonly Control _parent;
         private readonly Func<GMapProvider> _provider;
         private WebView2 _view;
@@ -156,7 +162,7 @@ namespace MissionPlanner.OpsGCS.WebUI
                     if (!e.IsSuccess)
                         log.Warn("OpsGCS web: page load failed: " + e.WebErrorStatus);
                 };
-                core.Navigate("https://" + PageHost + "/index.html");
+                core.Navigate("https://" + PageHost + "/index.html?s=" + Session);
                 _readyFallback = new System.Windows.Forms.Timer { Interval = PageReadyFallbackMs };
                 _readyFallback.Tick += (s, e) =>
                 {

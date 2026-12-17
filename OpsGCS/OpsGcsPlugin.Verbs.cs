@@ -26,7 +26,7 @@ namespace MissionPlanner.OpsGCS
         private readonly ConcurrentDictionary<string, TaskState> _taskNow = new ConcurrentDictionary<string, TaskState>();
 
         /// <summary>The verbs each vehicle's state post describes, in mode-bar order.</summary>
-        private static readonly string[] VerbOrder = { "start", "continue", "hold", "restart", "skip", "goto", "orbit", "circle", "alt", "speed", "lookAt", "return", "land" };
+        private static readonly string[] VerbOrder = { "start", "continue", "hold", "loiter", "restart", "skip", "goto", "orbit", "circle", "alt", "speed", "lookAt", "return", "land" };
 
         private CommandTable Commands()
         {
@@ -320,7 +320,19 @@ namespace MissionPlanner.OpsGCS
                 {
                     if (s["mode"] != null)
                     {
-                        port.setMode((byte)mav.sysid, mav.compid, (string)s["mode"]);
+                        var mode = (string)s["mode"];
+                        if (mode == CommandTable.HoldModeToken)
+                        {
+                            mode = HoldLogic.HoldMode(FlightActions.Classify(mav.cs.firmware.ToString()), mav.cs.mode, (int)mav.aptype,
+                                MissionPlanner.ArduPilot.Common.getModesList(mav.cs.firmware).Select(x => x.Value));
+                            if (mode == null)
+                            {
+                                why = "no hold mode on this firmware";
+                                return false;
+                            }
+                        }
+
+                        port.setMode((byte)mav.sysid, mav.compid, mode);
                     }
                     else if (s["cmd"] != null)
                     {

@@ -59,13 +59,15 @@
   // ---------------------------------------------------------------- several vehicles (applied by the host)
   var MV = { spacing: 100, step: 15, startSec: 60 };
   try { var sm = JSON.parse(store('opsgcs.multi') || 'null'); if (sm) Object.keys(MV).forEach(function (k) { if (sm[k] != null) MV[k] = +sm[k]; }); } catch (e) { /* defaults */ }
-  function sendMV() { store('opsgcs.multi', JSON.stringify(MV)); send({ type: 'multiPrefs', spacing: MV.spacing, step: MV.step, startSec: MV.startSec }); Ops.multi = MV; }
+  function sendMV() { store('opsgcs.multi', JSON.stringify(MV)); send({ type: 'multiPrefs', spacing: MV.spacing, step: MV.step, startSec: MV.startSec }); Ops.multi = MV; if (Ops.planGapChanged) Ops.planGapChanged(); }
   [['mv-spacing', 'spacing'], ['mv-step', 'step'], ['mv-start', 'startSec']].forEach(function (p) {
     var el = $(p[0]);
     el.value = MV[p[1]];
     el.onchange = function () { var n = +el.value; if (isFinite(n) && n >= 0) { MV[p[1]] = n; sendMV(); } else el.value = MV[p[1]]; };
   });
   sendMV();
+  /** The START interval from a PLAN check or a fleet survey: the same figure as here. */
+  Ops.setStartGap = function (sec) { MV.startSec = sec; $('mv-start').value = sec; sendMV(); Ops.toast('START interval ' + sec + ' s (PREFERENCES · SEVERAL VEHICLES)', 4000); };
 
   // ---------------------------------------------------------------- command table (host: CommandTable)
   $('ct-edit').onclick = function () { send({ type: 'cmdTableOpen' }); };

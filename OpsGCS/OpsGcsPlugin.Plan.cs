@@ -200,6 +200,20 @@ namespace MissionPlanner.OpsGCS
                 : "; fence NOT enabled: FENCE_ENABLE was not accepted";
         }
 
+        /// <summary>
+        /// The plan has no fence, the vehicle had one switched on: off, so nothing the operator cannot see in PLAN
+        /// stays active on it (17 Dec). Returns a note for the result line.
+        /// </summary>
+        private static async Task<string> DisableFence(MAVLinkInterface port, uint sysid, byte compid)
+        {
+            var p = port.MAVlist[sysid, compid].param;
+            if (!p.ContainsKey("FENCE_ENABLE") || p["FENCE_ENABLE"].Value == 0)
+                return "";
+            return await port.setParamAsync(sysid, compid, "FENCE_ENABLE", 0).ConfigureAwait(false)
+                ? " and switched off (FENCE_ENABLE 0)"
+                : "; FENCE_ENABLE 0 was not accepted: the fence is empty but still switched on";
+        }
+
         private static bool SupportsFence(MAVLinkInterface port, uint sysid, byte compid)
         {
             try
@@ -422,6 +436,9 @@ namespace MissionPlanner.OpsGCS
 
                 if (fenceList.Count == 0 && fence.Value<bool?>("clear") != true)
                     fenceList = null;
+                // clearing a fence on firmware without mission-protocol fences: there is none to clear
+                if (fenceList != null && fenceList.Count == 0 && !SupportsFence(row.Port, row.Mav.sysid, row.Mav.compid))
+                    fenceList = null;
                 fenceOn = fence.Value<bool?>("enable") ?? false;
                 fenceAlt = fence.Value<double?>("altMax");
                 if (fenceList != null && !SupportsFence(row.Port, row.Mav.sysid, row.Mav.compid))
@@ -460,6 +477,8 @@ namespace MissionPlanner.OpsGCS
                             fenceNote = fenceList.Count == 0 ? "; fence removed" : "; fence written (" + fenceList.Count + " items)";
                             if (fenceList.Count > 0 && fenceOn)
                                 fenceNote += await EnableFence(port, sysid, compid, fenceAlt).ConfigureAwait(false);
+                            else if (fenceList.Count == 0)
+                                fenceNote += await DisableFence(port, sysid, compid).ConfigureAwait(false);
                             var fn = fenceNote;
                             MainV2.instance.BeginInvokeIfRequired(() => _alerts.Add(name, HealthLevel.Ok, fn.TrimStart(';', ' ')));
                         }

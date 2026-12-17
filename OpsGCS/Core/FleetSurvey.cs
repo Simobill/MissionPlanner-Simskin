@@ -12,6 +12,8 @@ namespace MissionPlanner.OpsGCS.Core
         public SurveyCamera Camera;
         public double Cruise = 10, EnduranceMin, ReservePct = 20, BankDeg = 45;
         public double? CeilingM, LinkRangeKm, WindFrom;
+        /// <summary>The landing figures from the vehicle's own parameters; null: from its cruise speed and bank.</summary>
+        public LandingProfile Landing;
         public double HomeLat, HomeLon, HomeAmsl;
 
         // the answer
@@ -196,6 +198,12 @@ namespace MissionPlanner.OpsGCS.Core
             return r;
         }
 
+        /// <summary>What the landing block is sized from: the same figures PLAN checks it with.</summary>
+        private static LandingProfile Profile(FleetSurveyVehicle v)
+        {
+            return v.Landing ?? new LandingProfile { CruiseMs = v.Cruise, BankDeg = v.BankDeg };
+        }
+
         private static double Hyp(double a, double b)
         {
             return Math.Sqrt(a * a + b * b);
@@ -222,7 +230,12 @@ namespace MissionPlanner.OpsGCS.Core
             var z = l[l.Count - 1];
             var way = Hyp(l[0].U - home[0], l[0].V0 - home[1]) + Hyp(z.U - home[0], z.V1 - home[1]);
             if (v.Airframe == "fw")
-                way += 3000;                                // round the approach: out to 1500 m and back, at worst
+            {
+                // round the approach: out to its pattern and back, at worst
+                var p = Profile(v);
+                way += Math.Max(3000, 2 * (LandingBlocks.FinalM(p) + 3 * LandingBlocks.TurnRadius(p) + 50));
+            }
+
             return TakeoffM / 2.5 + way / v.Cruise + len / (v.Cruise * FleetSeparation.SurveyPace) + (v.Airframe == "copter" ? wps * o.Delay : 0);
         }
 
@@ -417,7 +430,8 @@ namespace MissionPlanner.OpsGCS.Core
                 return "no endurance figure in its FLEET role";
             if (!(v.Cruise > 0.5))
                 return "no cruise speed";
-            v.AltM = Math.Round(gsdCm / 100 * v.Camera.ImageH * v.Camera.FocalMm / v.Camera.SensorH, 1);
+            // the distance to the centre of the picture that gives the resolution; the height is less when it looks ahead
+            v.AltM = Math.Round(gsdCm / 100 * v.Camera.ImageH * v.Camera.FocalMm / v.Camera.SensorH * Math.Sin(v.Camera.TiltDeg * D2R), 1);
             if (v.AltM < minClearM)
                 return "its camera needs " + Math.Round(v.AltM) + " m for this resolution, below the " + Math.Round(minClearM) + " m clearance";
             if (v.CeilingM.HasValue && topAmsl + v.AltM > v.CeilingM.Value)
@@ -522,7 +536,7 @@ namespace MissionPlanner.OpsGCS.Core
             return new FleetSurveyVehicle
             {
                 Key = v.Key, Name = v.Name, Airframe = v.Airframe, Camera = v.Camera, Cruise = v.Cruise, EnduranceMin = v.EnduranceMin, ReservePct = v.ReservePct,
-                BankDeg = v.BankDeg, CeilingM = v.CeilingM, LinkRangeKm = v.LinkRangeKm, WindFrom = v.WindFrom, HomeLat = v.HomeLat, HomeLon = v.HomeLon, HomeAmsl = v.HomeAmsl,
+                BankDeg = v.BankDeg, CeilingM = v.CeilingM, LinkRangeKm = v.LinkRangeKm, WindFrom = v.WindFrom, Landing = v.Landing, HomeLat = v.HomeLat, HomeLon = v.HomeLon, HomeAmsl = v.HomeAmsl,
                 AltM = v.AltM, LaneM = v.LaneM, ShotM = v.ShotM, FootW = v.FootW, FootH = v.FootH, UsableSec = v.UsableSec, Skip = v.Skip
             };
         }
@@ -549,6 +563,7 @@ namespace MissionPlanner.OpsGCS.Core
                 add(p.V1 + d * over, "E");
             }
 
+            SurveyGrid.ShiftBack(t, SurveyGrid.NearM(v.Camera, v.AltM));
             for (int i = 0; i < t.Count; i++)
             {
                 var a = t[Math.Max(0, i - 1)];
@@ -622,8 +637,8 @@ namespace MissionPlanner.OpsGCS.Core
             var lane = new SurveyOptions
             {
                 Alt = v.AltM, Frame = o.Frame, Trigger = o.Trigger, BreakStarts = o.BreakStarts, RepServo = o.RepServo, RepPwm = o.RepPwm, RepCycle = o.RepCycle,
-                SetServo = o.SetServo, SetLow = o.SetLow, SetHigh = o.SetHigh, Delay = v.Airframe == "copter" ? o.Delay : 0, Spline = v.Airframe == "copter" && o.Spline,
-                HeadingHold = v.Airframe == "copter" ? o.HeadingHold : null
+                Camera = v.Camera, SetServo = o.SetServo, SetLow = o.SetLow, SetHigh = o.SetHigh, Delay = v.Airframe == "copter" ? o.Delay : 0, Spline = v.Airframe == "copter" && o.Spline,
+                HeadingHold = v.Airframe == "copter" && !v.Camera.Oblique ? o.HeadingHold : null
             };
             foreach (var i in SurveyGrid.ToItems(v.Track, lane, v.ShotM).OfType<JObject>())
             {
@@ -642,10 +657,13 @@ namespace MissionPlanner.OpsGCS.Core
             {
                 // the landing block PLAN builds (LandingBlocks): into the wind, else as it comes in
                 var hdg = v.WindFrom ?? SurveyGrid.Bearing(e.Lat, e.Lon, v.HomeLat, v.HomeLon);
-                var blk = LandingBlocks.Build(v.Airframe, new LandingSite { Lat = v.HomeLat, Lon = v.HomeLon, HeadingDeg = hdg },
-                    new LandingProfile { CruiseMs = v.Cruise, BankDeg = v.BankDeg });
+                var blk = LandingBlocks.Build(v.Airframe, new LandingSite { Lat = v.HomeLat, Lon = v.HomeLon, HeadingDeg = hdg }, Profile(v));
                 foreach (var x in blk.Items)
-                    items.Add(SurveyGrid.Item(x.Cmd, x.Frame, x.Lat, x.Lon, x.Alt, x.P1, x.P2, x.P3, x.P4));
+                {
+                    var it = SurveyGrid.Item(x.Cmd, x.Frame, x.Lat, x.Lon, x.Alt, x.P1, x.P2, x.P3, x.P4);
+                    it["lb"] = "p";                         // PLAN's Landing tool knows it as the primary landing
+                    items.Add(it);
+                }
             }
             else
             {
@@ -677,6 +695,15 @@ namespace MissionPlanner.OpsGCS.Core
                 CeilingM = Opt(j, "ceilingM"), LinkRangeKm = Opt(j, "linkRangeKm"), WindFrom = Opt(j, "windFrom"), HomeLat = Opt(h, "lat").Value, HomeLon = Opt(h, "lon").Value
             };
             v.HomeAmsl = Opt(h, "alt") ?? ground(v.HomeLat, v.HomeLon) ?? 0;
+            var pars = j["landing"] as JObject;
+            if (pars != null && (v.Airframe == "fw" || v.Airframe == "quad"))
+            {
+                var d = pars.Properties().Where(x => x.Value.Type == JTokenType.Float || x.Value.Type == JTokenType.Integer).ToDictionary(x => x.Name, x => x.Value.Value<double>());
+                v.Landing = LandingProfile.FromParams(d, v.Airframe);
+                if (!d.ContainsKey("AIRSPEED_CRUISE") && !d.ContainsKey("TRIM_ARSPD_CM") && v.Cruise > 1)
+                    v.Landing.CruiseMs = v.Cruise;
+            }
+
             return v;
         }
 

@@ -44,6 +44,22 @@ namespace MissionPlannerTests.OpsGCS
         }
 
         [TestMethod]
+        public void LoiterHoldsFromAnyFlyingState()
+        {
+            foreach (var k in new[] { TaskStateKind.Executing, TaskStateKind.Returning, TaskStateKind.Orbiting, TaskStateKind.GoingTo, TaskStateKind.Manual })
+                Assert.IsTrue(T().Resolve("loiter", VehicleClass.Plane, k, false, true).Ok, k.ToString());
+            Assert.IsFalse(T().Resolve("loiter", VehicleClass.Plane, TaskStateKind.Landing, false, true).Ok);
+            Assert.IsFalse(T().Resolve("loiter", VehicleClass.Copter, TaskStateKind.Safe, false, false).Ok);
+            var r = T().Resolve("loiter", VehicleClass.Copter, TaskStateKind.Returning, false, true);
+            StringAssert.Contains(r.Sends, "hold mode");
+            Assert.AreEqual(CommandTable.HoldModeToken, (string)r.Steps[0]["mode"]);
+            CollectionAssert.AreEqual(new[] { TaskStateKind.Holding }, r.Expect);
+            Assert.AreEqual("ORBIT AT", T().Resolve("orbit", VehicleClass.Plane, TaskStateKind.Executing, false, true).Label);
+            Assert.AreEqual("HOLD", T().Resolve("hold", VehicleClass.Plane, TaskStateKind.Executing, false, true).Label);
+            Assert.AreEqual("LAND", T().Resolve("land", VehicleClass.Plane, TaskStateKind.Executing, false, true).Label);
+        }
+
+        [TestMethod]
         public void NotOfferedForClass()
         {
             var r = T().Resolve("land", VehicleClass.Rover, TaskStateKind.Executing, false, true);

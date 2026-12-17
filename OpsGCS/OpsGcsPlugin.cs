@@ -914,6 +914,7 @@ namespace MissionPlanner.OpsGCS
                 TerrainObserve(rows);
                 RelockObserve();
                 CameraObserve(rows);
+                RoutesObserve(rows);
                 var activeRow = rows.FirstOrDefault(r => r.Active);
                 if (activeRow != null)
                 {

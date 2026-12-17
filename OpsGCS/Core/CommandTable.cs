@@ -9,14 +9,14 @@ using Newtonsoft.Json.Linq;
 namespace MissionPlanner.OpsGCS.Core
 {
     /// <summary>
-    /// commands.json: the translation from operational verbs (START, HOLD HERE, RETURN, ...) to what each vehicle type
+    /// commands.json: the translation from operational verbs (START, HOLD, RETURN, ...) to what each vehicle type
     /// is actually sent. Editable outside the GCS like fleet.json; unknown fields are kept.
     ///
     /// A verb:  { "label", "from": [task states it is valid from], "expect": [states that show it took effect],
     ///            "args": ["lat","lon","alt",...], "by": { "Plane": plan, "Copter": plan, "Rover": plan, "Other": plan } }
     /// A plan:  { "steps": [step, ...], "orElse": [step, ...] }  (orElse runs when a step is refused)
     /// A step, one of:
-    ///   { "mode": "RTL" }                                  set a flight mode
+    ///   { "mode": "RTL" }                                  set a flight mode ("$hold": the mode that holds this vehicle here)
     ///   { "cmd": "MISSION_START", "p": [0,0,0,0,0,0,0] }   COMMAND_LONG; a "p" entry may be "$lat", "$lon", "$alt", "$wp", "$value"
     ///   { "wp": 1 } or { "wp": "$wp" }                     MISSION_SET_CURRENT
     ///   { "act": "goto" }                                  one of the GCS's own actions (goto, orbit, roi, alt, speed, ...)
@@ -32,7 +32,10 @@ namespace MissionPlanner.OpsGCS.Core
         public string LoadError { get; private set; }
 
         /// <summary>The shipped table's version. A file on disk with a lower one is replaced (and kept as a .bak).</summary>
-        public const int ShippedVersion = 2;
+        public const int ShippedVersion = 3;
+
+        /// <summary>A mode step that the host turns into the vehicle's own hold mode (HoldLogic.HoldMode).</summary>
+        public const string HoldModeToken = "$hold";
 
         /// <summary>Set when Load replaced an older file: what happened, for the alerts.</summary>
         public string Upgraded { get; private set; }
@@ -215,7 +218,7 @@ namespace MissionPlanner.OpsGCS.Core
         public static string DescribeStep(JObject s)
         {
             if (s["mode"] != null)
-                return "mode " + ((string)s["mode"]).ToUpperInvariant();
+                return (string)s["mode"] == HoldModeToken ? "the hold mode (plane LOITER, copter BRAKE, rover HOLD)" : "mode " + ((string)s["mode"]).ToUpperInvariant();
             if (s["cmd"] != null)
             {
                 var p = s["p"] as JArray;
@@ -303,8 +306,8 @@ namespace MissionPlanner.OpsGCS.Core
         public static JObject Default()
         {
             return JObject.Parse(@"{
-  ""version"": 2,
-  ""about"": ""HCDI GCS command table: operational verb -> what each vehicle type is sent. Steps: mode, cmd (MAV_CMD name + p[7], $lat $lon $alt $wp $value), wp, act (GCS action), pause, resume, if (pausedHere | airborne). orElse runs when a step is refused. Edit and save: the GCS reloads it."",
+  ""version"": 3,
+  ""about"": ""HCDI GCS command table: operational verb -> what each vehicle type is sent. Steps: mode ($hold = the vehicle's own hold mode), cmd (MAV_CMD name + p[7], $lat $lon $alt $wp $value), wp, act (GCS action), pause, resume, if (pausedHere | airborne). orElse runs when a step is refused. Edit and save: the GCS reloads it."",
   ""verbs"": {
     ""start"":    { ""label"": ""START"", ""from"": [""Ready""], ""expect"": [""Executing""], ""hint"": ""START is for an armed vehicle on the ground"",
                   ""by"": { ""Copter"": { ""steps"": [ { ""mode"": ""AUTO"" }, { ""cmd"": ""MISSION_START"", ""p"": [0,0,0,0,0,0,0] } ] },
@@ -316,11 +319,13 @@ namespace MissionPlanner.OpsGCS.Core
                   ""by"": { ""Other"": { ""steps"": [ { ""wp"": ""$wp"" } ] } } },
     ""restart"":  { ""label"": ""RESTART"", ""from"": [""Complete"", ""Executing"", ""Paused"", ""Holding"", ""GoingTo"", ""Orbiting""], ""expect"": [""Executing""],
                   ""by"": { ""Other"": { ""steps"": [ { ""wp"": 1 }, { ""mode"": ""AUTO"" } ] } } },
-    ""hold"":     { ""label"": ""HOLD HERE"", ""from"": [""Executing"", ""GoingTo""], ""expect"": [""Paused"", ""Holding""], ""hint"": ""HOLD HERE pauses a mission or a GO TO"",
+    ""hold"":     { ""label"": ""HOLD"", ""from"": [""Executing"", ""GoingTo""], ""expect"": [""Paused"", ""Holding""], ""hint"": ""HOLD pauses a mission or a GO TO"",
                   ""by"": { ""Other"": { ""steps"": [ { ""pause"": true } ] } } },
+    ""loiter"":   { ""label"": ""LOITER"", ""from"": [""Executing"", ""Paused"", ""Complete"", ""GoingTo"", ""Orbiting"", ""Returning"", ""Manual""], ""expect"": [""Holding""], ""hint"": ""LOITER is for an airborne vehicle that is not holding or landing already"",
+                  ""by"": { ""Other"": { ""steps"": [ { ""mode"": ""$hold"" } ] } } },
     ""goto"":     { ""label"": ""GO TO"", ""from"": [""Executing"", ""Paused"", ""Complete"", ""Holding"", ""GoingTo"", ""Orbiting"", ""Manual""], ""expect"": [""GoingTo""], ""args"": [""lat"", ""lon"", ""value""],
                   ""by"": { ""Other"": { ""steps"": [ { ""act"": ""goto"" } ] } } },
-    ""orbit"":    { ""label"": ""ORBIT"", ""from"": [""Executing"", ""Paused"", ""Complete"", ""Holding"", ""GoingTo"", ""Orbiting"", ""Manual""], ""expect"": [""Orbiting""], ""args"": [""lat"", ""lon"", ""value""],
+    ""orbit"":    { ""label"": ""ORBIT AT"", ""from"": [""Executing"", ""Paused"", ""Complete"", ""Holding"", ""GoingTo"", ""Orbiting"", ""Manual""], ""expect"": [""Orbiting""], ""args"": [""lat"", ""lon"", ""value""],
                   ""by"": { ""Plane"": { ""steps"": [ { ""act"": ""orbit"" } ] }, ""Copter"": { ""steps"": [ { ""act"": ""orbit"" } ] } } },
     ""circle"":   { ""label"": ""CIRCLE"", ""from"": [""Executing"", ""Paused"", ""Complete"", ""Holding"", ""GoingTo"", ""Manual""], ""expect"": [""Orbiting""],
                   ""by"": { ""Copter"": { ""steps"": [ { ""mode"": ""CIRCLE"" } ] } } },
@@ -332,7 +337,7 @@ namespace MissionPlanner.OpsGCS.Core
                   ""by"": { ""Other"": { ""steps"": [ { ""act"": ""roi"" } ] } } },
     ""return"":   { ""label"": ""RETURN"", ""from"": [""Executing"", ""Paused"", ""Complete"", ""Holding"", ""GoingTo"", ""Orbiting"", ""Landing"", ""Manual""], ""expect"": [""Returning""],
                   ""by"": { ""Other"": { ""steps"": [ { ""mode"": ""RTL"" } ] } } },
-    ""land"":     { ""label"": ""LAND HERE"", ""from"": [""Executing"", ""Paused"", ""Complete"", ""Holding"", ""GoingTo"", ""Orbiting"", ""Returning"", ""Manual""], ""expect"": [""Landing""],
+    ""land"":     { ""label"": ""LAND"", ""from"": [""Executing"", ""Paused"", ""Complete"", ""Holding"", ""GoingTo"", ""Orbiting"", ""Returning"", ""Manual""], ""expect"": [""Landing""],
                   ""by"": { ""Plane"": { ""steps"": [ { ""act"": ""land"" } ] }, ""Copter"": { ""steps"": [ { ""act"": ""land"" } ] } } }
   }
 }");

@@ -53,6 +53,49 @@ namespace MissionPlannerTests.OpsGCS
             Assert.AreEqual(73.4375, shot, 1e-6);
         }
 
+        private static SurveyCamera Gimbal(double tilt)
+        {
+            // 60° across, 16:9, as the page makes it from the field of view
+            var w = 20 * Math.Tan(30 * D2R);
+            return new SurveyCamera { Name = "g", Gimbal = true, TiltDeg = tilt, FocalMm = 10, SensorW = w, SensorH = w * 9 / 16, ImageW = 1920, ImageH = 1080 };
+        }
+
+        [TestMethod]
+        public void GimbalLookingAheadSeesATrapeziumInFront()
+        {
+            double w, h, gsd;
+            SurveyGrid.Footprint(Gimbal(90), 100, out w, out h, out gsd);
+            Assert.AreEqual(115.5, w, 0.1);                     // straight down: as any mapping camera
+            Assert.AreEqual(0, SurveyGrid.NearM(Gimbal(90), 100));
+            SurveyGrid.Footprint(Gimbal(30), 100, out w, out h, out gsd);
+            // half the picture is 18° high: from 48° to 12° below the horizon
+            Assert.AreEqual(90.1, SurveyGrid.NearM(Gimbal(30), 100), 0.5);
+            Assert.AreEqual(100 / Math.Tan(12 * D2R) - 100 / Math.Tan(48 * D2R), h, 4);
+            Assert.AreEqual(147.8, w, 1);                       // the near edge, its narrowest
+            Assert.AreEqual(2 * 115.5 / 1920 * 100, gsd, 0.05); // twice as far to the centre
+        }
+
+        [TestMethod]
+        public void GimbalLanesStartEarlierAndPointTheCameraFirst()
+        {
+            var o = new SurveyOptions { Camera = Gimbal(30), Angle = 0, StartFrom = "bl", Overlap = 50, Sidelap = 30, Alt = 100 };
+            var r = SurveyGrid.Build(Box(38.0, 22.5, 400, 1000), o, null, 100);
+            Assert.IsNull(r.Error);
+            var near = SurveyGrid.NearM(Gimbal(30), 100);
+            var s = r.Track.First(p => p.Tag == "S");
+            var e = r.Track.First(p => p.Tag == "E");
+            Assert.AreEqual(1000, D(s, e), 4);                  // as long as the area
+            Assert.AreEqual(-near, (s.Lat - 38.0) * MLat, 3);   // but begun that much before it
+            Assert.AreEqual(205, Cmds(r)[0]);
+            Assert.AreEqual(-30.0, (double)r.Items[0]["p1"]);
+            o.Pattern = "spiral";
+            StringAssert.Contains(SurveyGrid.Build(Box(38.0, 22.5, 400, 1000), o, null, 100).Error, "straight down");
+            // the page cannot ask for a nose that does not follow the lane
+            var j = JObject.Parse("{camForward:false, headingHold:90, camera:{name:'g',gimbal:true,tilt:30,flen:10,senw:11.5,senh:6.5,imgw:1920,imgh:1080}}");
+            var p2 = SurveyOptions.FromJson(j);
+            Assert.IsTrue(p2.CamForward && p2.HeadingHold == null && p2.Camera.Oblique);
+        }
+
         [TestMethod]
         public void LanesCoverTheAreaAtTheSpacingAsked()
         {

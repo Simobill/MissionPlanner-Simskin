@@ -105,6 +105,8 @@ namespace MissionPlanner.OpsGCS
                 var r = FleetSurvey.Build(SurveyArea(m["area"]), o, m.Value<double?>("gsdCm") ?? 0, Math.Max(0, m.Value<double?>("gapSec") ?? 60), fleet,
                     _cfg.PlanMinClearanceM, _cfg.SepHorzM, _cfg.SepVertM, SurveyGround);
                 reply = FleetSurvey.ToJson(r);
+                if (r.Conflicts.Count > 0)
+                    reply["gapOk"] = FleetSeparation.GapThatClears(r.Routes, r.Tracks, _cfg.SepHorzM, _cfg.SepVertM, Math.Max(0, m.Value<double?>("gapSec") ?? 60));
                 // heights are only as good as the terrain: the page asks again until the tiles are here
                 reply["terrainMissing"] = fleet.Any(v => !SurveyGround(v.HomeLat, v.HomeLon).HasValue) || SurveyArea(m["area"]).Any(p => !SurveyGround(p[0], p[1]).HasValue);
             }
@@ -139,8 +141,11 @@ namespace MissionPlanner.OpsGCS
                     };
                 }).ToList();
                 var tracks = routes.Select(r => FleetSeparation.Fly(r, SurveyGround)).ToList();
-                foreach (var p in FleetSeparation.ToJson(routes, tracks, FleetSeparation.Check(routes, tracks, _cfg.SepHorzM, _cfg.SepVertM)).Properties())
+                var conflicts = FleetSeparation.Check(routes, tracks, _cfg.SepHorzM, _cfg.SepVertM);
+                foreach (var p in FleetSeparation.ToJson(routes, tracks, conflicts).Properties())
                     reply[p.Name] = p.Value;
+                if (conflicts.Count > 0)
+                    reply["gapOk"] = FleetSeparation.GapThatClears(routes, tracks, _cfg.SepHorzM, _cfg.SepVertM, gap);
             }
             catch (Exception ex)
             {

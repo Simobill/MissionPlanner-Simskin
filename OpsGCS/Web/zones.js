@@ -172,6 +172,7 @@
   Ops.on('zonesData', function (m) {
     var sig = JSON.stringify(m.zones || []);
     Z.file = m.file;
+    if (Z.previous !== (m.previous || 0)) { Z.previous = m.previous || 0; listSig = ''; if (Ops.screen() === 'PLAN') renderList(); }
     if (sig === Z.sharedSig) return;
     Z.sharedSig = sig;
     Z.shared = (m.zones || []).map(norm);
@@ -519,6 +520,7 @@
     } else if (thr.length && legs.length) {
       add('pending', 'Threat reach waits for the terrain profile');
     }
+    if (strayFence(ctx.vehicle)) add('caution', ctx.vehicle.name + ' has a fence switched on from an earlier plan that is not shown here. Writing this mission removes it; Read brings it into the plan');
     var nf = Z.fence.filter(function (z) { return z.shape !== 'point'; }).length + nfz.filter(function (z) { return z.enforce; }).length;
     if (nf) add('ok', 'Fence: ' + nf + ' zone' + (nf > 1 ? 's' : '') + ' written with the mission' + (Z.opt.enable ? ' and enabled' : ' (left disabled)'));
     var nr = Z.fence.filter(function (z) { return z.kind === 'rally'; }).length;
@@ -526,6 +528,7 @@
     var ok = 0;
     all().forEach(function (z) { if (z.kind !== 'fence-return' && !st[z.id]) ok++; });
     if (ok && legs.length && !fails) add('ok', 'Route clear of ' + ok + ' zone' + (ok > 1 ? 's' : ''));
+    if (ctx.quiet) return fails;                  // another vehicle's draft: the map shows the one on screen
     var changedSt = JSON.stringify(st) !== JSON.stringify(Z.status);
     Z.status = st;
     if (changedSt) mapSig = '';
@@ -537,12 +540,20 @@
   function zoomFix(z) { return { label: 'Show', fn: function () { select(z.id); if (!Ops.flyZone.isOpen()) Ops.flyZone.open(selRow, 'zone'); map.fitBounds(bounds(z).pad(0.3)); } }; }
 
   // ---------------------------------------------------------------- what goes to the vehicle
-  function writeFence() {
+  /** A zone fence switched on in this vehicle while the plan has none: PLAN must not leave it there unseen (17 Dec). */
+  function strayFence(v) {
+    if (!v || !v.fence || Z.fence.some(function (z) { return z.kind !== 'rally'; })) return false;
+    return !Z.shared.some(function (z) { return z.kind === 'nfz' && z.enforce; });
+  }
+  function writeFence(v) {
     var zones = Z.fence.filter(function (z) { return z.kind !== 'rally'; }).map(clone);
     var rally = Z.fence.filter(function (z) { return z.kind === 'rally'; }).map(function (z) { return { lat: z.lat, lon: z.lon, alt: z.alt, name: z.name }; });
     Z.shared.filter(function (z) { return z.kind === 'nfz' && z.enforce; }).forEach(function (z) {
       var f = clone(z); f.kind = 'fence-out'; f.name = 'No-fly ' + z.name; zones.push(f);
     });
+    var stray = strayFence(v === undefined ? Ops.active() : v);
+    if (!zones.length && stray) return { clear: true, msg: { zones: [], rally: rally, clear: true, enable: false, altMax: null },
+      summary: 'none in this plan: the one on the vehicle is removed and switched off' + (rally.length ? ' · ' + rally.length + ' rally points' : '') };
     if (!zones.length && !rally.length) return null;
     var areas = zones.filter(function (z) { return z.kind !== 'fence-return'; }).length;
     var altMax = parseFloat(Z.opt.altMax);
@@ -671,7 +682,9 @@
             (cov ? '<span class="z-st">' + Math.round(cov.covered * 100) + '% reach</span>' : '') + '</button>';
         }).join('') : '<div class="z-empty">' + g[2] + '</div>') + '</div>';
     }).join('');
-    if (html !== listSig) { listSig = html; $('z-list').innerHTML = html; }
+    // a new start of the program begins with no zones (17 Dec); the last session's can be brought back
+    if (Z.previous > 0 && !Z.shared.length) html = '<div class="z-prev"><span>New start: the last session left ' + Z.previous + ' shared zone' + (Z.previous > 1 ? 's' : '') + '.</span><button class="pbtn sm" id="z-prev">Bring them back</button></div>' + html;
+    if (html !== listSig) { listSig = html; $('z-list').innerHTML = html; if ($('z-prev')) $('z-prev').onclick = function () { send({ type: 'zonesPrevious' }); }; }
     var n = all().length;
     $('z-tabcount').textContent = n ? n : '';
   }

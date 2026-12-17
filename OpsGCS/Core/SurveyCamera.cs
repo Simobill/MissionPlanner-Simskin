@@ -15,6 +15,20 @@ namespace MissionPlanner.OpsGCS.Core
         public double FocalMm, SensorW, SensorH, ImageW, ImageH;
         public bool User;                      // from the operator's cameras.xml, not the built-in list
 
+        /// <summary>A camera on a gimbal: the survey commands its angle at the start (DO_MOUNT_CONTROL).</summary>
+        public bool Gimbal;
+
+        /// <summary>Degrees below the horizon the camera looks, ahead of the aircraft. 90 = straight down, as a mapping camera.</summary>
+        public double TiltDeg = 90;
+
+        public bool Oblique
+        {
+            get { return TiltDeg < 89.5; }
+        }
+
+        /// <summary>Flatter than this the far edge of the picture is the horizon, and spacing photos by it means nothing.</summary>
+        public const double MinTiltDeg = 15;
+
         public bool Valid
         {
             get { return Ok(FocalMm, 5000) && Ok(SensorW, 1000) && Ok(SensorH, 1000) && Ok(ImageW, 1e6) && Ok(ImageH, 1e6); }
@@ -43,6 +57,9 @@ namespace MissionPlanner.OpsGCS.Core
                     FocalMm = o.Value<double?>("flen") ?? 0, SensorW = o.Value<double?>("senw") ?? 0, SensorH = o.Value<double?>("senh") ?? 0,
                     ImageW = o.Value<double?>("imgw") ?? 0, ImageH = o.Value<double?>("imgh") ?? 0
                 };
+                c.Gimbal = o.Value<bool?>("gimbal") == true;
+                if (c.Gimbal)
+                    c.TiltDeg = Math.Max(MinTiltDeg, Math.Min(90, o.Value<double?>("tilt") ?? 90));
                 return c.Valid ? c : null;
             }
             catch (FormatException)

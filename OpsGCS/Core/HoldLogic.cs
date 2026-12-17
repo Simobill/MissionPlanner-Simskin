@@ -18,7 +18,7 @@ namespace MissionPlanner.OpsGCS.Core
     }
 
     /// <summary>
-    /// PAUSE / RESUME and HOLD ALL rules. Pure: which vehicles can be paused, and which mode holds a vehicle at its
+    /// PAUSE / RESUME (HOLD) rules, and the mode LOITER uses. Pure: which vehicles can be paused, and which mode holds a vehicle at its
     /// present position when the autopilot refuses DO_PAUSE_CONTINUE (Copter 4.2+ accepts it in AUTO and GUIDED;
     /// other firmware may not).
     /// </summary>

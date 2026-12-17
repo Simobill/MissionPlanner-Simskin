@@ -200,7 +200,32 @@ One area flown by several different aircraft at once, all at the same ground res
 - **START:** in FLY select the vehicles and press START; they go in fleet order, PREFERENCES · START interval apart.
 - **Not covered:** wind in the endurance figure, replanning when a vehicle drops out, cross / corridor / spiral patterns.
 
-## Landing blocks (PLAN → MISSION → Landing; FLY LAND / LAND ALL)
+### Gimbal camera in a survey (17 Dec)
+- CAMERA → **Gimbal camera**: the field of view CAM draws (FLEET role `hfovDeg`, else PREFERENCES · CAMERA) and its assumed
+  angle (-30°), both editable; -90° is straight down. The image is taken as 1920 × 1080 until changed.
+- Looking ahead, the photo is a trapezium in front of the aircraft. Lane gap: from its near (narrowest) edge. Resolution:
+  at its centre. Lanes start earlier by the near distance, so the edge of the area is covered. No spiral, no held heading.
+- The first survey item is DO_MOUNT_CONTROL with the angle. Without a gimbal (MNT1_TYPE 0) the panel says so.
+
+### Write all (17 Dec)
+- The fleet plan strip has one **Write all N missions** button. Every draft is checked as strictly as the one on screen
+  (own terrain profile); one red item on any vehicle keeps the button locked unless an engineer overrides.
+- One hold-to-confirm lists every vehicle; the missions then go one after another and a failure does not stop the rest.
+- When the START interval is what breaks the separation, the check offers the shortest one that keeps it.
+
+## A new start (17 Dec)
+- Every start of the program opens each tab on its default screen and with no zones. What PREFERENCES sets, the basemap and
+  symbols, the vehicles' survey cameras and the SIM set-up are kept. The last session's shared zones wait in
+  `zones-previous.json`: PLAN → ZONES → **Bring them back**. The last draft is in Missions, as before.
+- SIM START clears the mission, fence and rally points the simulator kept from its last run, and switches its fence off.
+- A vehicle with a fence switched on that the plan does not show gets a caution; writing a plan without a fence removes it.
+
+## FLY bar (17 Dec)
+- HOLD, LOITER and LAND act on the selection (they were HOLD ALL and LAND ALL). The ALL chip in the fleet list selects
+  everyone. LOITER holds from any flying state, RETURN included: plane LOITER, copter BRAKE, rover HOLD, boat LOITER.
+- ORBIT is called ORBIT AT. MSN (map tools, FLY and PLAN) draws every vehicle's mission in its own colour.
+
+## Landing blocks (PLAN → MISSION → Landing; FLY LAND)
 
 Each airframe comes down its own way, as a **block** of mission items built from the aircraft's own parameters
 (`Core/LandingBlocks.cs`, mirrored in `Web/landing.js`; `node OpsGCS/tools/landing-check.js` runs the C# test cases
@@ -215,7 +240,7 @@ against the page's copy).
 
 - **Order:** mission → **primary** block (flown at the end; replaces a final RTL or an older landing) → **alternates**.
   Every flying block starts with DO_LAND_START placed where the block starts, because ArduPilot jumps to the
-  DO_LAND_START nearest the aircraft (Plane RTL_AUTOLAND 2, Copter Auto RTL and DO_LAND_START failsafes, LAND ALL).
+  DO_LAND_START nearest the aircraft (Plane RTL_AUTOLAND 2, Copter Auto RTL and DO_LAND_START failsafes, LAND).
   Alternates are reached only that way. Rovers have no DO_LAND_START, so one recovery point only.
 - **The tool:** airframe (the vehicle's own, or chosen), primary / alternate, site at home or picked on the map (drag
   the touchdown to move it), heading into the wind / as it comes in / set, field height against home, and the
@@ -226,11 +251,11 @@ against the page's copy).
   caution. Alternates are left out of the route line, endurance, leg lengths and cruise clearance (their approach legs
   still go red into terrain). The PLAN fixes and the survey's added landing use the same blocks; so does the fleet
   survey (fixed-wing and QuadPlane).
-- **FLY:** LAND / LAND ALL on a fixed-wing plane whose mission has no DO_LAND_START now adds the landing block at home
+- **FLY:** LAND on a fixed-wing plane whose mission has no DO_LAND_START now adds the landing block at home
   and flies it (`OpsGcsPlugin.Landing.cs`): into the wind (else as it comes in), proved clear of terrain from SRTM
   (pattern circle ≥ 30 m; approach at least half its planned height; other headings tried in 30° steps; missing terrain
   fails), appended after the mission's last item, then DO_LAND_START. The confirmation says so and draws it. If it
-  cannot be added: LAND ALL falls back to AUTOLAND, then RTL; LAND HERE is refused.
+  cannot be added, LAND falls back to AUTOLAND, then RTL, with a warning.
 
 ## Units with WEZ (PLAN → ZONES → + Unit)
 

@@ -9,8 +9,10 @@ using Newtonsoft.Json.Linq;
 namespace MissionPlanner.OpsGCS.Core
 {
     /// <summary>
-    /// The shared zone picture (no-fly and threat zones), kept in one JSON file so it survives restarts and
-    /// is the same for every mission and vehicle. Fence zones are not stored here: they belong to a mission.
+    /// The shared zone picture (no-fly and threat zones), one for every mission and vehicle, kept in one JSON file.
+    /// Every start of the program begins with an empty picture (owner's decision, 17 Dec): what the last session left
+    /// moves to zones-previous.json, from where the operator can bring it back. Fence zones are not stored here: they
+    /// belong to a mission.
     /// The page owns the format; this side keeps it as page JSON and maps it to <see cref="Zone"/> for checks.
     /// </summary>
     public class ZoneStore
@@ -23,6 +25,81 @@ namespace MissionPlanner.OpsGCS.Core
         public ZoneStore(string file)
         {
             File = file;
+        }
+
+        /// <summary>Where the last session's zones wait after <see cref="StartFresh"/>.</summary>
+        public string PreviousFile
+        {
+            get { return Path.Combine(Path.GetDirectoryName(File) ?? "", Path.GetFileNameWithoutExtension(File) + "-previous.json"); }
+        }
+
+        /// <summary>How many zones <see cref="RestorePrevious"/> would bring back.</summary>
+        public int PreviousCount { get; private set; }
+
+        /// <summary>
+        /// Reads what the last session left and empties the picture. The zones move to <see cref="PreviousFile"/>; a
+        /// session that left none does not overwrite the ones kept there. Returns how many were put aside.
+        /// </summary>
+        public int StartFresh()
+        {
+            Load();
+            lock (_lock)
+            {
+                var left = _zones;
+                if (left.Count > 0)
+                {
+                    try
+                    {
+                        Write(PreviousFile, left);
+                        Write(File, new JArray());
+                    }
+                    catch (Exception)
+                    {
+                        // the disk refused: this session still starts empty, and the files stay as they are
+                    }
+                }
+
+                _zones = new JArray();
+                Revision++;
+                PreviousCount = Read(PreviousFile).Count;
+                return left.Count;
+            }
+        }
+
+        /// <summary>Adds the last session's zones to the picture (those already in it, by id, are left as they are). Returns how many came back.</summary>
+        public int RestorePrevious()
+        {
+            lock (_lock)
+            {
+                var have = new HashSet<string>(_zones.OfType<JObject>().Select(z => (string)z["id"]));
+                var back = Read(PreviousFile).OfType<JObject>().Where(z => !have.Contains((string)z["id"])).ToList();
+                if (back.Count > 0)
+                    Save(new JArray(_zones.Concat(back)));
+                return back.Count;
+            }
+        }
+
+        private static JArray Read(string file)
+        {
+            try
+            {
+                return System.IO.File.Exists(file) ? Clean(JObject.Parse(System.IO.File.ReadAllText(file))["zones"] as JArray) : new JArray();
+            }
+            catch (Exception)
+            {
+                return new JArray();
+            }
+        }
+
+        private static void Write(string file, JArray zones)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            var tmp = file + ".tmp";
+            System.IO.File.WriteAllText(tmp, new JObject { ["version"] = 1, ["zones"] = zones }.ToString(Formatting.Indented));
+            if (System.IO.File.Exists(file))
+                System.IO.File.Replace(tmp, file, null);
+            else
+                System.IO.File.Move(tmp, file);
         }
 
         public void Load()
@@ -74,13 +151,7 @@ namespace MissionPlanner.OpsGCS.Core
             {
                 _zones = Clean(zones);
                 Revision++;
-                Directory.CreateDirectory(Path.GetDirectoryName(File));
-                var tmp = File + ".tmp";
-                System.IO.File.WriteAllText(tmp, new JObject { ["version"] = 1, ["zones"] = _zones }.ToString(Formatting.Indented));
-                if (System.IO.File.Exists(File))
-                    System.IO.File.Replace(tmp, File, null);
-                else
-                    System.IO.File.Move(tmp, File);
+                Write(File, _zones);
             }
         }
 

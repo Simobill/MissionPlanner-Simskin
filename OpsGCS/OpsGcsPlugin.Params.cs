@@ -65,7 +65,8 @@ namespace MissionPlanner.OpsGCS
                     ParamsRefresh(ParamRow(m));
                     return true;
                 case "paramSet":
-                    ParamSet(ParamRow(m), (string)m["name"], m.Value<double?>("value"));
+                    // exactly the vehicle named: never the selected one instead when the named one is gone
+                    ParamSet(FindRow((string)m["key"]), (string)m["key"], (string)m["name"], m.Value<double?>("value"));
                     return true;
                 case "paramsNative":
                     // Mission Planner's own config screens (calibration, tuning pages) for what is not on the web yet
@@ -154,11 +155,15 @@ namespace MissionPlanner.OpsGCS
             });
         }
 
-        private void ParamSet(FleetRow r, string name, double? value)
+        /// <summary>
+        /// The one way a page sets a parameter: PARAMETERS, PLAN's fixes (terrain following, landing), RETURN's fixes.
+        /// Engineer only, checked against the documented range and options. Answered with paramResult.
+        /// </summary>
+        private void ParamSet(FleetRow r, string key, string name, double? value)
         {
             Action<bool, string, bool> reply = (ok, text, needsReboot) => _web.Post(new JObject
             {
-                ["type"] = "paramResult", ["name"] = name, ["ok"] = ok, ["text"] = text, ["reboot"] = needsReboot,
+                ["type"] = "paramResult", ["key"] = key, ["name"] = name, ["ok"] = ok, ["text"] = text, ["reboot"] = needsReboot,
                 ["value"] = r != null && name != null && r.Mav.param.ContainsKey(name) ? (double?)r.Mav.param[name].Value : null
             });
             if (_role != OpsRole.Engineer)
@@ -167,9 +172,15 @@ namespace MissionPlanner.OpsGCS
                 return;
             }
 
-            if (r == null || string.IsNullOrEmpty(name) || !value.HasValue || !r.Mav.param.ContainsKey(name))
+            if (r == null || r.Snapshot == null || !r.Snapshot.Connected)
             {
-                reply(false, "Not written: unknown vehicle or parameter", false);
+                reply(false, "Not written: " + (r != null ? r.Name : "vehicle " + key) + " is not connected", false);
+                return;
+            }
+
+            if (string.IsNullOrEmpty(name) || !value.HasValue || double.IsNaN(value.Value) || !r.Mav.param.ContainsKey(name))
+            {
+                reply(false, "Not written: " + r.Name + " has no parameter " + name + " (or its parameters are still loading)", false);
                 return;
             }
 

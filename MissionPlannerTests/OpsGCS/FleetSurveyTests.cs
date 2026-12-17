@@ -197,6 +197,55 @@ namespace MissionPlannerTests.OpsGCS
         }
 
         [TestMethod]
+        public void LandingIsSizedFromTheVehiclesOwnParameters()
+        {
+            // 17 Dec: the survey ignored WP_LOITER_RAD, and PLAN then refused the approach it had made as too short
+            var j = JObject.Parse("{key:'1:1', name:'HAWK-1', airframe:'fw', cruise:22, enduranceMin:180, camera:{name:'x',flen:16,senw:23.5,senh:15.6,imgw:6000,imgh:4000}, home:{lat:38.0, lon:22.49}, landing:{WP_LOITER_RAD:300, AIRSPEED_CRUISE:22, vtol:false, touchdown:null}}");
+            var r = Run(Box(38.01, 22.5, 2000, 1500), 60, FleetSurvey.VehicleFromJson(j, Flat));
+            Assert.IsNull(r.Error);
+            var items = r.Vehicles[0].Items;
+            var land = items.Last(i => (int)i["cmd"] == 21);
+            var final = items.Last(i => (int)i["cmd"] == 16);
+            Assert.AreEqual(1200, FlightActions.DistanceM((double)final["lat"], (double)final["lon"], (double)land["lat"], (double)land["lon"]), 2);
+            Assert.AreEqual("p", (string)land["lb"]);
+            Assert.IsNull(items.First()["lb"]);
+        }
+
+        [TestMethod]
+        public void LongerStartIntervalClearsVehiclesThatFollowEachOther()
+        {
+            Func<string, FleetRoute> route = k => new FleetRoute
+            {
+                Key = k, Name = k, Airframe = "copter", Cruise = 10, HomeLat = 38.0, HomeLon = 22.5, HomeAmsl = 100,
+                Items = JArray.Parse("[{cmd:22,frame:3,lat:0,lon:0,alt:30},{cmd:16,frame:3,lat:38.03,lon:22.5,alt:100},{cmd:16,frame:3,lat:38.03,lon:22.6,alt:100},{cmd:20,frame:3,lat:0,lon:0,alt:0}]")
+            };
+            var rs = new[] { route("a"), route("b") };
+            rs[1].StartSec = 10;
+            var ts = rs.Select(x => FleetSeparation.Fly(x, Flat)).ToList();
+            Assert.IsTrue(FleetSeparation.Check(rs, ts, 150, 30).Count > 0);
+            var g = FleetSeparation.GapThatClears(rs, ts, 150, 30, 10);
+            Assert.IsTrue(g.HasValue && g > 10);
+            Assert.AreEqual(10, rs[1].StartSec);                // only tried, not changed
+            rs[1].StartSec = g.Value;
+            Assert.AreEqual(0, FleetSeparation.Check(rs, ts, 150, 30).Count);
+        }
+
+        [TestMethod]
+        public void GimbalCameraFliesLowerForTheSameResolution()
+        {
+            var down = V("1:1", "copter", 10, 60);
+            var ahead = V("2:1", "copter", 10, 60);
+            ahead.Camera.Gimbal = true;
+            ahead.Camera.TiltDeg = 30;
+            var r = FleetSurvey.Build(Box(38.01, 22.5, 1500, 1200), O(), 5, 60, new[] { down, ahead }, 60, 150, 30, Flat);
+            Assert.IsNull(r.Error);
+            Assert.AreEqual(down.AltM / 2, ahead.AltM, 0.2);    // sin 30°
+            var v = r.Vehicles.Single(x => x.Key == "2:1");
+            if (v.Used)
+                Assert.AreEqual(-30.0, (double)v.Items.Single(i => (int)i["cmd"] == 205)["p1"]);
+        }
+
+        [TestMethod]
         public void TimeInTheAirCountsHoldsSurveyPaceAndSpeedChanges()
         {
             var r = new FleetRoute { Airframe = "copter", Cruise = 10, HomeLat = 38, HomeLon = 22.5, HomeAmsl = 0 };

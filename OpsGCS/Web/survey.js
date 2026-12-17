@@ -16,14 +16,28 @@
     manual: false, laneM: 50, shotM: 50, overshoot1: 0, overshoot2: 0, leadIn1: 0, leadIn2: 0, startFrom: 'home', startPoint: 1,
     corridorW: 100, laps: 0, clockwiseLaps: 0, matchPerimeter: false, minLaneSep: 0, optimise: false,
     delay: 0, hold: false, holdDeg: 0, spline: false,
-    fleet: false, gsd: null,
+    fleet: false, gsd: null, gTilt: null,
     trigger: 'dist', breakStarts: true, repServo: 5, repPwm: 1100, repCycle: 2, setServo: 5, setLow: 1100, setHigh: 1900
   };
   // what belongs to one survey only and is not carried into the next
   var NOT_KEPT = ['angleMode', 'angle', 'speed', 'useSpeed', 'split', 'part', 'hold', 'holdDeg', 'startPoint', 'fleet'];
-  var FCOL = ['#C8F04B', '#5BC8F5', '#FF9F5B', '#D69BFF', '#5FE0B0', '#FF8FB1', '#FFE27A', '#9FB4FF'];   // one per vehicle, in fleet order
 
   var S = { open: false, id: null, name: '', isNew: true, pts: [], o: null, tab: 'simple', draw: null, res: null, resRev: -1, rev: 0, req: 0, cams: [], camName: '', importing: 0, n: 0, fv: {} };   // fv: fleet survey, by vehicle key {on, cam}
+
+  // ---------------------------------------------------------------- the gimbal camera (17 Dec)
+  // Instead of a mapping camera: the one CAM draws, with the same field of view (FLEET role, else PREFERENCES · CAMERA)
+  // and the same angle below the horizon. The host turns the angle into the photo's footprint, spacing and resolution
+  // and sends the gimbal there at the start of the survey. A field of view has no pixels: 1920 × 1080 unless changed.
+  var GIMBAL = 'Gimbal camera';
+  function camOf(v) { return v && v.cam || { fov: 60, pitch: -30, from: 'default' }; }
+  function gimbalCam(fov, pitch, imgw) {
+    var f = 10, w = 2 * f * Math.tan(fov / 2 * D2R), px = imgw || 1920;
+    return { name: GIMBAL, gimbal: true, fov: fov, tilt: Math.max(15, Math.min(90, -pitch)), flen: f, senw: w, senh: w * 9 / 16, imgw: px, imgh: Math.round(px * 9 / 16) };
+  }
+  function isGimbal(c) { return !!(c && c.gimbal); }
+  function oblique(c) { return isGimbal(c) && c.tilt < 89.5; }
+  function sinTilt(c) { return isGimbal(c) ? Math.sin(c.tilt * D2R) : 1; }
+  function mountNote(v) { var m = camOf(v).mount; return m === 0 || m === null && v && v.landing ? v.name + ' has no gimbal set up (MNT1_TYPE): the survey cannot point its camera.' : null; }
 
   function clone(x) { return JSON.parse(JSON.stringify(x)); }
   function act() { return Ops.active(); }
@@ -53,7 +67,8 @@
     S.id = 'sv' + Date.now().toString(36);
     S.fv = {};
     S.name = 'Survey ' + (PS.count() + 1);
-    S.isNew = true; S.pts = []; S.o = fresh(); S.res = null; S.tab = 'simple';
+    S.isNew = true; S.pts = []; S.kml = null; S.o = fresh();   // nothing of the last survey's area, imported shapes included
+    S.res = null; S.tab = 'simple';
     show();
     startDraw();
   }
@@ -135,7 +150,7 @@
   function vehOf(key) { return vehicles().filter(function (v) { return v.key === key; })[0]; }
   function nameOf(key) { var v = vehOf(key); return v ? v.name : key; }
   function frameOf(v) { return v.vclass === 'Copter' ? 'copter' : v.vclass === 'Plane' ? (v.landing && (v.landing.vtol || v.landing.Q_ENABLE > 0) ? 'quad' : 'fw') : v.vclass === 'Rover' ? 'rover' : ''; }
-  function colorOf(key) { var i = vehicles().map(function (v) { return v.key; }).indexOf(key); return FCOL[Math.max(0, i) % FCOL.length]; }
+  function colorOf(key) { return Ops.vehColor(key); }
   function startGap() { return Ops.multi ? Ops.multi.startSec : 60; }
   function myCams() { try { return JSON.parse(Ops.store('opsgcs.survey.cams') || '{}') || {}; } catch (e) { return {}; } }
   function fvOf(v) {
@@ -144,6 +159,8 @@
     return f;
   }
   function camByName(n) { var c = S.cams.filter(function (x) { return x.name === n; })[0]; return c ? { name: c.name, flen: c.flen, senw: c.senw, senh: c.senh, imgw: c.imgw, imgh: c.imgh } : null; }
+  function camFor(v) { var f = fvOf(v), c = camOf(v); return f.cam === GIMBAL ? gimbalCam(c.fov, S.o.gTilt != null ? S.o.gTilt : c.pitch) : camByName(f.cam); }
+  function anyGimbal() { return S.o.fleet && vehicles().some(function (v) { return fvOf(v).on && fvOf(v).cam === GIMBAL; }); }
   function requestFleet() {
     var o = S.o, id = ++S.req, vs = vehicles().filter(function (v) { return fvOf(v).on; });
     S.reqRev = S.rev;
@@ -154,7 +171,7 @@
         trigger: o.trigger, breakStarts: o.breakStarts, repServo: o.repServo, repPwm: o.repPwm, repCycle: o.repCycle, setServo: o.setServo, setLow: o.setLow, setHigh: o.setHigh },
       vehicles: vs.map(function (v) {
         var p = v.perf || {}, b = v.det && v.det.maxBank, h = v.home || Ops.planHome();
-        return { key: v.key, name: v.name, airframe: frameOf(v), camera: camByName(fvOf(v).cam), cruise: Ops.endu.cruiseOf(v), enduranceMin: p.enduranceMin, reservePct: Ops.endu.reservePct(v),
+        return { key: v.key, name: v.name, airframe: frameOf(v), camera: camFor(v), landing: v.landing || null, cruise: Ops.endu.cruiseOf(v), enduranceMin: p.enduranceMin, reservePct: Ops.endu.reservePct(v),
           ceilingM: p.ceilingM, linkRangeKm: p.linkRangeKm, bank: b >= 10 && b <= 70 ? b : 45, windFrom: v.windMs > 2 ? v.windFrom : null, home: h ? { lat: h.lat, lon: h.lon, alt: h.alt != null ? h.alt : null } : null };
       }) });
   }
@@ -173,7 +190,7 @@
       var say = no ? 'not an aircraft' : !f.on ? 'left out' : r ? r.used ? Math.round(r.areaM2 / S.res.areaM2 * 100) + ' % · ' + U.a(r.altM) + ' · ' + Ops.fmtDur(r.durSec) + ' of ' + Ops.fmtDur(r.usableSec) : r.why
         : !f.cam ? 'no survey camera chosen' : p.enduranceMin ? U.s(Ops.endu.cruiseOf(v), 0) + ' · ' + p.enduranceMin + ' min' : 'no endurance figure: give it a FLEET role';
       return '<div class="fv' + (r && !r.used ? ' out' : '') + '"><label class="chkrow"><input type="checkbox" data-fv="' + esc(v.key) + '" id="fv-' + esc(v.sysid) + '"' + (f.on && !no ? ' checked' : '') + (no ? ' disabled' : '') + '><i style="background:' + colorOf(v.key) + '"></i><b>' + esc(v.name) + '</b></label>' +
-        '<select data-fc="' + esc(v.key) + '" id="fc-' + esc(v.sysid) + '"' + (no || !f.on ? ' disabled' : '') + '><option value="">Choose its camera…</option>' + (f.cam && names.indexOf(f.cam) < 0 ? '<option value="' + esc(f.cam) + '" selected>' + esc(f.cam) + ' (not in the list)</option>' : '') +
+        '<select data-fc="' + esc(v.key) + '" id="fc-' + esc(v.sysid) + '"' + (no || !f.on ? ' disabled' : '') + '><option value="">Choose its camera…</option><option value="' + GIMBAL + '"' + (f.cam === GIMBAL ? ' selected' : '') + '>' + GIMBAL + ' · ' + camOf(v).fov + '° FOV</option>' + (f.cam && f.cam !== GIMBAL && names.indexOf(f.cam) < 0 ? '<option value="' + esc(f.cam) + '" selected>' + esc(f.cam) + ' (not in the list)</option>' : '') +
         names.map(function (c) { return '<option value="' + esc(c) + '"' + (c === f.cam ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select><span>' + esc(say) + '</span></div>';
     }).join('') + '</div>';
   }
@@ -305,6 +322,7 @@
       if (S.o.footprints && st.footW > 0) {
         var al = (S.o.camForward ? st.footH : st.footW) / 2, ac = (S.o.camForward ? st.footW : st.footH) / 2, held = S.o.hold && vclass() !== 'Plane';
         r.shots.slice(0, 600).forEach(function (s) {
+          if (oblique(S.o.camera)) { L.polygon(trapezium(s), { pane: 'svPane', renderer: cv, color: COL, weight: .5, opacity: .5, fillColor: COL, fillOpacity: .03, interactive: false }).addTo(lyr); return; }
           var h = held ? S.o.holdDeg : s[2], f = off(s, h, al), b = off(s, h, -al);
           L.polygon([off(f, h + 90, ac), off(f, h - 90, ac), off(b, h - 90, ac), off(b, h + 90, ac)], { pane: 'svPane', renderer: cv, color: COL, weight: .5, opacity: .5, fillColor: COL, fillOpacity: .05, interactive: false }).addTo(lyr);
         });
@@ -336,6 +354,13 @@
     });
   }
 
+  /** What an oblique photo taken at s sees on flat ground: ahead of the aircraft, wider at the far edge. */
+  function trapezium(s) {
+    var c = S.o.camera, t = c.tilt * D2R, half = Math.atan(c.senh / 2 / c.flen), H = S.res.stats.heightM, p = [s[0], s[1]];
+    var edge = function (a) { return { d: H / Math.tan(a), w: c.senw / 2 / c.flen * H / Math.sin(a) * Math.cos(half) }; };
+    var n = edge(t + half), f = edge(Math.max(5 * D2R, t - half)), a = off(p, s[2], n.d), b = off(p, s[2], f.d);
+    return [off(a, s[2] - 90, n.w), off(b, s[2] - 90, f.w), off(b, s[2] + 90, f.w), off(a, s[2] + 90, n.w)];
+  }
   function drawFleet(r) {
     if (r.left && r.left.length > 2) L.polygon(r.left, { pane: 'svPane', renderer: cv, color: '#E5484D', weight: 1.5, dashArray: '4 4', fillColor: '#E5484D', fillOpacity: .18, interactive: false }).addTo(lyr);
     r.vehicles.forEach(function (v) {
@@ -360,8 +385,9 @@
     if (o.fleet && S.tab === 'simple') return [
       f('gsd', 'GROUND RES. cm/px', { min: .1, max: 200, tip: 'The same for every vehicle: each flies at the height its own camera needs' }), f('frame', 'HEIGHTS', { t: 's', num: 1, o: [[10, 'Above terrain'], [3, 'Above home']] }),
       f('overlap', 'OVERLAP %', { min: 0, max: 95 }), f('sidelap', 'SIDELAP %', { min: 0, max: 95 }),
-      f('angleMode', 'LANE ANGLE', { t: 's', o: [['long', 'Longest side'], ['wind', 'Across the wind'], ['set', 'Set by hand']] }), f('camForward', 'Camera top forward', { t: 'c' }), angleRow()
-    ];
+      f('angleMode', 'LANE ANGLE', { t: 's', o: [['long', 'Longest side'], ['wind', 'Across the wind'], ['set', 'Set by hand']] }), f('camForward', 'Camera top forward', { t: 'c' }), angleRow(),
+      anyGimbal() ? f('gTilt', 'GIMBAL ANGLE ° (-90 = DOWN)', { min: -90, max: -15, w: 1, dflt: -30, tip: 'For every vehicle flying with its gimbal camera. CAM assumes the same angle' }) : null
+    ].filter(Boolean);
     if (o.fleet && S.tab === 'grid') return [
       f('overshoot1', 'OVERSHOOT, OUTBOUND', { u: 'a', min: -999 }), f('overshoot2', 'OVERSHOOT, RETURN', { u: 'a', min: -999 }), f('leadIn1', 'LEAD-IN, OUTBOUND', { u: 'a', min: -999 }), f('leadIn2', 'LEAD-IN, RETURN', { u: 'a', min: -999 }),
       { html: '<div class="sv-sec full">COPTERS</div>' }, f('delay', 'HOLD AT EACH WP s', { min: 0 }), f('spline', 'Spline lane entry', { t: 'c', dis: o.delay > 0 }), f('hold', 'Hold one heading', { t: 'c' }), f('holdDeg', 'HEADING °', { min: 0, max: 360, dis: !o.hold }),
@@ -372,8 +398,10 @@
       f('gsd', 'GROUND RES. cm/px', { calc: 1, min: .01, dis: !o.camera, tip: 'Type the resolution you need: the altitude follows' }),
       p === 'corridor' ? f('corridorW', 'CORRIDOR WIDTH', { u: 'a', min: 1 }) : f('angleMode', 'LANE ANGLE', { t: 's', o: [['long', 'Longest side'], ['wind', 'Across the wind'], ['set', 'Set by hand']] }),
       lanes ? angleRow() : null,
+      isGimbal(o.camera) ? f('gPitch', 'CAMERA ANGLE ° (-90 = DOWN)', { gim: 1, min: -90, max: -15, tip: 'Below the horizon, ahead of the aircraft. Starts at the angle CAM assumes' }) : null,
+      isGimbal(o.camera) ? f('gFov', 'FIELD OF VIEW °', { gim: 1, min: 5, max: 150, tip: 'From ' + camOf(act()).from }) : null,
       f('overlap', 'OVERLAP %', { min: 0, max: 95, dis: man }), f('sidelap', 'SIDELAP %', { min: 0, max: 95, dis: man }),
-      f('camForward', 'Camera top facing forward', { t: 'c', w: 1 }),
+      f('camForward', 'Camera top facing forward', { t: 'c', w: 1, dis: oblique(o.camera), force: oblique(o.camera) }),
       f('speed', 'FLYING SPEED', { u: 's', min: .1, w: 0 }), f('useSpeed', 'Set it in the mission', { t: 'c', tip: 'DO_CHANGE_SPEED before the survey, and back to the cruise speed after it' }),
       cls === 'Rover' ? null : f('ends', 'TAKE-OFF AND LANDING', { t: 's', w: 1, o: [['land', 'Add take-off and landing'], ['rtl', 'Add take-off and RTL'], ['none', 'Survey lanes only']], tip: 'Added only when the mission has none. The landing is the airframe\'s own: RTL for a copter, VTOL_LAND for a QuadPlane, an approach and LAND for a plane' }),
       f('split', 'SPLIT INTO PARTS', { min: 1, max: 300, int: 1, tip: 'One part per sortie or per vehicle' }), o.split > 1 ? f('part', 'PART TO ADD', { t: 's', num: 1, o: range(o.split) }) : { html: '<span></span>' },
@@ -393,10 +421,12 @@
       lanes && fw ? f('optimise', 'Optimise for distance', { t: 'c', tip: 'Choose the next lane from the end of the overshoot' }) : null,
       cop ? { html: '<div class="sv-sec full">COPTER</div>' } : null,
       cop ? f('delay', 'HOLD AT EACH WP s', { min: 0 }) : null, cop ? f('spline', 'Spline lane entry', { t: 'c', dis: o.delay > 0 }) : null,
-      cop ? f('hold', 'Hold one heading', { t: 'c' }) : null, cop ? f('holdDeg', 'HEADING °', { min: 0, max: 360, dis: !o.hold }) : null
+      cop ? f('hold', 'Hold one heading', { t: 'c', dis: oblique(o.camera) }) : null, cop ? f('holdDeg', 'HEADING °', { min: 0, max: 360, dis: !o.hold || oblique(o.camera) }) : null
     ];
     var c = o.camera || {}, t = o.trigger;
-    var figs = o.fleet ? [{ html: '<div class="hint">Each vehicle has its own camera, chosen in the list. To add one, switch to One vehicle, enter its figures here and save it.</div>' }] : [
+    var figs = o.fleet ? [{ html: '<div class="hint">Each vehicle has its own camera, chosen in the list. To add one, switch to One vehicle, enter its figures here and save it.</div>' }] : isGimbal(c) ? [
+      f('gFov', 'FIELD OF VIEW °', { gim: 1, min: 5, max: 150 }), f('gPitch', 'ANGLE ° (-90 = DOWN)', { gim: 1, min: -90, max: -15 }), f('gImgw', 'IMAGE WIDTH px', { gim: 1, min: 320, max: 20000, int: 1 }),
+      { html: '<div class="hint full">The resolution comes from the image width; 1920 px is assumed until you change it.</div>' }] : [
       f('flen', 'FOCAL LENGTH mm', { cam: 1 }), { html: '<span></span>' },
       f('senw', 'SENSOR WIDTH mm', { cam: 1 }), f('senh', 'SENSOR HEIGHT mm', { cam: 1 }),
       f('imgw', 'IMAGE WIDTH px', { cam: 1 }), f('imgh', 'IMAGE HEIGHT px', { cam: 1 }),
@@ -411,12 +441,14 @@
   }
   function angleRow() { return { html: '<label class="full sv-ang">ANGLE °<span><input type="range" min="0" max="359" step="1" id="sv-rng" value="' + Math.round(S.o.angle) + '"><input id="sv-angle" inputmode="decimal" value="' + Math.round(S.o.angle * 10) / 10 + '"></span></label>' }; }
   function range(n) { var r = []; for (var i = 1; i <= n; i++) r.push([i, i + ' of ' + n]); return r; }
-  function gsdAt(alt) { var c = S.o.camera; return c ? c.senh * alt / c.flen / c.imgh * 100 : null; }
+  function gsdAt(alt) { var c = S.o.camera; return c ? c.senh * alt / sinTilt(c) / c.flen / c.imgh * 100 : null; }
   function unitOf(x) { return x.u === 'a' ? ' ' + U.aL() : x.u === 's' ? ' ' + U.sL() : ''; }
   function shown(x) {
     var o = S.o, v;
     if (x.k === 'gsd' && !o.fleet) { v = S.res && S.res.ok && S.resRev === S.rev && o.frame === 0 ? S.res.stats.gsdCm : gsdAt(o.alt); return v == null ? '' : +v.toFixed(2); }
     if (x.cam) return o.camera ? o.camera[x.k] : '';
+    if (x.gim) return Math.round((x.k === 'gPitch' ? -o.camera.tilt : x.k === 'gFov' ? o.camera.fov : o.camera.imgw) * 10) / 10;
+    if (x.dflt != null && o[x.k] == null) return x.dflt;
     v = x.live && x.dis && S.res && S.res.ok ? S.res.stats[x.live] : o[x.k];
     if (x.u === 'a') v = U.aN(v); else if (x.u === 's') v = U.sN(v);
     return Math.round(v * 100) / 100;
@@ -446,9 +478,12 @@
         if (x.min != null) v = Math.max(x.min, v);
         if (x.max != null) v = Math.min(x.max, v);
         if (x.int) v = Math.round(v);
-        if (x.k === 'gsd' && !o.fleet) {
+        if (x.gim) {
+          var g = o.camera;
+          o.camera = gimbalCam(x.k === 'gFov' ? v : g.fov, x.k === 'gPitch' ? v : -g.tilt, x.k === 'gImgw' ? v : g.imgw);
+        } else if (x.k === 'gsd' && !o.fleet) {
           // the altitude that gives this resolution; for AMSL, on top of the ground it was worked out over
-          var h = v / 100 * o.camera.imgh * o.camera.flen / o.camera.senh, st = S.res && S.res.ok ? S.res.stats : null;
+          var h = v / 100 * o.camera.imgh * o.camera.flen / o.camera.senh * sinTilt(o.camera), st = S.res && S.res.ok ? S.res.stats : null;
           if (o.frame === 0 && !st) { sig = ''; render(); return; }
           o.alt = Math.max(1, Math.round((o.frame === 0 ? o.alt - st.heightM + h : h) * 10) / 10);
         } else if (x.cam) {
@@ -510,6 +545,8 @@
         skip < st.lanes / 2 ? ['Skip ' + skip + ' lane' + (skip > 1 ? 's' : '') + ' at each turn', function () { o.minLaneSep = skip; }] :
           ['Overshoot and lead-in ' + U.a(Math.ceil(turn / 2 / 10) * 10), function () { o.overshoot1 = o.overshoot2 = o.leadIn1 = o.leadIn2 = Math.ceil(turn / 2 / 10) * 10; }, o.overshoot1 >= turn / 2 - 10 && o.leadIn1 >= turn / 2 - 10]);
     }
+    if (oblique(o.camera)) add('The camera looks ahead at -' + Math.round(o.camera.tilt) + '°: the photos are oblique. Good for looking at things, not for a map or orthophoto.', ['Straight down (-90°)', function () { o.camera = gimbalCam(o.camera.fov, -90, o.camera.imgw); }]);
+    if (isGimbal(o.camera) && mountNote(act())) add(mountNote(act()));
     if (o.trigger !== 'none' && o.trigger !== 'servo' && st.shotM > 0 && st.shotM / o.speed < 1) add('A photo every ' + (st.shotM / o.speed).toFixed(1) + ' s: check the camera can keep up.');
     if (o.frame === 3 && st.aglMin == null && !st.terrainMissing) add('The height of home is not known yet: the height over the ground is not checked.');
     if (st.terrainMissing) add('Terrain data is incomplete here: overlap over high ground is not fully checked.');
@@ -525,7 +562,9 @@
     var r = S.res, w = [], used = r.vehicles.filter(function (v) { return v.used; }), add = function (t, fix, bad) { w.push({ t: t, fix: fix, bad: bad }); };
     var terrain = ['Follow the terrain', function () { S.o.frame = 10; }];
     if (r.leftM2 > 0) add('One battery each covers ' + Math.floor((1 - r.leftM2 / r.areaM2) * 100) + ' %. The red part is left: ' + (r.leftM2 / 1e6).toFixed(2) + ' km².', ['Coarser: ' + (S.o.gsd * 1.25).toFixed(1) + ' cm', function () { S.o.gsd = Math.round(S.o.gsd * 12.5) / 10; }]);
-    (r.conflicts || []).forEach(function (c) { add(nameOf(c.a) + ' and ' + nameOf(c.b) + ' may come within ' + U.d(c.h) + ' and ' + U.a(c.v) + ' of height at T+' + Ops.fmtDur(c.t) + '. Turn the lane angle, leave one out, or lengthen the START interval in PREFERENCES.', null, 1); });
+    (r.conflicts || []).forEach(function (c) { add(nameOf(c.a) + ' and ' + nameOf(c.b) + ' may come within ' + U.d(c.h) + ' and ' + U.a(c.v) + ' of height at T+' + Ops.fmtDur(c.t) + '. ' + (r.gapOk ? 'A longer START interval clears it.' : 'Turn the lane angle or leave one out.'), r.gapOk ? ['START ' + r.gapOk + ' s apart', function () { Ops.setStartGap(r.gapOk); }] : null, 1); });
+    if (anyGimbal() && (S.o.gTilt != null ? S.o.gTilt : -30) > -89.5) add('The gimbal cameras look ahead at ' + (S.o.gTilt != null ? S.o.gTilt : -30) + '°: oblique photos, not for a map.', ['Straight down (-90°)', function () { S.o.gTilt = -90; }]);
+    used.forEach(function (v) { var x = vehOf(v.key); if (x && fvOf(x).cam === GIMBAL && mountNote(x)) add(mountNote(x)); });
     used.forEach(function (v) {
       var o = vehOf(v.key), p = o && o.perf || {}, n = nameOf(v.key), every = o ? v.shotM / Ops.endu.cruiseOf(o) : 9;
       if (v.items.length > PS.max) add(n + ' would carry ' + v.items.length + ' items; a vehicle holds at most ' + PS.max + '.', S.o.trigger === 'digicam' ? ['Trigger by distance', function () { S.o.trigger = 'dist'; }] : null, 1);
@@ -548,7 +587,7 @@
   function camSelect() {
     var c = S.o.camera, names = S.cams.map(function (x) { return x.name; }), known = c && names.indexOf(c.name) >= 0;
     var group = function (l, list) { return list.length ? '<optgroup label="' + l + '">' + list.map(function (x) { return '<option value="n:' + esc(x.name) + '"' + (known && c.name === x.name ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</optgroup>' : ''; };
-    return '<label class="full">CAMERA<select id="sv-cam"><option value="">No camera: set the spacing by hand</option>' + (c && !known ? '<option value="c" selected>' + esc(c.name) + '</option>' : '') +
+    return '<label class="full">CAMERA<select id="sv-cam"><option value="">No camera: set the spacing by hand</option><option value="g"' + (isGimbal(c) ? ' selected' : '') + '>' + GIMBAL + ' · ' + camOf(act()).fov + '° FOV, ' + camOf(act()).pitch + '°</option>' + (c && !known && !isGimbal(c) ? '<option value="c" selected>' + esc(c.name) + '</option>' : '') +
       group('My cameras', S.cams.filter(function (x) { return x.user; })) + group('Built in', S.cams.filter(function (x) { return !x.user; })) + '</select></label>';
   }
   function render() {
@@ -630,7 +669,8 @@
       };
     });
     if ($('sv-cam')) $('sv-cam').onchange = function () {
-      if (this.value.indexOf('n:') === 0) pickCam(this.value.slice(2));
+      if (this.value === 'g') { var gc = camOf(act()); S.o.camera = gimbalCam(gc.fov, gc.pitch); S.o.manual = false; S.o.camForward = true; keep(); changed(); }
+      else if (this.value.indexOf('n:') === 0) pickCam(this.value.slice(2));
       else if (this.value === '') { if (S.res && S.res.ok) { S.o.laneM = S.res.stats.laneM; S.o.shotM = S.res.stats.shotM || S.o.shotM; } S.o.camera = null; S.o.footprints = false; S.tab = 'grid'; keep(); changed(); }
     };
     if ($('sv-done')) { $('sv-done').onclick = finishDraw; $('sv-undo').onclick = undoPoint; $('sv-stop').onclick = cancelDraw; }
@@ -674,7 +714,7 @@
       PS.putFleet(S.id, S.name, { pts: S.pts, o: S.o, fv: S.fv }, ps);
       S.isNew = false;
       close();
-      Ops.toast(S.name + ': ' + ps.length + (was ? ' missions made' : ' missions updated') + ', one for each vehicle. Check and write them one by one; Ctrl+Z undoes it.', 7000);
+      Ops.toast(S.name + ': ' + ps.length + (was ? ' missions made' : ' missions updated') + ', one for each vehicle. Write all sends them with one confirm; Ctrl+Z undoes it.', 7000);
       return;
     }
     var isNew = S.isNew, name = S.name, part = S.o.split > 1 ? ', part ' + S.o.part + ' of ' + S.o.split : '';
@@ -694,5 +734,8 @@
     }
     if (k !== lastV) { lastV = k; sig = ''; request(); render(); } });
 
-  Ops.survey = { edit: edit, close: close, takeImport: takeImport, isOpen: function () { return S.open; } };
+  Ops.survey = { edit: edit, close: close,
+    /** New mission: an area drawn and not yet added, or imported shapes, do not come back with the next survey. */
+    forget: function () { close(); S.id = null; S.pts = []; S.kml = null; S.res = null; S.isNew = true; },
+    takeImport: takeImport, isOpen: function () { return S.open; } };
 })();

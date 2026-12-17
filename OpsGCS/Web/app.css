@@ -276,7 +276,7 @@ button,select{font:inherit;color:inherit}
 .p-list .home .cmd{color:var(--ok)}
 .p-empty{padding:16px 14px;color:var(--muted);font-family:Inter,sans-serif;line-height:1.5}
 .p-actions{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--border)}
-.p-actions .pbtn:not(.sq){flex:1}
+.p-actions .pbtn:not(.sq){flex:1 1 0;min-width:0;padding:0 6px;white-space:nowrap}
 
 /* ---------------------------------------------------------------- checks + editor */
 .plan-right{border-left:1px solid var(--border);flex-direction:column;min-height:0;overflow:auto}
@@ -932,7 +932,6 @@ body.malerts-off #zonehits,body.malerts-off #terrhit.caution{display:none !impor
 #p-list .p-row.dragged{opacity:.45}
 #p-list .p-row.drop-above{box-shadow:inset 0 2px 0 var(--accent)}
 #p-list .p-row.drop-below{box-shadow:inset 0 -2px 0 var(--accent)}
-.p-draghint{font-size:11px;align-self:center;margin-left:auto}
 .mp-name{display:flex;flex-direction:column;gap:4px;padding:2px 14px 10px}
 .mp-name input{height:34px;width:100%;box-sizing:border-box;background:var(--raised);border:1px solid var(--border);border-radius:4px;color:var(--text);font:600 15px "Inter",sans-serif;padding:0 10px}
 .mp-name input:focus{outline:1px solid var(--accent);outline-offset:-1px}
@@ -1149,9 +1148,9 @@ circle.blink{animation:actpulse 1s steps(2,start) infinite}
 .al1.ok{border-left-color:var(--ok)}.al1.ok b{color:var(--ok)}
 
 /* CAM in the map tools */
-#camfov{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;font-size:9px;line-height:1}
-#camfov svg{width:18px;height:18px}
-#camfov.on{background:var(--accent);color:#0B1017;border-color:var(--accent)}
+#camfov,#msn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;font-size:9px;line-height:1}
+#camfov svg,#msn svg{width:18px;height:18px}
+#camfov.on,#msn.on{background:var(--accent);color:#0B1017;border-color:var(--accent)}
 #t-vs.overridden{opacity:.55}
 .fgroups{flex-wrap:wrap !important;overflow:visible}
 .selbar{box-sizing:border-box;width:100%;flex:0 0 100%}
@@ -1198,7 +1197,7 @@ circle.blink{animation:actpulse 1s steps(2,start) infinite}
 .sv-draw span{color:var(--soft)}
 .sv-draw .row{display:flex;gap:8px}
 .sv-draw .pbtn{flex:1;height:32px;padding:0 8px}
-.sv-foot{flex:none;max-height:44%;overflow:auto;border-top:1px solid var(--border);background:var(--deep)}
+.sv-foot{flex:none;max-height:34vh;overflow:auto;border-top:1px solid var(--border);background:var(--deep)}
 .sv-foot .hint{padding:10px 14px;color:var(--muted);font-size:12px}
 .sv-st{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:3px 8px;padding:9px 14px;font-size:11px}
 .sv-st span{color:var(--muted);font-weight:600;white-space:nowrap}
@@ -1240,6 +1239,11 @@ circle.blink{animation:actpulse 1s steps(2,start) infinite}
 .flp-v span{font:11px 'JetBrains Mono',monospace;color:var(--soft)}
 .flp-v.off span{color:var(--caution)}
 .flp-a{display:flex;gap:6px;margin-top:8px}
+#lb-par{display:block;width:100%;margin-top:8px;padding:6px 10px;background:none;border:1px solid var(--caution);border-radius:4px;color:var(--caution);font-weight:600;cursor:pointer;text-align:left}
+.flp-all{width:100%;margin-top:8px;height:36px}
+.flp-v em.bad{font-style:normal;color:var(--warning)}
+.z-prev{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);font-size:12px;line-height:1.4;color:var(--soft)}
+.z-prev span{flex:1}
 .flp-n{margin-top:8px;font-size:12px;line-height:1.4;color:var(--soft)}
 
 /* LANDING (landing.js): landing blocks, primary and alternates */
@@ -1250,3 +1254,8 @@ circle.blink{animation:actpulse 1s steps(2,start) infinite}
 .lb-figs span{color:var(--muted)}
 .lb-items{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 14px 10px;border-top:1px solid var(--border);font-size:11px;color:var(--soft)}
 #l-fly .sv-foot .chk{margin:6px 14px;font-size:12px;line-height:1.4}
+/* 17 Dec: the bar stays inside the map and clear of the map tools; on a narrow window its groups wrap to a second row */
+.modebar{width:max-content;max-width:calc(100% - 132px);flex-wrap:wrap;justify-content:center}
+.map-tools{flex-wrap:wrap;align-content:flex-start;max-height:calc(100% - 24px)}   /* a low window: a second column, never cut off */
+.modebar .who.set{max-width:170px}
+@media (max-width:1500px){.modebar button{min-width:60px;padding:0 8px;font-size:12px}.modebar .who{padding:0 8px}.modebar .vbg+.vbg{margin-left:2px;padding-left:2px}}

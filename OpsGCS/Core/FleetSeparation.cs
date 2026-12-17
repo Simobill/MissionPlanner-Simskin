@@ -174,6 +174,32 @@ namespace MissionPlanner.OpsGCS.Core
             return Check(routes, routes.Select(r => Fly(r, ground)).ToList(), sepH, sepV);
         }
 
+        /// <summary>
+        /// The shortest START interval over gapSec that keeps every pair apart, from the steps tried; null when none does
+        /// (the routes themselves cross) or when the present one already does.
+        /// </summary>
+        public static double? GapThatClears(IList<FleetRoute> routes, IList<Track> tracks, double sepH, double sepV, double gapSec)
+        {
+            var keep = routes.Select(r => r.StartSec).ToList();
+            try
+            {
+                foreach (var g in new[] { 20.0, 30, 45, 60, 90, 120, 180 }.Where(x => x > gapSec))
+                {
+                    for (int i = 0; i < routes.Count; i++)
+                        routes[i].StartSec = i * g;
+                    if (Check(routes, tracks, sepH, sepV).Count == 0)
+                        return g;
+                }
+
+                return null;
+            }
+            finally
+            {
+                for (int i = 0; i < routes.Count; i++)
+                    routes[i].StartSec = keep[i];
+            }
+        }
+
         public static List<FleetConflict> Check(IList<FleetRoute> routes, IList<Track> tracks, double sepH, double sepV)
         {
             var outp = new List<FleetConflict>();

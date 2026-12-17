@@ -140,6 +140,8 @@ namespace MissionPlanner.OpsGCS.Core
                 case "pause":
                 case "hold":
                     return new[] { TaskStateKind.Paused, TaskStateKind.Holding };
+                case "loiter":
+                    return new[] { TaskStateKind.Holding };
                 case "goto":
                     return new[] { TaskStateKind.GoingTo };
                 case "orbit":

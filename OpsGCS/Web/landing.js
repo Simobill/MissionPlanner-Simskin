@@ -4,7 +4,7 @@
 
    Order in a mission: the mission, then the PRIMARY block (flown at the end), then ALTERNATE blocks. Every flying block
    starts with DO_LAND_START at the point where the block starts: ArduPilot jumps to the DO_LAND_START nearest the
-   aircraft (Plane RTL_AUTOLAND, Copter Auto RTL and failsafes, LAND ALL here), so an alternate is reached only that way.
+   aircraft (Plane RTL_AUTOLAND, Copter Auto RTL and failsafes, LAND here), so an alternate is reached only that way.
      fw      DO_LAND_START · LOITER_TO_ALT (down to the pattern height, leaves on the tangent) · final WP · NAV_LAND
      quad    DO_LAND_START · entry WP into the wind · VTOL_LAND
      copter  DO_LAND_START · WP over the pad (2 s) · NAV_LAND (p2 precision landing)
@@ -220,7 +220,11 @@
       b.notes.forEach(function (n) { rows.push(chk('ok', n)); });
     }
     advice().forEach(function (x) { rows.push(chk(x[0], x[1])); });
+    // the parameters it wants, with one button (17 Dec); the block itself is added with or without them
+    var want = act() && act().connected && Ops.planLandingParams ? Ops.planLandingParams(act()) : [];
+    if (want.length) rows.push('<button class="fix" id="lb-par">Set ' + esc(want.map(function (p) { return p.name + ' ' + p.value; }).join(', ')) + ' on ' + esc(act().name) + '</button>');
     $('lb-foot').innerHTML = rows.join('');
+    if ($('lb-par')) $('lb-par').onclick = function () { Ops.planSetLandingParams(want); };
     var blocked = !b || (S.role === 'alternate' && (!flies() || !info.primary || info.primary.cmd === 20));
     $('lb-add').disabled = blocked;
     $('lb-add').textContent = S.role === 'alternate' ? 'Add alternate' : info.primary ? 'Replace landing' : 'Add landing';

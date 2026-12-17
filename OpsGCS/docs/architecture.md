@@ -37,15 +37,15 @@ the user-facing feature reference is `../README.md`.
 ## Commands
 - Every vehicle command and mission write needs a 1.5 s hold-to-confirm naming the target vehicle; the host
   re-validates the key and acts only on that vehicle.
-- Operational verbs (CONTINUE, PAUSE/RESUME, GO TO, ORBIT, LOOK AT, RETURN, LAND HERE, LAND AT, HOLD ALL, LAND ALL)
+- Operational verbs (CONTINUE, PAUSE/RESUME, GO TO, ORBIT, LOOK AT, RETURN, LAND, LAND AT, HOLD, LOITER)
   are translated to MAVLink by `commands.json` (`Core/CommandTable.cs`, versioned and upgraded with a backup), with
   per-class rules and a task-state layer (`Core/TaskState.cs`) that separates commands from vehicle state.
-- GO TO, ORBIT and LOOK AT pick their map point only by a 1.5 s hold on the map, masked by terrain
+- GO TO, ORBIT AT and LOOK AT pick their map point only by a 1.5 s hold on the map, masked by terrain
   (`Core/GotoMask.cs`). The right-click map menu was removed on 14 Dec.
 - Multi-vehicle interim behaviour (`Core/MultiPlan.cs`): GO TO spreads vehicles round the point, RETURN goes via
   GUIDED to home at altitudes stacked 50 ft apart then RTL, START is staggered 1 min. Onboard Lua swarming later.
-- Exceptions to the one-vehicle confirm: SYNC START / HOLD ALL / LAND ALL (one confirm listing every vehicle;
-  LAND ALL is two-stage) and the automatic terrain escape (below).
+- Exceptions to the one-vehicle confirm: START / HOLD / LOITER / LAND on a selection, and PLAN Write all (one confirm listing every vehicle;
+  LAND is two-stage) and the automatic terrain escape (below).
 - Flight actions (ARM/DISARM, WP, SPEED, ALT, ORBIT R, RTL ALT, TAKEOFF; engineer FORCE ARM/DISARM, REBOOT,
   CAL BARO): rules in `Core/FlightActions.cs`, mirrored in `Web/actions.js`; the host decides.
 
@@ -114,7 +114,12 @@ the user-facing feature reference is `../README.md`.
   RTL terrain following.
 
 ## Zones, KML, symbols
-- Shared zone store (`zones.json`): fence, no-fly, keep-in/out, threats (presets with notional ranges), APP-6 units
+- Parameters: one path for every page (`paramSet` → `OpsGcsPlugin.Params`), engineer only, checked against the documented
+  range. Until 17 Dec a five-name whitelist in Actions caught every `paramSet` first and refused PARAMETERS' writes.
+- `routes {on}` → state `routes {ver, list[{key, name, n, unread, pts}]}` (MSN); `planCleared {keys}` after a SIM start;
+  vehicle state `fence` (a fence switched on in the vehicle) and `cam {fov, pitch, from, mount}`.
+- The page address carries `?s=<id>`, one per start of the program: a new id resets the view state, a page reload keeps it.
+- Shared zone store (`zones.json`, emptied at each start into `zones-previous.json`): fence, no-fly, keep-in/out, threats (presets with notional ranges), APP-6 units
   (squad to battalion, 16 types, ground and air WEZ), ROIs (convertible to a threat).
 - KML/KMZ import with a review step (`Core/KmlImport.cs`): polygons with holes, circles from regular rings, no-fly
   bands from extruded geometry or ExtendedData.

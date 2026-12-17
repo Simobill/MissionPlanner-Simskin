@@ -125,6 +125,38 @@ namespace MissionPlannerTests.OpsGCS
         }
 
         [TestMethod]
+        public void NewStartIsEmptyAndTheLastSessionComesBackOnRequest()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "opsgcs-zones-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var file = Path.Combine(dir, "zones.json");
+                new ZoneStore(file).Save(JArray.Parse("[{id:'a', kind:'nfz', shape:'circle', name:'Airfield', lat:38, lon:23, radius:3000}]"));
+
+                var s = new ZoneStore(file);
+                Assert.AreEqual(1, s.StartFresh());
+                Assert.AreEqual(0, s.Zones().Count);
+                Assert.AreEqual(1, s.PreviousCount);
+
+                // a session without zones does not lose the ones kept from the session before
+                s = new ZoneStore(file);
+                Assert.AreEqual(0, s.StartFresh());
+                Assert.AreEqual(1, s.PreviousCount);
+
+                s.Save(JArray.Parse("[{id:'b', kind:'nfz', shape:'circle', name:'New', lat:38.2, lon:23, radius:500}]"));
+                Assert.AreEqual(1, s.RestorePrevious());
+                Assert.AreEqual(2, s.Zones().Count);
+                Assert.AreEqual(0, s.RestorePrevious());        // already there
+                Assert.AreEqual(2, s.Zones().Count);
+            }
+            finally
+            {
+                if (Directory.Exists(dir))
+                    Directory.Delete(dir, true);
+            }
+        }
+
+        [TestMethod]
         public void StoreKeepsOnlySharedZones()
         {
             var dir = Path.Combine(Path.GetTempPath(), "opsgcs-zones-" + Guid.NewGuid().ToString("N"));

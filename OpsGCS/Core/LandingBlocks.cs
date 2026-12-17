@@ -11,7 +11,7 @@ namespace MissionPlanner.OpsGCS.Core
     ///
     /// Order in a mission: the mission body, then the primary block (flown at the end of the mission), then any alternate
     /// blocks. Every flying block starts with DO_LAND_START, placed where the block starts, because ArduPilot jumps to the
-    /// DO_LAND_START nearest the aircraft (RTL_AUTOLAND on Plane, Auto RTL and failsafes on Copter, LAND ALL here). An
+    /// DO_LAND_START nearest the aircraft (RTL_AUTOLAND on Plane, Auto RTL and failsafes on Copter, LAND here). An
     /// alternate after the primary's touchdown is reached only that way, never by the normal mission flow.
     ///
     ///   fw      DO_LAND_START · LOITER_TO_ALT (down to the pattern height, leaves on the tangent) · final approach WP ·

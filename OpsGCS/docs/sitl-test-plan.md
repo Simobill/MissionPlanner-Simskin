@@ -23,8 +23,8 @@ Record failures as issues with the build sha.
 
 ## 3. FLY actions and verbs
 - [ ] ARM/DISARM (disarm refused airborne), TAKEOFF (copter), SPEED, ALT, WP SET, ORBIT R, RTL ALT.
-- [ ] Mode bar: CONTINUE, PAUSE/RESUME, GO TO (map hold with mask), ORBIT, LOOK AT, RETURN, LAND HERE, LAND AT,
-      HOLD ALL, LAND ALL (two-stage). Disabled verbs on a grounded, disarmed vehicle (bug B4).
+- [ ] Mode bar: CONTINUE, PAUSE/RESUME, GO TO (map hold with mask), ORBIT AT, LOOK AT, RETURN, LAND AT,
+      HOLD, LOITER, LAND (two-stage) on one vehicle and on a selection. Disabled verbs on a grounded, disarmed vehicle (bug B4).
 - [ ] "Change mode…" lists the selected vehicle's own modes (bug B3).
 - [ ] No right-click menu on the FLY map.
 
@@ -68,6 +68,17 @@ Record failures as issues with the build sha.
 - [ ] Plane go-around: DO_GO_AROUND during the final → climbs to the abort altitude, flies the block again.
 - [ ] Two alternates (plane, RTL_AUTOLAND 2): RTL near each one → it flies that block, not the home one.
 - [ ] Copter: Auto RTL near an alternate pad → flies that block; QuadPlane: VTOL_LAND entry into the wind, slows, lands.
-- [ ] FLY LAND HERE on a plane whose mission has no DO_LAND_START: block added after the last item, DO_LAND_START taken,
+- [ ] FLY LAND on a plane whose mission has no DO_LAND_START: block added after the last item, DO_LAND_START taken,
       lands. Repeat with a hill under the pattern (SIM home beside terrain): another heading or refusal, never a block into terrain.
-- [ ] LAND ALL with that plane and a copter: the plane gets its block, the copter lands where it is.
+- [ ] LAND on that plane and a copter selected together: the plane gets its block, the copter lands where it is.
+
+## 11. New start, fleet write, LOITER, gimbal survey (17 Dec)
+- [ ] Draw a no-fly zone and a fence, write, close the program, start it: no zones, FLY first, panels at their defaults;
+      ZONES offers the last session's zones and brings them back.
+- [ ] SIM: write a mission with a fence, STOP, START without Wipe: no fence or mission on the vehicle (FENCE_ENABLE 0), console says so.
+- [ ] PARAMETERS: change one outside the old list (e.g. WP_LOITER_RAD) and read it back.
+- [ ] Fleet survey with WP_LOITER_RAD 300: the landing passes its check; "Set them on the whole fleet plan" sets RTL_AUTOLAND 2.
+- [ ] Write all to 2-4 vehicles; read one back and compare. Cut one link during the write: the others still get theirs.
+- [ ] LOITER from MISSION, RETURN and ORBIT AT on a plane, a copter and a hovering QuadPlane; CONTINUE rejoins the mission.
+- [ ] LAND on two planes without a landing in their missions: both get a block, one after the other.
+- [ ] Gimbal survey with a simulated mount (MNT1_TYPE 1): the pitch goes to the angle at the first item.

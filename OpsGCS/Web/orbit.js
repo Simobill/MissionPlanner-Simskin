@@ -57,7 +57,7 @@
       ['How', v.vclass === 'Plane' ? 'GUIDED to the centre; circles at the radius' : 'GUIDED to the circle edge, face the centre, then CIRCLE']];
     if (reachM > 0 && r < reachM) facts.push(['WARNING', 'Orbit is inside this threat\'s reach (' + U.a(reachM) + ')', 'warning']);
     Ops.confirmHold({
-      title: 'Orbit ' + (name || 'this point'), veh: v.name, facts: facts, hold: 'Hold to send ORBIT', vdet: vdet(v),
+      title: 'Orbit ' + (name || 'this point'), veh: v.name, facts: facts, hold: 'Hold to send ORBIT AT', vdet: vdet(v),
       onConfirm: function () { if (Ops.orbitSent) Ops.orbitSent(v.key, ll.lat, ll.lng, r); sendVerb(v, 'orbit', { lat: ll.lat, lon: ll.lng, value: r, alt: alt, cam: true }, 'orbit'); },
       onCancel: function () { marks.clearLayers(); }
     });
@@ -131,7 +131,7 @@
       var d = ' data-lat="' + t.lat + '" data-lon="' + t.lon + '" data-name="' + esc(t.name) + '" data-reach="' + (t.reachM || 0) + '"';
       html += '<div class="tg"><span><b>' + esc(t.name) + '</b><small>' + esc(t.kind) + ' · ' + Ops.fmtDist(t.distM) + ' · ' + los +
         (t.reachM > 0 ? ' · reach ' + U.a(t.reachM) : '') + '</small></span>' +
-        (air(v) && tgAt.only !== 'cam' ? '<button data-a="orbit"' + d + '>ORBIT</button>' : '<span></span>') + (tgAt.only !== 'orbit' ? '<button data-a="cam"' + d + '>LOOK AT</button>' : '<span></span>') + '</div>';
+        (air(v) && tgAt.only !== 'cam' ? '<button data-a="orbit"' + d + '>ORBIT AT</button>' : '<span></span>') + (tgAt.only !== 'orbit' ? '<button data-a="cam"' + d + '>LOOK AT</button>' : '<span></span>') + '</div>';
     });
     // keep the menu above the mode bar
     menu.innerHTML = html;

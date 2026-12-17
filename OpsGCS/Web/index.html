@@ -67,14 +67,13 @@
     </div>
     <div class="i-pane"><div class="p-fleet" id="p-fleet" hidden></div></div>
     <div class="sec-title row i-pane"><span id="p-count">ITEMS · 0</span><span class="p-total mono" id="p-total"></span></div>
-    <div class="p-row p-head mono i-pane"><span>#</span><span>COMMAND</span><span id="p-h-alt">ALT m</span><span id="p-h-leg">LEG km</span></div>
+    <div class="p-row p-head mono i-pane" title="Drag a row to reorder the items"><span>#</span><span>COMMAND</span><span id="p-h-alt">ALT m</span><span id="p-h-leg">LEG km</span></div>
     <div class="p-list mono i-pane" id="p-list"></div>
     <div class="p-actions i-pane">
       <button id="p-add" class="pbtn">Add item</button>
       <button id="p-survey" class="pbtn" title="Survey an area: lanes, overlaps, camera and trigger. With an item of a survey selected, edits that survey">Survey</button>
       <button id="p-landing" class="pbtn" title="Landing block for this airframe: primary at the end of the mission, or an alternate the vehicle can divert to (DO_LAND_START)">Landing</button>
       <button id="p-del" class="pbtn" title="Delete (Del)">Delete</button>
-      <span class="p-draghint muted">Drag a row to reorder</span>
     </div>
   </aside>
 
@@ -102,6 +101,7 @@
       <button id="orient" class="small fly-only" aria-pressed="false" title="Map orientation: north up. Click for vehicle up."><svg width="22" height="22" viewBox="-11 -11 22 22" aria-hidden="true"><g id="orient-needle"><path d="M0 -10 L4 1 L-4 1Z" fill="#E5484D"/><path d="M0 10 L4 1 L-4 1Z" fill="#8A96A6"/></g></svg><span id="orient-txt">N</span></button>
       <button id="p-addmode" class="small plan-only" aria-pressed="false" title="Click the map to add waypoints (Esc to stop)">+WP</button>
       <button id="camfov" class="small fly-only" aria-pressed="false" title="Camera field of view of every selected vehicle, on or off. While on it is the only field of view drawn (the viewshed turns off)."><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7.5h4l1.6-2.5h6.8L17 7.5h4V19H3z"/><circle cx="12" cy="13" r="3.6"/></svg><span>CAM</span></button>
+      <button id="msn" class="small" aria-pressed="false" title="Missions of every vehicle on the map, each in its own colour, on or off. Off: the selected vehicle's only."><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 19 9 8l6 6 5-9"/><circle cx="4" cy="19" r="1.8"/><circle cx="20" cy="5" r="1.8"/></svg><span>MSN</span></button>
       <button id="xy" class="small" aria-pressed="false" title="ROI tool: the cursor's coordinates (WGS84 · EPSG:2100 · MGRS). Click the map to pin a point, then add it as an ROI.">ROI</button>
     </div>
     <div class="xhair" id="xhair" hidden aria-hidden="true"><div class="xh-h" id="xh-h"></div><div class="xh-v" id="xh-v"></div></div>
@@ -138,6 +138,7 @@
         <div class="sim-coord" id="sim-coord" hidden><input id="sim-ll" class="mono" placeholder="lat, lon  e.g. 37.9364, 23.9445" autocomplete="off" spellcheck="false"><button id="sim-ll-ok" class="pbtn sm">Set</button></div>
         <div class="hint">Drag the S marker to move it. More vehicles line up 20 m apart, to the right of the heading.</div>
         <label class="chkrow"><input type="checkbox" id="sim-wipe"> Wipe saved parameters (start from the defaults)</label>
+        <div class="hint">Each start clears the mission, fence and rally points of the last run. Other parameters stay unless wiped.</div>
         <div class="sim-act"><button id="sim-start" class="sim-go">START</button><button id="sim-stop" class="pbtn">STOP</button></div>
         <div class="sim-status" id="sim-status">Idle</div>
         <div class="sim-lbl">CONSOLE</div>
@@ -323,7 +324,7 @@
             <label>Time limit on hold<select id="hl-min"><option value="0">no limit</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label>
             <label>Battery limit on hold<select id="hl-batt"><option value="0">none</option><option value="20">20 %</option><option value="25">25 %</option><option value="30">30 %</option><option value="40">40 %</option><option value="50">50 %</option></select></label>
             <label>At the limit<select id="hl-act"><option value="ask">ask: RETURN or keep holding</option><option value="rtl">send RETURN by itself</option></select></label>
-            <div class="hint">Counts from PAUSE or HOLD ALL. Keep holding restarts the time limit.</div>
+            <div class="hint">Counts from HOLD. Keep holding restarts the time limit.</div>
           </div>
         </div>
         <div class="pf-card"><div class="pf-t">ADS-B TRAFFIC <span class="pf-tag" id="tr-tag"></span></div>

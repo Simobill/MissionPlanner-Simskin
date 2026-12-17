@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using MissionPlanner.ArduPilot;
 using MissionPlanner.Controls;
 using MissionPlanner.OpsGCS.Core;
 using MissionPlanner.Utilities;
@@ -265,6 +266,7 @@ namespace MissionPlanner.OpsGCS
                     await Task.Delay(300).ConfigureAwait(false);
                 }
 
+                await SimClean(plan).ConfigureAwait(false);
                 SimSay("running", model.Label + " × " + plan.Count + " running" + (r.Speedup > 1 ? " at ×" + r.Speedup : "") +
                                   ". Vehicles appear in FLEET as their links open.");
             }
@@ -277,6 +279,76 @@ namespace MissionPlanner.OpsGCS
             {
                 Interlocked.Exchange(ref _simBusy, 0);
             }
+        }
+
+        /// <summary>
+        /// The simulator keeps its mission, fence and rally points in a file between runs, so a restart brought back
+        /// zones that PLAN, which starts empty, did not show (17 Dec). Each vehicle gets them cleared and the fence
+        /// switched off once its parameters are in. Its other parameters stay (the Wipe box resets those).
+        /// </summary>
+        private async Task SimClean(List<SimInstance> plan)
+        {
+            var cleared = new List<string>();
+            foreach (var inst in plan)
+            {
+                var want = LinkSpec.MakeKey(Core.LinkKind.Tcp, null, "127.0.0.1", inst.TcpPort);
+                MAVLinkInterface port = null;
+                MAVState mav = null;
+                // the link opens and the parameters load on their own; give a slow laptop time
+                for (var i = 0; i < 120; i++)
+                {
+                    lock (_simLock)
+                        if (_simProcs.All(t => t.Item1 != inst))
+                            return;                                     // stopped meanwhile
+                    port = OpenPorts().FirstOrDefault(p => IsOpen(p) && LinkKey(p.BaseStream) == want);
+                    mav = port == null ? null : port.MAVlist.ToArray().FirstOrDefault(v => v != null && v.sysid == inst.SysId && VehicleTypes.Contains(v.aptype));
+                    if (mav != null && mav.param.TotalReported > 0 && mav.param.Count >= mav.param.TotalReported)
+                        break;
+                    await Task.Delay(500).ConfigureAwait(false);
+                }
+
+                if (mav == null)
+                {
+                    SimSay(null, "#" + (inst.Index + 1) + " did not connect: what its last run left on it was not cleared");
+                    continue;
+                }
+
+                for (var i = 0; _planBusy && i < 60; i++)
+                    await Task.Delay(500).ConfigureAwait(false);
+                _planBusy = true;                                       // no PLAN write between the clearing steps
+                try
+                {
+                    SimSay("connecting", "Clearing the last run's mission and fence from #" + (inst.Index + 1));
+                    uint sys = mav.sysid;
+                    byte comp = mav.compid;
+                    var types = new List<MAVLink.MAV_MISSION_TYPE> { MAVLink.MAV_MISSION_TYPE.MISSION };
+                    if (SupportsFence(port, sys, comp))
+                    {
+                        types.Add(MAVLink.MAV_MISSION_TYPE.FENCE);
+                        types.Add(MAVLink.MAV_MISSION_TYPE.RALLY);
+                    }
+
+                    foreach (var t in types)
+                        await mav_mission.upload(port, sys, comp, t, new List<Locationwp>()).ConfigureAwait(false);
+                    mav.wps.Clear();
+                    mav.fencepoints.Clear();
+                    mav.rallypoints.Clear();
+                    await DisableFence(port, sys, comp).ConfigureAwait(false);
+                    cleared.Add(sys + ":" + comp);
+                }
+                catch (Exception ex)
+                {
+                    log.Error("OpsGCS sim clean", ex);
+                    SimSay(null, "#" + (inst.Index + 1) + ": the last run's mission and fence were not cleared (" + (ex.InnerException ?? ex).Message + ")");
+                }
+                finally
+                {
+                    _planBusy = false;
+                }
+            }
+
+            if (cleared.Count > 0)
+                PostPlan(new JObject { ["type"] = "planCleared", ["keys"] = new JArray(cleared) });
         }
 
         /// <summary>The model's default parameter file, from Mission Planner's own lookup (sim_vehicle.py / vehicleinfo.py).</summary>

@@ -33,6 +33,7 @@
     201: { n: 'DO_SET_ROI', pos: 'req', alt: true, ps: {} },
     189: { n: 'DO_LAND_START', pos: 'opt', alt: false, ps: {} }
   };
+  CMDS[205] = { n: 'DO_MOUNT_CONTROL', pos: 'none', alt: false, ps: { 1: 'Pitch ° (-90 down)', 2: 'Roll °', 3: 'Yaw ° from nose' } };
   var ORDER = [16, 82, 17, 18, 19, 31, 22, 84, 21, 85, 20, 189, 93, 177, 178, 206, 203, 183, 184, 115, 201];
   var FRAMES = { REL: 3, AGL: 10, AMSL: 0 };
   var FRAME_SHORT = { 0: 'AMSL', 3: 'REL', 10: 'AGL' };
@@ -52,6 +53,8 @@
     fp: null, slot: null, sep: null, sepRev: -1,   // fleet plan: one draft per vehicle, P.items being the selected one's (slot)
     surveys: {}, svEdit: null   // survey areas by id (survey.js); the items each one made carry its id in .sv
   };
+  var CTX = null;               // the vehicle whose draft is being checked while another one is on screen (withDraft)
+  function act() { return CTX || Ops.active(); }
   var MAX_ITEMS = 718;          // PlanCodec.MaxItems: ArduPilot's largest mission storage
   try { var ls = JSON.parse(Ops.store('opsgcs.plan.los') || 'null'); if (ls) for (var lk in ls) P.los[lk] = ls[lk]; } catch (e) { /* defaults */ }
   P.los.on = false; // map layers start off; the antenna settings are remembered
@@ -124,7 +127,7 @@
   // in their own colour. Every check and every write stays per vehicle, and the separation check covers them together.
   function fpOut() {
     var f = { id: P.fp.id, name: P.fp.name, def: P.fp.def, plans: {} };
-    Object.keys(P.fp.plans).forEach(function (k) { var p = Object.assign({}, P.fp.plans[k]); delete p.undo; f.plans[k] = p; });
+    Object.keys(P.fp.plans).forEach(function (k) { var p = Object.assign({}, P.fp.plans[k]); delete p.undo; delete p.pr; f.plans[k] = p; });
     return f;
   }
   function stash() {
@@ -186,6 +189,9 @@
       add('fail', 'Too close to ' + partName(c.a === P.slot ? c.b : c.a) + ' at T+' + Ops.fmtDur(c.t) + ': ' + U.d(c.h) + ' apart and ' + U.a(c.v) + ' in height, minimum ' + min, { ovr: 1, deep: 1,
         fix: { label: 'Show on map', fn: function () { map.setView([c.lat, c.lon], Math.max(map.getZoom(), 15)); } } });
     });
+    var gapOk = P.sep.gapOk;
+    if (n && gapOk) add('caution', 'The vehicles start ' + startGap() + ' s apart. At ' + gapOk + ' s the fleet plan keeps its distances', {
+      fix: { label: 'START ' + gapOk + ' s apart', fn: function () { Ops.setStartGap(gapOk); } } });
     if (!n) add('ok', 'Keeps ' + min + ' from the fleet plan, STARTs ' + startGap() + ' s apart');
     return n;
   }
@@ -199,6 +205,64 @@
     });
   }
 
+  // ---------------------------------------------------------------- checks of the drafts that are not on screen (17 Dec)
+  // Write all needs every draft of the fleet plan checked as strictly as the one on screen. Each gets its own terrain
+  // profile from the host (kept with the draft, by its content), and checks() runs on it with the draft swapped in.
+  var fpProf = { id: 1000000, want: {}, timer: null };
+  function profKey(p) { return sigOf(p.items, p.home) + JSON.stringify([P.los.mast, P.los.mhz, P.los.fresnel, Ops.zones ? Ops.zones.threats() : []]); }
+  function requestFleetProfiles() {
+    clearTimeout(fpProf.timer);
+    if (!P.fp) return;
+    fpProf.timer = setTimeout(function () {
+      if (!P.fp) return;
+      stash();
+      parts().forEach(function (k) {
+        var p = P.fp.plans[k], s = profKey(p);
+        if (k === P.slot || !p.home || (p.pr && p.pr.sig === s && !p.pr.again)) return;
+        if (!p.pr || p.pr.sig !== s) p.pr = { sig: s, n: 0 };
+        p.pr.again = false;
+        var id = ++fpProf.id;
+        fpProf.want[k] = id;
+        send({ type: 'planProfile', id: id, home: p.home, items: p.items, los: { mast: +P.los.mast || 0, mhz: +P.los.mhz || 0, fresnel: !!P.los.fresnel }, threats: Ops.zones ? Ops.zones.threats() : [] });
+      });
+    }, 400);
+  }
+  Ops.on('planProfile', function (m) {
+    if (!P.fp || m.id < 1000000) return;
+    var k = Object.keys(fpProf.want).filter(function (x) { return fpProf.want[x] === m.id; })[0], p = k && P.fp.plans[k];
+    if (!p || !p.pr) return;
+    p.pr.data = m;
+    // terrain tiles still downloading: ask again, as for the draft on screen
+    if ((m.pending || m.threatPending || m.terrainMissing > 0) && p.pr.n++ < 10) setTimeout(function () { if (p.pr) { p.pr.again = true; requestFleetProfiles(); } }, 3000);
+    render();
+  });
+  function vehOfKey(k) { return ((Ops.state() || {}).vehicles || []).filter(function (x) { return x.key === k; })[0] || null; }
+  /** Runs fn with vehicle k's draft in place of the one on screen; everything is put back whatever happens. */
+  function withDraft(k, fn) {
+    if (k === P.slot) return fn();
+    var p = P.fp.plans[k], keep = { items: P.items, home: P.home, name: P.name, prof: P.prof, profRev: P.profRev, slot: P.slot, sel: P.sel }, was = CTX;
+    var fresh = p.pr && p.pr.data && p.pr.sig === profKey(p);
+    CTX = vehOfKey(k) || { key: k, name: p.part.name, connected: false };
+    P.items = p.items; P.home = p.home; P.name = p.name; P.slot = k; P.sel = -1;
+    P.prof = fresh ? p.pr.data : null; P.profRev = fresh ? P.rev : -1;
+    try { return fn(); } finally { CTX = was; for (var x in keep) P[x] = keep[x]; }
+  }
+  function written(k) { return k === P.slot ? !!P.baseline && P.baseline === sig() : !!P.fp.plans[k].baseline && P.fp.plans[k].baseline === sigOf(P.fp.plans[k].items, P.fp.plans[k].home); }
+  /** The state of every mission of the fleet plan: [{k, name, c: checks(), written}]. Worked out again only when something changed. */
+  var fcSig = '', fcVal = [];
+  function fleetState(cur) {
+    if (!P.fp) return [];
+    var st = Ops.state() || {};
+    var s = JSON.stringify([P.rev, P.profRev, P.profN, P.sepRev, st.role, $('p-override').checked, !!P.busy, startGap(), parts().map(function (k) {
+      var v = vehOfKey(k) || {}, p = P.fp.plans[k];
+      return [k, v.connected, v.armed, v.mode, v.landing, v.terrain, v.fence, v.perf, p.pr && p.pr.data && p.pr.data.id, k !== P.slot && p.baseline, P.baseline && k === P.slot];
+    })]);
+    if (s === fcSig) return fcVal;
+    fcSig = s;
+    fcVal = parts().map(function (k) { return { k: k, name: partName(k), written: written(k), c: k === P.slot ? cur || checks() : withDraft(k, checks) }; });
+    return fcVal;
+  }
+
   /** Every edit ends here: bump the revision, persist, ask for a fresh profile, redraw. */
   function changed(keepProfile, slotOnly) {
     P.rev++;
@@ -208,6 +272,7 @@
     Object.keys(P.surveys).forEach(function (id) { if (!P.items.some(function (it) { return it.sv === id; })) delete P.surveys[id]; });
     save();
     if (!keepProfile) requestProfile();
+    if (P.fp) requestFleetProfiles();
     render();
   }
 
@@ -266,13 +331,23 @@
     if (fromVehicle && P.items.length) archive('read', m.vehicle, toWaypoints(), P.items.length);
     P.repoId = null; P.savedSig = null;
   });
+  Ops.planParts = parts;
+  Ops.planGapChanged = function () { if (P.fp) { P.sep = null; P.rev++; P.profRev = P.profRev === P.rev - 1 ? P.rev : P.profRev; requestSep(); render(); } };
+  // SIM start cleared these vehicles: what was written to them is no longer there
+  Ops.on('planCleared', function (m) {
+    var ks = m.keys || [], a = Ops.active();
+    if (P.fp) ks.forEach(function (k) { var p = P.fp.plans[k]; if (p) p.baseline = null; });
+    if (P.slot ? ks.indexOf(P.slot) >= 0 : a && ks.indexOf(a.key) >= 0) P.baseline = null;
+    fcSig = '';
+    save(); render();
+  });
   Ops.on('planProgress', function (m) { P.busy = { op: m.op, pct: m.pct, text: m.text }; renderStatus(); renderButtons(); });
   Ops.on('planResult', function (m) {
     P.busy = null;
-    if (P.wq && m.op === 'write') {           // writing to a fleet group: record, then the next vehicle
-      (m.ok ? P.wq.ok : P.wq.bad).push(P.wq.names[P.wq.i]);
-      if (m.ok && P.wq.i === 0 && P.lastWriteText) archive('written', P.lastWriteVeh, P.lastWriteText, P.lastWriteItems);
-      if (m.ok) { P.baseline = P.lastWriteSig; P.baselineFrom = P.lastWriteVeh; save(); }
+    if (P.wq && m.op === 'write') {           // several vehicles, one after another: record, then the next one
+      var job = P.wq.jobs[P.wq.i];
+      if (m.ok) P.wq.ok.push(job.name); else P.wq.bad.push(job.name + ' (' + String(m.text || 'failed').replace(/^(Not written|Write failed): /, '') + ')');
+      if (m.ok) job.done();
       P.wq.i++;
       setTimeout(writeNext, 400);
       return;
@@ -339,24 +414,75 @@
       facts: facts, hold: 'Hold to write to ' + vs.length + ' vehicles',
       vdet: '<span class="muted">Replaces the mission on each of them. Home in the mission is replaced by each vehicle\'s own home when it arms.</span>',
       onConfirm: function () {
-        P.lastWriteSig = sig(); P.lastWriteVeh = vs.length + ' vehicles'; P.lastWriteText = toWaypoints(); P.lastWriteItems = P.items.length;
-        P.wq = { keys: vs.map(function (x) { return x.key; }), names: vs.map(function (x) { return x.name; }), i: 0, ok: [], bad: [],
-          msg: { home: home, items: items, override: override, fence: fence ? fence.msg : null } };
-        writeNext();
+        var sg = sig(), who = vs.length + ' vehicles', text = toWaypoints(), n = P.items.length, first = true;
+        startQueue(vs.map(function (x) {
+          return { key: x.key, name: x.name, msg: { home: home, items: items, override: override, fence: fence ? fence.msg : null }, done: function () {
+            if (first) archive('written', who, text, n);
+            first = false;
+            P.baseline = sg; P.baselineFrom = who; save();
+          } };
+        }));
       }
     });
   }
+  /** Why Write all is not offered now, or null. */
+  function writeAllBlock(fs) {
+    if (P.busy) return 'Transfer in progress.';
+    var off = fs.filter(function (x) { var v = vehOfKey(x.k); return !v || !v.connected; });
+    if (off.length) return 'No link to ' + off.map(function (x) { return x.name; }).join(', ') + '.';
+    if (fs.some(function (x) { return x.c.pending; })) return 'Checking every mission…';
+    var bad = fs.filter(function (x) { return !x.c.canWrite; });
+    if (bad.length) return 'Red items on ' + bad.map(function (x) { return x.name; }).join(', ') + ': click a vehicle to see them' + (bad.some(function (x) { return x.c.hardFail; }) ? '.' : (bad[0].c.eng ? ', or tick the override on the right.' : ', or an engineer overrides them.'));
+    return null;
+  }
+  /** Every mission of the fleet plan, each to its own vehicle, with one confirm (owner's decision, 17 Dec). */
+  function writeAll() {
+    if (!P.fp) return;
+    stash();
+    fcSig = '';
+    var fs = fleetState(), why = writeAllBlock(fs);
+    if (why) { Ops.toast(why, 6000); return; }
+    var jobs = fs.map(function (x) {
+      return withDraft(x.k, function () {
+        var v = vehOfKey(x.k), fence = Ops.zones ? Ops.zones.writeFence(v) : null, home = JSON.parse(JSON.stringify(P.home)), sg = sig(), text = toWaypoints(), n = P.items.length;
+        if (home.alt == null) home.alt = homeAmsl();
+        return { key: x.k, name: v.name, c: x.c, armed: v.armed, mode: v.mode, n: n, len: P.prof && P.prof.totalM, fence: fence,
+          msg: { home: home, items: JSON.parse(JSON.stringify(P.items)), override: x.c.overridden, fence: fence ? fence.msg : null },
+          done: function () {
+            archive('written', v.name, text, n);
+            if (!P.fp || !P.fp.plans[x.k]) return;
+            if (x.k === P.slot) { P.baseline = sg; P.baselineFrom = v.name; } else { P.fp.plans[x.k].baseline = sg; P.fp.plans[x.k].baselineFrom = v.name; }
+            save();
+          } };
+      });
+    });
+    var facts = jobs.map(function (j) {
+      var ca = j.c.list.filter(function (y) { return y.lvl === 'caution'; }).length;
+      return [j.name, j.n + ' items · ' + (j.len ? Ops.fmtDist(j.len) : '--') + (j.c.lowest != null ? ' · lowest clearance ' + U.a(j.c.lowest) : '') + (ca ? ' · ' + ca + ' caution' + (ca > 1 ? 's' : '') : '') +
+        (j.c.overridden ? ' · FAILED CHECKS OVERRIDDEN' : '') + (j.armed ? ' · ARMED, ' + (j.mode || '?').toUpperCase() : ''), j.c.overridden ? 'warning' : j.armed ? 'caution' : null];
+    });
+    var stray = jobs.filter(function (j) { return j.fence && j.fence.clear; }), fenced = jobs.filter(function (j) { return j.fence && !j.fence.clear; });
+    if (fenced.length) facts.push(['Fence', fenced[0].fence.summary + ' · on ' + (fenced.length === jobs.length ? 'all of them' : fenced.map(function (j) { return j.name; }).join(', '))]);
+    if (stray.length) facts.push(['Fence', 'none in this plan: removed and switched off on ' + stray.map(function (j) { return j.name; }).join(', '), 'caution']);
+    facts.push(['Order', 'one vehicle after another; a failure is reported and the rest continue']);
+    Ops.confirmHold({
+      kicker: 'CONFIRM MISSION WRITE · ' + jobs.length + ' VEHICLES', title: 'Write "' + P.fp.name + '" to all ' + jobs.length, veh: jobs.map(function (j) { return j.name; }).join(', '),
+      facts: facts, hold: 'Hold to write ' + jobs.length + ' missions', vdet: '<span class="muted">Each vehicle gets its own mission and replaces the one it has.</span>',
+      onConfirm: function () { startQueue(jobs); }
+    });
+  }
+  function startQueue(jobs) { P.wq = { jobs: jobs, i: 0, ok: [], bad: [] }; writeNext(); }
   function writeNext() {
     var q = P.wq;
     if (!q) return;
-    if (q.i >= q.keys.length) {
+    if (q.i >= q.jobs.length) {
       P.wq = null;
-      Ops.toast('Mission written to ' + q.ok.length + ' of ' + q.keys.length + (q.bad.length ? ' · failed: ' + q.bad.join(', ') : ''), q.bad.length ? 9000 : 5000);
+      Ops.toast('Mission written to ' + q.ok.length + ' of ' + q.jobs.length + (q.bad.length ? ' · failed: ' + q.bad.join(', ') : ''), q.bad.length ? 9000 : 5000);
       render();
       return;
     }
-    P.busy = { op: 'write', pct: 0, text: 'Writing to ' + q.names[q.i] + ' (' + (q.i + 1) + '/' + q.keys.length + ')' };
-    send(Object.assign({ type: 'planWrite', key: q.keys[q.i] }, q.msg));
+    P.busy = { op: 'write', pct: 0, text: 'Writing to ' + q.jobs[q.i].name + ' (' + (q.i + 1) + '/' + q.jobs.length + ')' };
+    send(Object.assign({ type: 'planWrite', key: q.jobs[q.i].key }, q.jobs[q.i].msg));
     render();
   }
 
@@ -471,7 +597,7 @@
 
   // ---------------------------------------------------------------- checks
   function checks() {
-    var out = [], v = Ops.active(), st = Ops.state() || {}, minC = P.defaults.minClearance;
+    var out = [], v = act(), st = Ops.state() || {}, minC = P.defaults.minClearance;
     // each check belongs to a phase of the flight (14 Dec): GENERAL, TAKEOFF, CRUISE, LANDING
     var phase = 'general';
     var add = function (lvl, text, extra) { var c = { lvl: lvl, text: text, phase: phase }; for (var k in extra || {}) c[k] = extra[k]; out.push(c); return c; };
@@ -546,7 +672,7 @@
     var fc = fleetChecks(add);
     if (fc < 0) pending = true; else overridable += fc;
     overridable += enduranceCheck(v, add);
-    if (Ops.zones) overridable += Ops.zones.checks(add, { prof: P.prof && P.profRev === P.rev && !P.prof.error ? P.prof : null, home: P.home, items: P.items, flown: flownPos, vehicle: v });
+    if (Ops.zones) overridable += Ops.zones.checks(add, { prof: P.prof && P.profRev === P.rev && !P.prof.error ? P.prof : null, home: P.home, items: P.items, flown: flownPos, vehicle: v, quiet: !!CTX });
 
     if (navs.length) {
       var first = P.items[0];
@@ -560,6 +686,7 @@
     phase = 'takeoff';
     takeoffChecks(v, add);
     phase = 'landing';
+    if (v && v.connected) landingParamCheck(v, add);
     terrainChecks(v, add);
     fleetArrivals(add);
 
@@ -574,7 +701,7 @@
   // adds the way home. Usable time = the FLEET role's enduranceMin less its reservePct (20 % when not given).
   function planWalk() {
     if (!P.home || !Ops.endu) return null;
-    var v = Ops.active(), pts = [[P.home.lat, P.home.lon]], seqs = [0], pe = primaryEnd();
+    var v = act(), pts = [[P.home.lat, P.home.lon]], seqs = [0], pe = primaryEnd();
     var upTo = function (i) { return pe < 0 || i <= pe; };          // alternate landings are not flown in the normal mission
     P.items.forEach(function (it, i) { if (flownPos(it) && upTo(i)) { pts.push([it.lat, it.lon]); seqs.push(i + 1); } });
     var lastIt = pe >= 0 ? P.items[pe] : P.items[P.items.length - 1];
@@ -669,7 +796,7 @@
   }
   /** The airframe's landing block (landing.js / Core/LandingBlocks) at touch, landing on hdg, from the active vehicle's figures. */
   function landSeqAt(touch, hdg, af) {
-    var v = Ops.active();
+    var v = act();
     af = af || airframe(v) || 'fw';
     var b = Ops.landing.build(af, { lat: touch.lat, lon: touch.lon, hdg: hdg }, Ops.landing.profileOf(v, af));
     return b.items.map(function (x) { var it = normItem(x); it.lb = 'p'; return it; });
@@ -772,7 +899,7 @@
       if (hasPos(td) && Ops.zones && Ops.zones.pointHits) Ops.zones.pointHits(td.lat, td.lon).forEach(function (h) { add('fail', 'Alternate landing ' + (n + 1) + ' touches down inside ' + h.what + ' "' + h.name + '"', { ovr: 1, seq: e + 1 }); ovr++; });
     });
     var how = af === 'fw' ? (ld.RTL_AUTOLAND === 2 ? 'RTL flies to the nearest one (RTL_AUTOLAND 2)' : 'set RTL_AUTOLAND 2 so RTL flies to the nearest one') :
-      af === 'copter' ? 'Auto RTL, a DO_LAND_START failsafe and LAND ALL fly to the nearest one' : 'LAND ALL and RTL_AUTOLAND 2 fly to the nearest one';
+      af === 'copter' ? 'Auto RTL, a DO_LAND_START failsafe and LAND fly to the nearest one' : 'LAND and RTL_AUTOLAND 2 fly to the nearest one';
     add(af === 'fw' && ld.RTL_AUTOLAND !== 2 ? 'caution' : 'ok', alts.length + ' alternate landing' + (alts.length > 1 ? 's' : '') + ' after the primary: ' + how, { seq: alts[0] + 1 });
     return ovr;
   }
@@ -796,14 +923,23 @@
     var prev = -1;
     for (var j = li - 1; j >= 0; j--) if (flownPos(P.items[j])) { prev = j; break; }
     if (ls < 0) {
-      add('caution', 'No DO_LAND_START before the landing: RTL (RTL_AUTOLAND), LAND HERE and LAND ALL cannot find the approach', {
+      add('caution', 'No DO_LAND_START before the landing: RTL (RTL_AUTOLAND) and LAND cannot find the approach', {
         seq: li + 1, fix: prev >= 0 ? { label: 'Insert DO_LAND_START before item ' + (prev + 1), fn: function () { pushUndo(); var a = P.items[prev]; P.items.splice(prev, 0, { cmd: 189, frame: 3, lat: a.lat, lon: a.lon, alt: 0, p1: 0, p2: 0, p3: 0, p4: 0 }); renumberJumps(prev, 1); changed(); } } : null
       });
     }
     if (prev < 0 || !hasPos(land)) return ovr;
     var A = P.items[prev], d = dist(A.lat, A.lon, land.lat, land.lon);
     var r = Math.abs((v && v.landing && v.landing.WP_LOITER_RAD) || 80), need = Math.max(400, r * 4);
-    if (d < need) { add('fail', 'Landing approach is ' + Ops.fmtDist(d) + ' from item ' + (prev + 1) + ': too short to line up (at least ' + Ops.fmtDist(need) + ')', { ovr: 1, seq: li + 1 }); ovr++; }
+    // 2 %: a block built to exactly this length comes back a hair shorter after rounding
+    if (d < need * .98) {
+      add('fail', 'Landing approach is ' + Ops.fmtDist(d) + ' from item ' + (prev + 1) + ': too short to line up (at least ' + Ops.fmtDist(need) + ', 4 × the ' + U.a(r) + ' loiter radius)', { ovr: 1, seq: li + 1,
+        fix: { label: 'Rebuild the landing for this plane', fn: function () {
+          var h = brgOf(A.lat, A.lon, land.lat, land.lon);
+          Ops.planLanding.put('primary', landSeqAt({ lat: land.lat, lon: land.lon }, h, 'fw'));
+          Ops.toast('Landing rebuilt from ' + (v ? v.name + '\'s' : 'the plane\'s') + ' own figures, same touchdown and heading. Ctrl+Z undoes it.', 6000);
+        } } });
+      ovr++;
+    }
     if (A.frame === land.frame || land.frame === 3) {
       var h = (A.alt || 0) - (land.alt || 0), slope = Math.atan2(h, d) * 180 / Math.PI;
       if (slope > 6) add('caution', 'Approach glide ' + slope.toFixed(1) + '° from item ' + (prev + 1) + ': steeper than 6°, the plane may overshoot or go around. Lower item ' + (prev + 1) + ' or move it back', { seq: prev + 1 });
@@ -943,20 +1079,62 @@
         { fix: paramFix(v, 'RTL_ALT_TYPE', 1, 'Follow terrain in RTL') });
     }
   }
+  /**
+   * What the landing in this draft needs set on the vehicle: [[name, value, why]]. Nothing here blocks Write: the mission
+   * lands without them; they make RTL and failsafes land too, and the approach be flown at a known speed.
+   */
+  function landingParams(v, items) {
+    var af = airframe(v), l = v && v.landing, o = [];
+    if (!l || !items.some(function (x) { return x.cmd === 189; })) return o;
+    if (af === 'fw') {
+      var alts = 0, down = false;
+      items.forEach(function (x) { if (down && x.cmd === 189) alts++; if (x.cmd === 21) down = true; });
+      if (l.RTL_AUTOLAND != null && (l.RTL_AUTOLAND < 1 || (alts && l.RTL_AUTOLAND !== 2))) o.push(['RTL_AUTOLAND', 2, 'RTL and failsafes fly this landing instead of circling home']);
+      if (l.TECS_LAND_ARSPD != null && !(l.TECS_LAND_ARSPD > 0)) {
+        var min = l.AIRSPEED_MIN || l.ARSPD_FBW_MIN || 0;
+        o.push(['TECS_LAND_ARSPD', Math.round(Math.max(Ops.landing.approachSpeed(Ops.landing.profileOf(v, 'fw')), min * 1.1) * 10) / 10, 'approach speed, m/s']);
+      }
+    } else if (af === 'quad' && l.Q_RTL_MODE != null && l.Q_RTL_MODE < 1) o.push(['Q_RTL_MODE', 1, 'RTL lands vertically at home instead of circling']);
+    return o;
+  }
+  /** One check and one button for them, for every vehicle of the fleet plan at once. */
+  function landingParamCheck(v, add) {
+    var need = landingParams(v, P.items);
+    if (!need.length) return;
+    var vs = (Ops.state() || {}).vehicles || [], jobs = [];
+    (inFleet() ? parts() : [v.key]).forEach(function (k) {
+      var x = vs.filter(function (y) { return y.key === k; })[0], its = inFleet() && k !== P.slot ? P.fp.plans[k].items : P.items;
+      if (x && x.connected) landingParams(x, its).forEach(function (p) { jobs.push({ key: k, veh: x.name, name: p[0], value: p[1], why: p[2], now: x.landing[p[0]] }); });
+    });
+    var many = jobs.some(function (j) { return j.key !== v.key; });
+    add('caution', 'This landing wants ' + need.map(function (p) { return p[0] + ' ' + p[1] + ' (' + p[2] + ')'; }).join(' and ') + ' on ' + v.name + '. The mission lands without it', {
+      fix: { label: many ? 'Set them on the whole fleet plan' : 'Set ' + (need.length > 1 ? 'them' : 'it') + ' on ' + v.name, fn: function () { setLandingParams(jobs); } } });
+  }
+  function setLandingParams(jobs) {
+    if ((Ops.state() || {}).role !== 'ENGINEER') { send({ type: 'engineer' }); return; }   // the PIN; then press it again
+    var names = jobs.map(function (j) { return j.veh; }).filter(function (n, i, a) { return a.indexOf(n) === i; });
+    Ops.confirmHold({
+      kicker: 'CONFIRM · ENGINEER', title: 'Set ' + jobs.length + ' landing parameter' + (jobs.length > 1 ? 's' : ''), veh: names.join(', '),
+      facts: jobs.map(function (j) { return [j.veh, j.name + '  ' + j.now + '  →  ' + j.value + ' · ' + j.why]; }),
+      hold: 'Hold to set ' + jobs.length, vdet: '<span class="muted">Written one after the other, each confirmed by its vehicle. The mission in PLAN is not changed.</span>',
+      onConfirm: function () { Ops.setParams(jobs, function () { render(); }); }
+    });
+  }
+  Ops.planLandingParams = function (v) { return landingParams(v, P.items.some(function (x) { return x.cmd === 189; }) ? P.items : [{ cmd: 189 }]).map(function (p) { return { key: v.key, veh: v.name, name: p[0], value: p[1], why: p[2], now: v.landing[p[0]] }; }); };
+  Ops.planSetLandingParams = setLandingParams;
   function paramFix(v, name, value, label) {
     return { label: label, fn: function () {
       var st = Ops.state() || {};
-      if (st.role !== 'ENGINEER') { Ops.toast('Changing vehicle parameters is engineer only (' + name + ' = ' + value + ').', 5000); return; }
+      if (st.role !== 'ENGINEER') { send({ type: 'engineer' }); return; }   // the PIN; then press it again
       Ops.confirmHold({
         kicker: 'CONFIRM · ENGINEER', title: 'Set ' + name + ' = ' + value, veh: v.name,
         facts: [['Parameter', name], ['New value', String(value)], ['Effect', label]],
         hold: 'Hold to set ' + name,
         vdet: esc(v.firmware) + ' · sysid ' + esc(v.sysid) + '<br><span class="muted">Written to this vehicle only.</span>',
-        onConfirm: function () { send({ type: 'paramSet', key: v.key, name: name, value: value }); }
+        onConfirm: function () { Ops.setParams([{ key: v.key, name: name, value: value }]); }
       });
     } };
   }
-  Ops.on('paramResult', function (m) { Ops.toast(m.name + (m.ok ? ' set on the vehicle' : ' not set: ' + (m.why || 'no reason given')), m.ok ? 3000 : 7000); });
 
   /** Raises both ends of a leg (never home) so the whole leg clears the minimum. */
   function raiseLeg(toSeq, by) {
@@ -1077,7 +1255,7 @@
     if (Ops.screen() !== 'PLAN') return;
     var c = checks();
     renderToolbar();
-    renderFleet();
+    renderFleet(c);
     renderList(c);
     renderChecks(c);
     renderEditor();
@@ -1120,21 +1298,20 @@
   }
 
   /** The fleet plan's strip over the item list: one chip per vehicle, in START order. */
-  function renderFleet() {
+  function renderFleet(c) {
     var el = $('p-fleet'), ks = parts();
     el.hidden = !P.fp;
     if (!P.fp) return;
-    var vs = (Ops.state() || {}).vehicles || [], done = 0;
-    var html = ks.map(function (k, i) {
-      var p = P.fp.plans[k], cur = k === P.slot, v = vs.filter(function (x) { return x.key === k; })[0];
-      var items = cur ? P.items : p.items, wr = (cur ? P.baseline : p.baseline) && (cur ? P.baseline : p.baseline) === (cur ? sig() : sigOf(p.items, p.home));
+    var done = 0, fs = fleetState(c), why = writeAllBlock(fs);
+    var html = fs.map(function (f, i) {
+      var k = f.k, p = P.fp.plans[k], cur = k === P.slot, v = vehOfKey(k), wr = f.written, bad = f.c.hardFail + f.c.overridable;
       if (wr) done++;
       return '<button class="flp-v' + (cur ? ' on' : '') + (v && v.connected ? '' : ' off') + '" data-k="' + esc(k) + '" title="' + (i + 1) + ' to start"><i style="background:' + p.part.color + '"></i><b>' + esc(partName(k)) + '</b><span>' +
-        (v && v.connected ? wr ? 'written' : items.length + ' items' : 'no link') + '</span></button>';
+        (!(v && v.connected) ? 'no link' : wr ? 'written' : f.c.pending ? 'checking…' : bad && !f.c.overridden ? '<em class="bad">' + bad + ' to fix</em>' : 'ready') + '</span></button>';
     }).join('');
-    var next = ks.filter(function (k) { var p = P.fp.plans[k], cur = k === P.slot; return (cur ? P.baseline : p.baseline) !== (cur ? sig() : sigOf(p.items, p.home)); });
     Ops.setHtml(el, '<div class="flp-hd"><span>FLEET PLAN · ' + esc(P.fp.name) + '</span><em>' + done + '/' + ks.length + ' written</em></div><div class="flp-l">' + html + '</div>' +
-      '<div class="flp-a"><button class="pbtn small" data-a="edit">Edit survey</button><button class="pbtn small" data-a="next"' + (next.some(function (k) { return k !== P.slot; }) ? '' : ' disabled') + '>Next to write</button><button class="pbtn small" data-a="drop">Close plan</button></div>' +
+      '<button class="pbtn primary flp-all" data-a="all"' + (why ? ' disabled' : '') + '>' + (done === ks.length ? 'Write all ' + ks.length + ' again…' : 'Write all ' + ks.length + ' missions…') + '</button>' + (why ? '<div class="flp-n">' + esc(why) + '</div>' : '') +
+      '<div class="flp-a"><button class="pbtn small" data-a="edit">Edit survey</button><button class="pbtn small" data-a="drop">Close plan</button></div>' +
       (done === ks.length ? '<div class="flp-n">All written. In FLY select these vehicles and press START: they go in this order, ' + startGap() + ' s apart.</div>' : inFleet() ? '' : '<div class="flp-n">The selected vehicle has no part in this plan.</div>'));
   }
   $('p-fleet').addEventListener('click', function (e) {
@@ -1142,11 +1319,7 @@
     if (v) { send({ type: 'select', key: v.dataset.k }); return; }
     if (!a || !P.fp) return;
     if (a.dataset.a === 'edit') { if (Ops.survey) Ops.survey.edit(P.fp.id); return; }
-    if (a.dataset.a === 'next') {
-      var ks = parts(), at = ks.indexOf(P.slot), todo = ks.slice(at + 1).concat(ks.slice(0, Math.max(0, at))).filter(function (k) { var p = P.fp.plans[k]; return k !== P.slot && p.baseline !== sigOf(p.items, p.home); });
-      if (todo.length) send({ type: 'select', key: todo[0] });
-      return;
-    }
+    if (a.dataset.a === 'all') { writeAll(); return; }
     // closing keeps the draft on screen as an ordinary one
     pushUndo(true);
     P.fp = null; P.slot = null; P.sep = null;
@@ -1316,7 +1489,7 @@
     // Compare with what we last wrote, not innerHTML: the browser re-serialises text ('&quot;' comes back as '"'),
     // so innerHTML never matched and the list was rebuilt on every state tick, eating clicks on its buttons.
     setHtml($('p-checks'), html);
-    $('p-override-row').hidden = !(c.eng && c.overridable > 0);
+    $('p-override-row').hidden = !(c.eng && (c.overridable > 0 || fleetState(c).some(function (x) { return x.c.overridable > 0; })));
     var note;
     if (P.busy) note = 'Transfer in progress.';
     else if (c.pending) note = 'Write unlocks when the terrain check finishes.';
@@ -1839,6 +2012,7 @@
     if (!P.items.length && !P.home && !P.fp) return;
     var had = !!P.fp;
     pushUndo(had);
+    if (Ops.survey) Ops.survey.forget();
     P.fp = null; P.slot = null; P.sep = null;
     var v = Ops.active();
     P.items = []; P.surveys = {}; P.sel = -1; P.homeSel = false; P.name = 'Untitled mission'; P.loadedOnce = true; P.repoId = null; P.savedSig = null;
@@ -2082,7 +2256,7 @@
     // first time PLAN has a vehicle and no draft: start from what Mission Planner holds for it
     if (Ops.screen() === 'PLAN' && a && !P.loadedOnce && a.key !== lastKey) { lastKey = a.key; send({ type: 'planGet', key: a.key, fromVehicle: false }); }
     if (Ops.screen() === 'PLAN' && syncSlot()) return;
-    if (Ops.screen() === 'PLAN') { renderToolbar(); renderFleet(); renderStatus(); var c = checks(); renderChecks(c); renderButtons(c); }
+    if (Ops.screen() === 'PLAN') { renderToolbar(); var c = checks(); renderFleet(c); renderStatus(); renderChecks(c); renderButtons(c); }
   });
   Ops.onScreen(function (name) {
     if (name === 'PLAN') {

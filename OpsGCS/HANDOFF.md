@@ -61,7 +61,7 @@ git checkout -b opsgcs/<feature>      # one branch per feature, stacked on opsgc
 | `opsgcs-prefs.json` | `Documents\Mission Planner\` | PREFERENCES saved by the operator or engineer (overrides `opsgcs.json`) |
 | `OpsGCS\commands.json` | `Documents\Mission Planner\` | operational verb → MAVLink table; versioned, upgraded with a backup |
 | `OpsGCS\fleet.json` | `Documents\Mission Planner\` | FLEET roles (cruiseMs, enduranceMin, reservePct, sensors, capabilities) and vehicle bindings; editable outside the app |
-| `OpsGCS\zones.json` | `Documents\Mission Planner\` | shared zones: fence, no-fly, keep-in/out, threats, units, ROIs |
+| `OpsGCS\zones.json` | `Documents\Mission Planner\` | shared zones: no-fly, threats, units, ROIs. Emptied at each start into `zones-previous.json` |
 | `OpsGCS\missions\` | `Documents\Mission Planner\` | mission library |
 | `OpsGCS\tiles.json` | `Documents\Mission Planner\` | basemap and offline tile folders (z/x/y and MBTiles) |
 
@@ -76,7 +76,7 @@ Mission Planner so a different engine (MissionPlannerRust crates) can replace th
 - **Requests in:** select, verb, hold, action, setMode, plan*, zones*, link*, fleet*, params*, prefs*, sim*, pin,
   `liveData {on}`, `pageAlert {veh, level, text}`, `terrEscapeCancel {key}`.
 - Every vehicle command and mission write goes through a 1.5 s hold-to-confirm that names the vehicle; the host
-  re-validates the key. Exceptions, each recorded: SYNC START / HOLD ALL (several vehicles, one confirm) and the
+  re-validates the key. Exceptions, each recorded: START / HOLD / LOITER / LAND on a selection and PLAN Write all (several vehicles, one confirm) and the
   automatic terrain escape (cancellable countdown, engineer-enabled per vehicle).
 
 `docs/architecture.md` has the full message list and the reasoning behind the host design.
@@ -104,10 +104,12 @@ The owner's decisions, in order. Keep them unless he changes them.
 | 14 Dec | After the controls review: no FLY top strip (card drop-downs instead); no right-click on the map; automatic terrain escape (ORBIT/HOLD by max bank, cancellable countdown); endurance X and red route; ETA hover on waypoints; TERRAIN / ALERTS / LIVE DATA tabs under the map; PLAN checks grouped by flight phase. |
 | 17 Dec | Landing blocks per airframe from the vehicle's own parameters (`Core/LandingBlocks`): mission → primary → alternates, each alternate behind its own DO_LAND_START. PLAN Landing tool; FLY LAND / LAND ALL adds a terrain-checked block at home for a plane without one (it writes the mission after the LAND confirm: recorded here as part of that confirm). |
 
+| 17 Dec (2) | Branch `opsgcs/fleet-ops`. Every start: no zones, default screen on every tab; SIM start clears the last run's mission and fence. ORBIT → ORBIT AT; LOITER added after HOLD; HOLD ALL / LAND ALL → HOLD / LAND on the selection (LAND HERE folded into LAND). Landing parameters set with one button; one path for parameter writes. MSN map button for every vehicle's mission. Write all with one confirm (replaces "each mission with its own confirm" of 16 Dec). Gimbal camera in the survey with the CAM defaults. |
+
 ## Open work
 
 1. **SITL pass** (`docs/sitl-test-plan.md`), then tag `ops-v0.3`.
-2. **Open bugs** from the controls review (`docs/controls-review.md`): B1 mode bar clips LAND ALL at 1366×768
+2. **Open bugs** from the controls review (`docs/controls-review.md`): B1 (mode bar clipping at 1366×768) fixed 17 Dec, to confirm on the laptop
    (S1); B3–B9 (state and layout, several need SITL to confirm); B10, B12, B14, B15, B17 (minor).
 3. **Operational fixes** O1–O10 in the same review: link Close/DISCONNECT without a confirm (S1), one confirmation
    model, LAND ALL placement, small-screen layout, alert acknowledge, PLAN target tied to the draft.

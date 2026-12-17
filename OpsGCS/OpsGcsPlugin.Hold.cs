@@ -13,7 +13,7 @@ using Newtonsoft.Json.Linq;
 namespace MissionPlanner.OpsGCS
 {
     /// <summary>
-    /// PAUSE / RESUME (mode bar), HOLD ALL, and the hold time/battery limit.
+    /// PAUSE / RESUME (mode bar HOLD, on every selected vehicle), and the hold time/battery limit.
     /// PAUSE: AUTO or GUIDED only. DO_PAUSE_CONTINUE(0) first; if refused, AUTO switches to the class's hold mode and
     /// GUIDED re-targets at its present position. RESUME undoes it the same way: continue, back to the previous mode,
     /// or the last GO TO target again. A mode change made elsewhere ends the hold record.
@@ -69,47 +69,6 @@ namespace MissionPlanner.OpsGCS
                         string why;
                         var ok = Resume(row, out why);
                         MainV2.instance.BeginInvokeIfRequired(() => PostActionResult(Key(row), "resume", ok, why));
-                    });
-                    return true;
-                }
-
-                case "holdAll":
-                {
-                    var rows = BuildRows();
-                    Task.Run(() =>
-                    {
-                        var held = new List<string>();
-                        var left = new List<string>();
-                        foreach (var r in rows)
-                        {
-                            var s = r.Snapshot;
-                            if (s == null || !s.Connected || !s.Armed)
-                                continue;
-                            if (_holds.ContainsKey(Key(r)))
-                            {
-                                held.Add(r.Name + " (already)");
-                                continue;
-                            }
-
-                            if (!HoldLogic.CanPause(s.Mode, s.Armed))
-                            {
-                                left.Add(r.Name + " " + (s.Mode ?? "?").ToUpperInvariant());
-                                continue;
-                            }
-
-                            string why;
-                            var ok = Pause(r, out why);
-                            Track(Key(r), "pause", "HOLD ALL", ok, why);
-                            if (ok)
-                                held.Add(r.Name);
-                            else
-                                left.Add(r.Name + ": " + why);
-                        }
-
-                        var text = "HOLD ALL: " + (held.Count > 0 ? "held " + string.Join(", ", held) : "nothing to hold") +
-                                   (left.Count > 0 ? " · left as they are: " + string.Join("; ", left) : "");
-                        _alerts.Add("GCS", left.Any(x => x.Contains(":")) ? HealthLevel.Warning : HealthLevel.Ok, text);
-                        MainV2.instance.BeginInvokeIfRequired(() => _web.Post(new JObject { ["type"] = "holdAllResult", ["text"] = text, ["held"] = held.Count }));
                     });
                     return true;
                 }

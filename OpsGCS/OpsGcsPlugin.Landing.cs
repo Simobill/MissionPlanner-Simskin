@@ -8,7 +8,7 @@ using MissionPlanner.Utilities;
 namespace MissionPlanner.OpsGCS
 {
     /// <summary>
-    /// Automatic landing block (17 Dec). LAND / LAND ALL on a fixed-wing plane whose mission has no DO_LAND_START: the
+    /// Automatic landing block (17 Dec). LAND on a fixed-wing plane whose mission has no DO_LAND_START: the
     /// host builds the plane's landing block at home (Core/LandingBlocks: into the wind, else the way it comes in; sized
     /// from its own parameters), proves it clear of terrain (other headings tried, 30° steps), appends it to the mission
     /// on the vehicle and then sends DO_LAND_START. The operator confirmed LAND for that vehicle, and the confirmation
@@ -18,9 +18,24 @@ namespace MissionPlanner.OpsGCS
     {
         private const double LandingClearanceM = 30;
         private const int LandingMaxItems = 718;
+        private readonly object _injectLock = new object();
+
+        /// <summary>
+        /// One plane at a time: LAND on a selection asks for several blocks at once, and only one mission transfer can
+        /// run. Waits for a transfer already running (up to 90 s) instead of sending that plane home without a landing.
+        /// </summary>
+        private string InjectLanding(MAVLinkInterface port, MAVState mav, out string why)
+        {
+            lock (_injectLock)
+            {
+                for (var i = 0; _planBusy && i < 180; i++)
+                    System.Threading.Thread.Sleep(500);
+                return InjectLandingNow(port, mav, out why);
+            }
+        }
 
         /// <summary>Adds the block and returns what it is, or null with why it was not added.</summary>
-        private string InjectLanding(MAVLinkInterface port, MAVState mav, out string why)
+        private string InjectLandingNow(MAVLinkInterface port, MAVState mav, out string why)
         {
             why = null;
             if (_planBusy)

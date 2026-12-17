@@ -304,7 +304,7 @@ namespace MissionPlanner.OpsGCS
             return st;
         }
 
-        private static JObject VehicleJson(FleetRow r)
+        private JObject VehicleJson(FleetRow r)
         {
             var s = r.Snapshot ?? new VehicleSnapshot();
             var health = new JArray();
@@ -364,6 +364,8 @@ namespace MissionPlanner.OpsGCS
                 ["terrain"] = TerrainParams(r),
                 ["settings"] = FlightSettings(r),
                 ["landing"] = LandingParams(r),
+                ["fence"] = FenceParams(r),
+                ["cam"] = CameraDefaults(r),
                 ["health"] = health,
                 ["worst"] = (int)HealthEvaluator.Worst(r.Health ?? new List<HealthItem>())
             };
@@ -581,6 +583,12 @@ namespace MissionPlanner.OpsGCS
             if (MainV2.instance.EnableADSB)
                 st["traffic"] = TrafficJson();
 
+            if (_routesDirty && _routesJson != null)
+            {
+                st["routes"] = _routesJson;
+                _routesDirty = false;
+            }
+
             if (_camDirty && _camJson != null)
             {
                 st["camView"] = _camJson;
@@ -633,6 +641,13 @@ namespace MissionPlanner.OpsGCS
                     // page (re)loaded: resend the overlay it no longer has
                     if (_vsJson != null)
                         _vsDirty = true;
+                    _routesOn = false;   // a fresh page starts with the button off
+                    break;
+
+                case "routes":
+                    _routesOn = m.Value<bool?>("on") == true;
+                    _routesSig = null;
+                    _routesNext = DateTime.MinValue;
                     break;
 
                 case "select":
@@ -740,7 +755,7 @@ namespace MissionPlanner.OpsGCS
             "LAND_ABORT_THR", "Q_OPTIONS", "Q_TRANS_DECEL", "WPNAV_SPEED", "PLND_ENABLED", "MIS_DONE_BEHAVE", "WP_SPEED"
         };
 
-        private static JObject LandingParams(FleetRow r)
+        private JObject LandingParams(FleetRow r)
         {
             try
             {
@@ -751,6 +766,10 @@ namespace MissionPlanner.OpsGCS
                 foreach (var n in LandingParamNames)
                     if (p.ContainsKey(n))
                         o[n] = Math.Round(p[n].Value, 2);
+                // an ORBIT in progress borrows the loiter radius: plan with the vehicle's own
+                double own;
+                if (o["WP_LOITER_RAD"] != null && _orbitRadOrig.TryGetValue(r.Mav.sysid + ":" + r.Mav.compid, out own))
+                    o["WP_LOITER_RAD"] = Math.Round(own, 2);
                 o["vtol"] = FlightActions.IsVtol((int)r.Mav.aptype);
                 // the mission on the vehicle (as last read or written here): its landing approach and touchdown
                 var w = r.Mav.wps != null ? r.Mav.wps.Values.OrderBy(x => x.seq).ToList() : new List<MAVLink.mavlink_mission_item_int_t>();
@@ -772,6 +791,81 @@ namespace MissionPlanner.OpsGCS
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// The zone fence switched on in the vehicle itself, whatever PLAN shows: it outlives a restart of the GCS and of
+        /// the simulator. Null when there is none (or the parameters are not loaded).
+        /// </summary>
+        private static JObject FenceParams(FleetRow r)
+        {
+            var on = ParamOrNull(r, "FENCE_ENABLE");
+            if (!on.HasValue || on.Value < 1)
+                return null;
+            return new JObject { ["type"] = ParamOrNull(r, "FENCE_TYPE"), ["total"] = ParamOrNull(r, "FENCE_TOTAL") };
+        }
+
+        /// <summary>
+        /// What CAM draws this vehicle's camera with: the field of view of its FLEET role, else PREFERENCES · CAMERA, and
+        /// the pitch assumed without gimbal feedback. The survey's "Gimbal camera" starts from the same figures.
+        /// </summary>
+        private JObject CameraDefaults(FleetRow r)
+        {
+            var role = Fleet().CameraFovOf((int)r.Mav.sysid);
+            return new JObject
+            {
+                ["fov"] = Math.Round(role ?? _cfg.Camera.FovDeg, 1), ["pitch"] = CameraView.DefaultPitchDeg,
+                ["from"] = role.HasValue ? "FLEET role" : "PREFERENCES", ["mount"] = ParamOrNull(r, "MNT1_TYPE", "MNT_TYPE")
+            };
+        }
+
+        // ------------------------------------------------------------------ the missions of every vehicle (MSN, map tools)
+
+        private bool _routesOn, _routesDirty;
+        private int _routesVer;
+        private string _routesSig;
+        private DateTime _routesNext = DateTime.MinValue;
+        private JObject _routesJson;
+
+        /// <summary>
+        /// While MSN is on: the route each vehicle holds, as last read or written here, posted when one of them changes.
+        /// A vehicle that reports a mission nobody has read yet is marked unread.
+        /// </summary>
+        private void RoutesObserve(List<FleetRow> rows)
+        {
+            if (!_routesOn || DateTime.UtcNow < _routesNext)
+                return;
+            _routesNext = DateTime.UtcNow.AddSeconds(1);
+            var sig = new System.Text.StringBuilder();
+            var list = new JArray();
+            foreach (var r in rows)
+            {
+                if (r.Snapshot == null || r.Mav.wps == null)
+                    continue;
+                var items = r.Mav.wps.ToArray().Select(kv => kv.Value).OrderBy(w => w.seq)
+                    .Select(w => new MissionItem { Seq = w.seq, Command = w.command, Frame = w.frame, Lat = w.x / 1e7, Lon = w.y / 1e7, Z = w.z }).ToList();
+                var unread = items.Count == 0 && r.Snapshot.Connected && r.Snapshot.MissionCount > 1;
+                sig.Append(RowKey(r)).Append(r.Name).Append('=').Append(MissionProfile.Fingerprint(items, 0)).Append(unread).Append('|');
+                var pts = new JArray();
+                var end = false;
+                foreach (var i in items)
+                {
+                    // up to the landing: alternate landing blocks after it are not part of the route
+                    if (end || !MissionProfile.IsNav(i) || (Math.Abs(i.Lat) < 1e-7 && Math.Abs(i.Lon) < 1e-7))
+                        continue;
+                    pts.Add(new JArray(Math.Round(i.Lat, 6), Math.Round(i.Lon, 6)));
+                    end = i.Command == LandingBlocks.NavLand || i.Command == LandingBlocks.VtolLand;
+                }
+
+                list.Add(new JObject { ["key"] = RowKey(r), ["name"] = r.Name, ["n"] = Math.Max(0, items.Count - 1), ["unread"] = unread, ["pts"] = pts });
+            }
+
+            var s = sig.ToString();
+            if (s == _routesSig)
+                return;
+            _routesSig = s;
+            _routesJson = new JObject { ["ver"] = ++_routesVer, ["list"] = list };
+            _routesDirty = true;
         }
 
         private static JObject FlightSettings(FleetRow r)
