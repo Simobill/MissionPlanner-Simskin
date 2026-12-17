@@ -607,6 +607,7 @@
     if (!v || !v.connected) { add('fail', 'No connected vehicle selected', { hard: 1 }); hardFail++; }
     else if (P.fp && v.key !== P.slot) { add('fail', 'The draft on screen belongs to another vehicle of the fleet plan: switching to ' + v.name, { hard: 1 }); hardFail++; }
     else add('ok', 'Target ' + v.name + ' · ' + v.firmware);
+    humsChecks(v, add);
     if (v && v.armed && /auto/i.test(v.mode || '')) add('caution', v.name + ' is flying AUTO: the new mission replaces the current one in flight');
 
     // a home height that disagrees with the ground under it makes every "above home" altitude wrong
@@ -694,6 +695,29 @@
     var overridden = eng && $('p-override').checked && overridable > 0;
     var canWrite = !!(v && v.connected) && !P.busy && !pending && hardFail === 0 && (overridable === 0 || overridden);
     return { list: out, canWrite: canWrite, lowest: lowest, overridable: overridable, overridden: overridden, pending: pending, hardFail: hardFail, eng: eng };
+  }
+
+  // HUMS in PLAN is an advisory snapshot of the ArduPilot telemetry already shown on FLY.
+  // It adds no write gate: the operator reviews the signals, while the normal PLAN checks decide write eligibility.
+  // The figures move on every telemetry tick: they are held for 10 s (a changed finding shows at once), because each new
+  // text redraws the whole list of checks and takes the focus off its buttons.
+  var humsHeld = {};
+  function humsChecks(v, add) {
+    if (!v || !v.connected) return;
+    var sig = v.hums ? [v.hums.available, (v.hums.signals || []).length].concat((v.hums.findings || []).map(function (f) { return f.key + f.level; })).join() : '';
+    var held = humsHeld[v.key];
+    if (!held || held.sig !== sig || Date.now() - held.t > 10000) held = humsHeld[v.key] = { sig: sig, t: Date.now(), h: v.hums };
+    var h = held.h;
+    if (!h || !h.available) { add('caution', 'HUMS telemetry is not available for this vehicle'); return; }
+    var signals = h.signals || [], findings = h.findings || [];
+    if (!signals.length) { add('caution', 'HUMS telemetry has no BATT, EKF or VIBE readings yet'); return; }
+    var readings = signals.map(function (s) { return s.key + ' ' + s.value; }).join(' · ');
+    var used = +h.batteryUsedMah;
+    if (h.batteryUsedMah != null && isFinite(used) && used >= 1) readings += ' · ' + Math.round(used) + ' mAh used since power-up';
+    add('ok', 'HUMS snapshot: ' + readings);
+    findings.forEach(function (f) {
+      add('caution', 'HUMS: ' + (f.key === 'VIBE_CLIP' ? 'VIBE clipping' : f.key) + ' ' + f.value + (+f.level >= 3 ? ' (red on FLY)' : '') + (f.detail ? ' · ' + f.detail : ''));
+    });
   }
 
   // ---------------------------------------------------------------- endurance and ETA (14 Dec)

@@ -307,6 +307,7 @@ namespace MissionPlanner.OpsGCS
         private JObject VehicleJson(FleetRow r)
         {
             var s = r.Snapshot ?? new VehicleSnapshot();
+            var hums = HumsTelemetry.Build(s, r.Health);
             var health = new JArray();
             foreach (var h in r.Health ?? new List<HealthItem>())
             {
@@ -367,10 +368,25 @@ namespace MissionPlanner.OpsGCS
                 ["fence"] = FenceParams(r),
                 ["cam"] = CameraDefaults(r),
                 ["health"] = health,
+                ["hums"] = HumsJson(hums),
                 ["worst"] = (int)HealthEvaluator.Worst(r.Health ?? new List<HealthItem>())
             };
             v["home"] = s.HasHome ? new JObject { ["lat"] = s.HomeLat, ["lon"] = s.HomeLon, ["alt"] = Math.Round(s.HomeAltAmsl, 1) } : null;
             return v;
+        }
+
+        private static JObject HumsJson(HumsTelemetryReport report)
+        {
+            Func<IEnumerable<HealthItem>, JArray> items = source => new JArray((source ?? Enumerable.Empty<HealthItem>()).Select(h =>
+                new JObject { ["key"] = h.Key, ["level"] = (int)h.Level, ["value"] = h.Value, ["detail"] = h.Detail }));
+            return new JObject
+            {
+                ["available"] = report.Available,
+                ["batteryUsedMah"] = report.BatteryUsedMah.HasValue ? (JToken)new JValue(Math.Round(report.BatteryUsedMah.Value)) : JValue.CreateNull(),
+                ["vibrationClips"] = new JArray(report.VibrationClips.Select(n => new JValue(n))),
+                ["signals"] = items(report.Signals),
+                ["findings"] = items(report.Findings)
+            };
         }
 
         private class TravelLog

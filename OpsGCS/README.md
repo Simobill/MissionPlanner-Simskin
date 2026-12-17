@@ -123,6 +123,12 @@ Both layers are off by default. Each toggle is saved per user.
 > `"OpenMeteoUrl": "https://customer-api.open-meteo.com/v1/forecast"` and `"OpenMeteoApiKey"`.
 > The aviationweather.gov data API is public and needs no key.
 
+## PLAN HUMS review
+
+PLAN shows the selected vehicle's existing BATT, EKF and VIBE telemetry bands, battery used since power-up, and
+vibration clipping counters. The figures refresh every 10 s, a new finding at once. Findings are advisory; the existing PLAN checks and mission write flow remain
+authoritative. This telemetry snapshot is not a cumulative service-life or maintenance record.
+
 ## Zones: KML / KMZ import (PLAN → ZONES)
 
 **Import KML / KMZ…** (or drop a .kml/.kmz on the PLAN map) reads zones from Google Earth or GIS exports.
