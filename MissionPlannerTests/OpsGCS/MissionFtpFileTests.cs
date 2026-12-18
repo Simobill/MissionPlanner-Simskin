@@ -6,7 +6,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace MissionPlannerTests.OpsGCS
 {
     [TestClass]
-    public class MissionFileTests
+    public class MissionFtpFileTests
     {
         private static List<MissionFileItem> Mission(int n)
         {
@@ -19,7 +19,7 @@ namespace MissionPlannerTests.OpsGCS
         [TestMethod]
         public void HeaderAndSizeMatchArduPilot()
         {
-            var b = MissionFile.Pack(0, Mission(69));
+            var b = MissionFtpFile.Pack(0, Mission(69));
             Assert.AreEqual(10 + 70 * 38, b.Length, "AP_Filesystem_Mission: header + items × MISSION_ITEM_INT_LEN");
             Assert.AreEqual(0x3D, b[0]);
             Assert.AreEqual(0x76, b[1]);
@@ -32,7 +32,7 @@ namespace MissionPlannerTests.OpsGCS
         [TestMethod]
         public void ItemFieldsSitInWireOrder()
         {
-            var b = MissionFile.Pack(0, Mission(3));
+            var b = MissionFtpFile.Pack(0, Mission(3));
             int o = 10 + 3 * 38;   // item 3
             Assert.AreEqual(5f, BitConverter.ToSingle(b, o), "param1");
             Assert.AreEqual(380003000, BitConverter.ToInt32(b, o + 16), "x");
@@ -49,7 +49,7 @@ namespace MissionPlannerTests.OpsGCS
         public void RoundTrip()
         {
             int t;
-            var back = MissionFile.Unpack(MissionFile.Pack(1, Mission(4)), out t);
+            var back = MissionFtpFile.Unpack(MissionFtpFile.Pack(1, Mission(4)), out t);
             Assert.AreEqual(1, t);
             Assert.AreEqual(5, back.Count);
             Assert.AreEqual(380002000, back[2].X);
@@ -61,22 +61,22 @@ namespace MissionPlannerTests.OpsGCS
         {
             var l = Mission(2);
             l[1] = new MissionFileItem { Autocontinue = 0 };
-            Assert.ThrowsException<ArgumentException>(() => MissionFile.Pack(0, l));
+            Assert.ThrowsException<ArgumentException>(() => MissionFtpFile.Pack(0, l));
         }
 
         [TestMethod]
         public void FileNames()
         {
-            Assert.AreEqual("@MISSION/mission.dat", MissionFile.FileName(0));
-            Assert.AreEqual("@MISSION/fence.dat", MissionFile.FileName(1));
-            Assert.AreEqual("@MISSION/rally.dat", MissionFile.FileName(2));
+            Assert.AreEqual("@MISSION/mission.dat", MissionFtpFile.FileName(0));
+            Assert.AreEqual("@MISSION/fence.dat", MissionFtpFile.FileName(1));
+            Assert.AreEqual("@MISSION/rally.dat", MissionFtpFile.FileName(2));
         }
 
         [TestMethod]
         public void FewerRoundTripsThanOnePerItem()
         {
-            var n = MissionFile.Pack(0, Mission(69)).Length;
-            Assert.IsTrue(MissionFile.RoundTrips(n, 80) < 71, "80-byte chunks beat one request per item");
+            var n = MissionFtpFile.Pack(0, Mission(69)).Length;
+            Assert.IsTrue(MissionFtpFile.RoundTrips(n, 80) < 71, "80-byte chunks beat one request per item");
         }
     }
 }

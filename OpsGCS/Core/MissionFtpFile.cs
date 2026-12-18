@@ -19,7 +19,7 @@ namespace MissionPlanner.OpsGCS.Core
     /// packed MISSION_ITEM_INT payload in wire order. The vehicle applies the whole file when the session is closed, so the
     /// transfer is a few large packets instead of a request and an answer per item. Pure.
     /// </summary>
-    public static class MissionFile
+    public static class MissionFtpFile
     {
         public const ushort Magic = 0x763D;
         public const int HeaderLen = 10;

@@ -12,7 +12,7 @@ using MissionPlanner.Utilities;
 namespace MissionPlanner.OpsGCS
 {
     /// <summary>
-    /// Mission, fence and rally writes over MAVFTP (18 Dec, `Core/MissionFile`): the list goes up as one file
+    /// Mission, fence and rally writes over MAVFTP (18 Dec, `Core/MissionFtpFile`): the list goes up as one file
     /// (@MISSION/mission.dat …) that the vehicle loads when the session closes, instead of a request and an answer per item.
     /// Used for writes while not flying a mission (an in-flight edit keeps the item protocol: `OpsGcsPlugin.MissionEdit`). Any FTP
     /// problem falls back to the item protocol, which then rewrites the list from scratch. Off with "MissionFtp": false in opsgcs.json.
@@ -53,15 +53,15 @@ namespace MissionPlanner.OpsGCS
             {
                 try
                 {
-                    var bytes = MissionFile.Pack((int)type, list.Select(FileItem).ToList());
+                    var bytes = MissionFtpFile.Pack((int)type, list.Select(FileItem).ToList());
                     var ftp = new MAVFtp(port, (byte)sysid, compid);
                     ftp.Progress += (f, pct) => progress(pct, "MAVFTP " + bytes.Length + " bytes");
                     var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(60));
                     var size = 0;
                     ftp.kCmdResetSessions();
-                    if (!ftp.kCmdCreateFile(MissionFile.FileName((int)type), ref size, cancel))
-                        throw new IOException("the vehicle does not take " + MissionFile.FileName((int)type));
-                    if (!ftp.kCmdWriteFile(new MemoryStream(bytes), MissionFile.FileName((int)type), cancel))
+                    if (!ftp.kCmdCreateFile(MissionFtpFile.FileName((int)type), ref size, cancel))
+                        throw new IOException("the vehicle does not take " + MissionFtpFile.FileName((int)type));
+                    if (!ftp.kCmdWriteFile(new MemoryStream(bytes), MissionFtpFile.FileName((int)type), cancel))
                         throw new IOException("file transfer did not complete");
                     // closing the session is when the vehicle loads the file: a refused item comes back as an error here
                     if (!ftp.kCmdTerminateSession(0))
