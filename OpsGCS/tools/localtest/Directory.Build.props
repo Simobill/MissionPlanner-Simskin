@@ -1,0 +1,8 @@
+<Project>
+  <!-- Build output outside this folder: MissionPlanner.csproj compiles every .cs under OpsGCS, and the root obj\ is excluded from it.
+       The shims are .cstub files for the same reason (csc compiles them; the main project's glob does not see them). -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)../../../obj/localtest/</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)../../../bin/localtest/</BaseOutputPath>
+  </PropertyGroup>
+</Project>

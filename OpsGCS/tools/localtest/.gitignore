@@ -1,3 +1,1 @@
-bin/
-obj/
-Shim/MavCmd.g.cs
+Shim/MavCmd.g.cstub

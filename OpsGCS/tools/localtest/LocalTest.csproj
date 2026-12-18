@@ -13,7 +13,7 @@
     <!-- OpsRoles needs Mission Planner's DisplayView; the excluded tests need WebUI or Mission Planner's own types -->
     <Compile Include="$(Root)OpsGCS/Core/*.cs" Exclude="$(Root)OpsGCS/Core/OpsRoles.cs" />
     <Compile Include="$(Root)MissionPlannerTests/OpsGCS/*.cs" Exclude="$(Root)MissionPlannerTests/OpsGCS/RallyCodecTests.cs;$(Root)MissionPlannerTests/OpsGCS/TaskStateTests.cs;$(Root)MissionPlannerTests/OpsGCS/WebUiTests.cs;$(Root)MissionPlannerTests/OpsGCS/ZonesTests.cs;$(Root)MissionPlannerTests/OpsGCS/OpsRolesTests.cs;$(Root)MissionPlannerTests/OpsGCS/SurveyGridTests.cs" />
-    <Compile Include="Shim/*.cs" />
+    <Compile Include="Shim/*.cstub" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="Newtonsoft.Json"><HintPath>$(NewtonsoftPath)</HintPath></Reference>
