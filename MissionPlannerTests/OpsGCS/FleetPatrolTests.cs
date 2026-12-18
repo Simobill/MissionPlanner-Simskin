@@ -99,7 +99,8 @@ namespace MissionPlannerTests.OpsGCS
             var p1 = new PriorityArea { Level = 1, Points = Box(38.01, 22.5, 1000, 2000) };
             var po = new PatrolOptions { DefaultLevel = 3 };
             po.Task = new[] { JohnsonTask.Detection, JohnsonTask.Detection, JohnsonTask.Detection };   // same altitude everywhere: only the revisit time differs
-            var r = Run(area, new List<PriorityArea> { p1 }, po, V("1:1", "copter", 12, 90), V("2:1", "copter", 12, 90));
+            // continuous cover takes two aircraft per cell (one in the air, one swapping its battery): four make two cells
+            var r = Run(area, new List<PriorityArea> { p1 }, po, V("1:1", "copter", 12, 90), V("2:1", "copter", 12, 90), V("3:1", "copter", 12, 90), V("4:1", "copter", 12, 90));
             Assert.IsNull(r.R.Error, r.R.Error);
             var used = r.Cells.Where(c => c.V.Used).ToList();
             Assert.AreEqual(2, used.Count);
