@@ -105,13 +105,14 @@ The owner's decisions, in order. Keep them unless he changes them.
 | 17 Dec | Landing blocks per airframe from the vehicle's own parameters (`Core/LandingBlocks`): mission → primary → alternates, each alternate behind its own DO_LAND_START. PLAN Landing tool; FLY LAND / LAND ALL adds a terrain-checked block at home for a plane without one (it writes the mission after the LAND confirm: recorded here as part of that confirm). |
 | 17 Dec (2) | Branch `opsgcs/fleet-ops`. Every start: no zones, default screen on every tab; SIM start clears the last run's mission and fence. ORBIT → ORBIT AT; LOITER added after HOLD; HOLD ALL / LAND ALL → HOLD / LAND on the selection (LAND HERE folded into LAND). Landing parameters set with one button; one path for parameter writes. MSN map button for every vehicle's mission. Write all with one confirm (replaces "each mission with its own confirm" of 16 Dec). Gimbal camera in the survey with the CAM defaults. |
 | 17 Dec (3) | `opsgcs/hums-planning` merged into `opsgcs/fleet-ops`: BATT, EKF, VIBE, mAh used and vibration clipping in PLAN's GENERAL checks, for the vehicle of each draft. Advisory, never blocks Write. Figures held 10 s so the list is not redrawn on every tick. |
+| 18 Dec | Branch `opsgcs/ops-fixes`. HUMS: clipping named once, the snapshot line an "i" (not a green tick) while a HUMS finding is amber. Every vehicle fully visible (no fading in the fleet list); the focused vehicle has a solid gold ring, other selected ones a dashed ring. Bugs B7, B12, B14, B15, B17 fixed. O1: Close / DISCONNECT on a link is held like a command and names the vehicles it carries, airborne ones in red; DISCONNECT is neutral, not green. O3: a leg into terrain blocks Write with no engineer override. LOOK AT can also save the point to ZONES · ROI (tick box, off by default). |
 
 ## Open work
 
 1. **SITL pass** (`docs/sitl-test-plan.md`), then tag `ops-v0.3`.
 2. **Open bugs** from the controls review (`docs/controls-review.md`): B1 (mode bar clipping at 1366×768) fixed 17 Dec, to confirm on the laptop
-   (S1); B3–B9 (state and layout, several need SITL to confirm); B10, B12, B14, B15, B17 (minor).
-3. **Operational fixes** O1–O10 in the same review: link Close/DISCONNECT without a confirm (S1), one confirmation
+   (S1); B3–B5, B8, B9 (state and layout, several need SITL to confirm). B6, B7, B10, B12, B14, B15, B17 fixed by 18 Dec.
+3. **Operational fixes** O2, O4–O10 in the same review (O1 and O3 done 18 Dec): one confirmation
    model, LAND ALL placement, small-screen layout, alert acknowledge, PLAN target tied to the draft.
 4. **Roadmap:** shared line-of-sight engine; PLAN line of sight to the GCS antenna; weather-limited sensor viewshed;
    mesh node counts; ONLINE badges; ANALYZE; fleet mission planning and the MCP bridge

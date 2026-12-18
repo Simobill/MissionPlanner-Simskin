@@ -880,10 +880,12 @@
     $('zcov-src').value = Z.cov.live ? 'live' : 'fixed';
     $('zcov-u').textContent = U.aL() + ' AGL';
     var n = all().length;
-    $('zones-status').textContent = n ? Z.fence.length + ' fence · ' + Z.shared.filter(function (z) { return z.kind === 'nfz'; }).length + ' no-fly · ' +
-      Z.shared.filter(function (z) { return z.kind === 'threat'; }).length + ' threats · ' +
-      Z.shared.filter(function (z) { return z.kind === 'unit'; }).length + ' units · ' +
-      Z.shared.filter(function (z) { return z.kind === 'roi'; }).length + ' ROI' : 'Fence · no-fly · threats · units · ROI';
+    // B15 (18 Dec): only what is there, singular or plural ("1 threat", no "0 units")
+    var cnt = function (k) { return Z.shared.filter(function (z) { return z.kind === k; }).length; };
+    var parts = [[Z.fence.length, 'fence', 'fences'], [cnt('nfz'), 'no-fly', 'no-fly'], [cnt('threat'), 'threat', 'threats'],
+      [cnt('unit'), 'unit', 'units'], [cnt('roi'), 'ROI', 'ROIs']].filter(function (x) { return x[0] > 0; })
+      .map(function (x) { return x[0] + ' ' + (x[0] === 1 ? x[1] : x[2]); });
+    $('zones-status').textContent = n && parts.length ? parts.join(' · ') : 'Fence · no-fly · threats · units · ROI';
     $('legend').classList.toggle('zn', visible());
   }
   $('t-zones').onclick = function () { setShow(!Z.show); if (!Z.show) { Ops.flyZone.close(); } render(); };

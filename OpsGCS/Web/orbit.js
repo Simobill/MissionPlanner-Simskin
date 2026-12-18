@@ -65,10 +65,16 @@
   function camera(v, ll, name) {
     mark(ll, 0);
     Ops.confirmHold({
-      title: 'Point camera at ' + (name || 'this point'), veh: v.name, hold: 'Hold to send CAMERA', vdet: vdet(v),
+      title: 'Point camera at ' + (name || 'this point'), veh: v.name, hold: 'Hold to send CAMERA',
+      vdet: vdet(v) + (name ? '' : '<label class="chk la-keep"><input type="checkbox" id="la-keep"> Also save this point to ZONES · ROI</label>'),
       facts: [['Point', ll.lat.toFixed(6) + ', ' + ll.lng.toFixed(6) + ' · on the ground'], ['Distance', Ops.fmtDist(dist(v, ll))],
         ['Holds', 'until CAMERA FREE, a new point, or a mission ROI']],
-      onConfirm: function () { sendVerb(v, 'lookAt', { lat: ll.lat, lon: ll.lng, name: name || null }, 'roi'); },
+      onConfirm: function () {
+        // 18 Dec: a LOOK AT point can be kept in ZONES · ROI (off by default; a zone object is there already)
+        var keep = document.getElementById('la-keep');
+        if (!name && keep && keep.checked && Ops.zones && Ops.zones.addRoiPoint) { Ops.zones.addRoiPoint(ll.lat, ll.lng); Ops.toast('Camera point saved to ZONES · ROI', 3000); }
+        sendVerb(v, 'lookAt', { lat: ll.lat, lon: ll.lng, name: name || null }, 'roi');
+      },
       onCancel: function () { marks.clearLayers(); }
     });
   }

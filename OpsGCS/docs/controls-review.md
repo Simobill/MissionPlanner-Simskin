@@ -13,33 +13,33 @@ with demo data; confirm on SITL before fixing. The full per-tab review is the Cl
 | B3 | S1 | FLY ACTIONS | "Change mode…" on copter MR-2 listed plane/QuadPlane modes. Host sends the active link's list. | Open, *verify* |
 | B4 | S2 | FLY mode bar | CONTINUE, GO TO, RETURN, LAND HERE enabled on a disarmed grounded vehicle with no mission. | Open, *verify* host `verbs[].ok` |
 | B5 | S2 | FLY right rail, PLAN checks | At 768 px height, content below the fold with no scroll cue. | Partly fixed (ALERTS moved to the bottom tabs); PLAN lock line still below the fold |
-| B6 | S2 | PLAN ZONES | Zone editor fly-out stays open across tab changes. | Open |
-| B7 | S2 | FLY ACTIONS | Esc does not close "Change mode…". | Open |
+| B6 | S2 | PLAN ZONES | Zone editor fly-out stays open across tab changes. | Fixed (closes on MISSION/ZONES and FLY/PLAN changes); confirm on the laptop |
+| B7 | S2 | FLY ACTIONS | Esc does not close "Change mode…". | Fixed 18 Dec |
 | B8 | S2 | FLY fleet card | Task chip "MANUAL · LOITER" while mode STABILIZE. | Open, *verify* |
 | B9 | S2 | FLY timeline | FW-1's profile kept when MR-2 (no mission) selected. | Open, *verify* |
-| B10 | S3 | FLY, PLAN | Threat banner draws over the Missions and Link Manager pop-overs. | Open |
+| B10 | S3 | FLY, PLAN | Threat banner draws over the Missions and Link Manager pop-overs. | Fixed (pop-overs at z 1500 over the banner; seen 18 Dec in demo) |
 | B11 | S3 | FLY fleet rail | First card covered the "ALL" group chip. | Fixed (cb44dfd) |
-| B12 | S3 | MAP LAYERS | Stray "Map layers and legend" text behind the title. | Open |
+| B12 | S3 | MAP LAYERS | Stray "Map layers and legend" text behind the title. | Fixed 18 Dec (hover label hidden while open; the open panel also sits over the mode bar) |
 | B13 | S4 | PLAN checks | Fix button text overflowed its border. | Fixed (cb44dfd) |
-| B14 | S4 | FLY map | FIT ignores the mode bar. | Open |
-| B15 | S4 | MAP LAYERS | "1 threats", zero counts. | Open |
+| B14 | S4 | FLY map | FIT ignores the mode bar. | Fixed 18 Dec (bottom padding from the mode bar) |
+| B15 | S4 | MAP LAYERS | "1 threats", zero counts. | Fixed 18 Dec |
 | B16 | S4 | PREFERENCES | COMMANDS help named HOLD HERE. | Fixed (cb44dfd) |
-| B17 | S4 | PREFERENCES | Voice controls stay active when "Speak alerts" is off; Test voice with no voices. | Open |
+| B17 | S4 | PREFERENCES | Voice controls stay active when "Speak alerts" is off; Test voice with no voices. | Fixed 18 Dec |
 
 ## Operational priorities
 
-| ID | Sev | Where | Problem | Proposed fix |
-|---|---|---|---|---|
-| O1 | S1 | LINK MANAGER | Close and DISCONNECT act at once, even on the link carrying airborne vehicles; DISCONNECT is green. | Hold-to-confirm listing every airborne vehicle on the link; neutral or red styling. |
-| O2 | S1 | FLY | Four confirmation models (hold on button, modal hold, map hold, two-stage). | Hold on the control with target and command in a pop-over; two-stage only for LAND ALL. |
-| O3 | S1 | PLAN checks | Into-terrain legs are engineer-overridable. | Make terrain penetration blocking (grouping and red styling done 15 Dec; override rule unchanged). |
-| O4 | S1 | FLY mode bar | LAND ALL next to LAND HERE at the same size. | Separate corner group, solid red, ≥ 24 px clear. |
-| O5 | S1 | FLY, PLAN | Under 1600 px the rails and profile leave a small map. | Rails collapse to icon width; profile to its header. |
-| O6 | S2 | FLY alerts | Threat exposure is a banner outside ALERTS; no acknowledge. | Partly done (ALERTS tab with unseen badge). Route threats through ALERTS; ack per alert. |
-| O7 | S2 | PLAN | Write target follows the FLY selection. | Tie the target to the draft. |
-| O8 | S2 | FLY ACTIONS | "Change mode…" duplicates the mode bar in raw firmware names. | Engineer-only. |
-| O9 | S2 | All | A disabled control's reason is only in a tooltip. | Reason in the sub-label. |
-| O10 | S2 | All | Esc, outside clicks and tab changes close different things. | One overlay stack. |
+| ID | Sev | Where | Problem | Proposed fix | Status |
+|---|---|---|---|---|---|
+| O1 | S1 | LINK MANAGER | Close and DISCONNECT act at once, even on the link carrying airborne vehicles; DISCONNECT is green. | Hold-to-confirm listing every airborne vehicle on the link; neutral or red styling. | Done 18 Dec |
+| O2 | S1 | FLY | Four confirmation models (hold on button, modal hold, map hold, two-stage). | Hold on the control with target and command in a pop-over; two-stage only for LAND ALL. | Open |
+| O3 | S1 | PLAN checks | Into-terrain legs are engineer-overridable. | Make terrain penetration blocking (grouping and red styling done 15 Dec; override rule unchanged). | Done 18 Dec: into-terrain legs are BLOCKING, no override |
+| O4 | S1 | FLY mode bar | LAND ALL next to LAND HERE at the same size. | Separate corner group, solid red, ≥ 24 px clear. | Open |
+| O5 | S1 | FLY, PLAN | Under 1600 px the rails and profile leave a small map. | Rails collapse to icon width; profile to its header. | Open |
+| O6 | S2 | FLY alerts | Threat exposure is a banner outside ALERTS; no acknowledge. | Partly done (ALERTS tab with unseen badge). Route threats through ALERTS; ack per alert. | Open |
+| O7 | S2 | PLAN | Write target follows the FLY selection. | Tie the target to the draft. | Open |
+| O8 | S2 | FLY ACTIONS | "Change mode…" duplicates the mode bar in raw firmware names. | Engineer-only. | Open |
+| O9 | S2 | All | A disabled control's reason is only in a tooltip. | Reason in the sub-label. | Open |
+| O10 | S2 | All | Esc, outside clicks and tab changes close different things. | One overlay stack. | Open |
 
 ## Decided 14 Dec (built on cb44dfd)
 

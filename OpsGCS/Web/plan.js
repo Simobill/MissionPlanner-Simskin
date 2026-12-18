@@ -645,18 +645,20 @@
           if (!l.checked || l.minClear == null) return;
           // the landing approach descends on purpose: there only going into the ground counts
           if (appr[l.to] === 'skip') return;
-          if (appr[l.to]) { if (l.minClear < 0) { add('fail', 'Landing approach leg to item ' + l.to + ' goes ' + U.a(-l.minClear) + ' into terrain: raise it or move the approach', { ovr: 1, seq: l.to, phase: 'landing', deep: 1 }); overridable++; } return; }
+          // O3 (18 Dec): a leg into the ground blocks Write outright; no engineer override
+          if (appr[l.to]) { if (l.minClear < 0) { add('fail', 'Landing approach leg to item ' + l.to + ' goes ' + U.a(-l.minClear) + ' into terrain: raise it or move the approach', { hard: 1, seq: l.to, phase: 'landing', deep: 1 }); hardFail++; } return; }
           if (lowest == null || l.minClear < lowest) lowest = l.minClear;
           if (l.minClear < minC) lowLegs.push(l);
         });
         lowLegs.forEach(function (l) {
           var need = Math.ceil((minC - l.minClear) / 5) * 5;
           var where = l.minClear < 0 ? 'goes ' + U.a(-l.minClear) + ' into terrain' : 'passes only ' + U.a(l.minClear) + ' above terrain';
+          var into = l.minClear < 0;
           add('fail', 'Leg to item ' + l.to + ' ' + where + '; minimum is ' + U.a(minC) + '.', {
-            ovr: 1, seq: l.to, phase: l.to <= tk0 ? 'takeoff' : 'cruise', deep: l.minClear < 0 ? 1 : 0,
+            ovr: into ? 0 : 1, hard: into ? 1 : 0, seq: l.to, phase: l.to <= tk0 ? 'takeoff' : 'cruise', deep: into ? 1 : 0,
             fix: { label: 'Raise leg by ' + U.a(need), fn: function () { raiseLeg(l.to, need); } }
           });
-          overridable++;
+          if (into) hardFail++; else overridable++;
         });
         if (lowLegs.length > 1) add('fail', lowLegs.length + ' legs are too low.', {
           ovr: 1, phase: 'cruise', fix: { label: 'Raise all low legs', fn: function () { raiseAll(lowLegs); } }
@@ -714,9 +716,12 @@
     var readings = signals.map(function (s) { return s.key + ' ' + s.value; }).join(' · ');
     var used = +h.batteryUsedMah;
     if (h.batteryUsedMah != null && isFinite(used) && used >= 1) readings += ' · ' + Math.round(used) + ' mAh used since power-up';
-    add('ok', 'HUMS snapshot: ' + readings);
+    // a green tick only when nothing below is amber or red (18 Dec): the readings line is information, not a pass
+    add(findings.length ? 'info' : 'ok', 'HUMS snapshot: ' + readings);
     findings.forEach(function (f) {
-      add('caution', 'HUMS: ' + (f.key === 'VIBE_CLIP' ? 'VIBE clipping' : f.key) + ' ' + f.value + (+f.level >= 3 ? ' (red on FLY)' : '') + (f.detail ? ' · ' + f.detail : ''));
+      var clip = f.key === 'VIBE_CLIP', det = f.detail ? String(f.detail) : '';
+      if (clip) det = det.replace(/\s*clipping events?$/i, '');   // "VIBE clipping 3 · X 0, Y 0, Z 3", not "clipping" twice
+      add('caution', 'HUMS: ' + (clip ? 'VIBE clipping' : f.key) + ' ' + f.value + (+f.level >= 3 ? ' (red on FLY)' : '') + (det ? ' · ' + det : ''));
     });
   }
 
@@ -1487,7 +1492,7 @@
   P.phOpen = {};
   function chkRank(x) { return x.lvl === 'fail' ? (x.hard ? 0 : 1) : x.lvl === 'pending' ? 2 : x.lvl === 'caution' ? 3 : 4; }
   function renderChecks(c) {
-    var icon = { ok: '✓', caution: '!', fail: '!', pending: '…' };
+    var icon = { ok: '✓', info: 'i', caution: '!', fail: '!', pending: '…' };
     var TAG = ['BLOCKING', 'ENGINEER OVERRIDE', '', 'CAUTION', ''];
     P.fixes = {};
     var html = PHASES.map(function (ph) {

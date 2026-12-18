@@ -132,6 +132,8 @@
     sel.innerHTML = '<option value="">System default</option>' + list.map(function (v) {
       return '<option value="' + esc(v.name) + '"' + (v.name === V.voice ? ' selected' : '') + '>' + esc(v.name + ' · ' + v.lang) + (v.localService ? '' : ' · ONLINE') + '</option>';
     }).join('');
+    voiceUi();
+    if (!list.length) { $('vo-note').textContent = 'No voices on this PC: add one in Windows Settings → Time & language → Speech.'; return; }
     var gr = list.some(function (v) { return /^el/i.test(v.lang); });
     $('vo-note').innerHTML = list.length + ' voice' + (list.length === 1 ? '' : 's') + ' on this PC.' +
       (gr ? '' : ' No Greek voice installed: add the Greek speech pack in Windows Settings → Time &amp; language → Speech.') +
@@ -143,7 +145,16 @@
   $('vo-terr').checked = !!V.terr;
   $('vo-rate').value = V.rate;
   $('vo-vol').value = V.vol;
-  $('vo-on').onchange = function () { V.on = this.checked; saveV(); if (V.on) markSeen(Ops.state()); };
+  // B17 (18 Dec): the other voice controls follow "Speak alerts"; Test needs a voice to speak with
+  function voiceUi() {
+    var none = !synth || !voices().length;
+    ['vo-voice', 'vo-lvl', 'vo-terr', 'vo-rate', 'vo-vol'].forEach(function (id) { $(id).disabled = !V.on || (id === 'vo-voice' && !synth); });
+    $('vo-test').disabled = none;
+    $('vo-test').title = none ? 'No voice on this PC: install a Windows speech voice first' : 'Speaks a short sentence with these settings';
+  }
+  voiceUi();
+  if (synth && 'onvoiceschanged' in synth) { var vch = synth.onvoiceschanged; synth.onvoiceschanged = function () { if (vch) vch(); voiceUi(); }; }
+  $('vo-on').onchange = function () { V.on = this.checked; saveV(); voiceUi(); if (V.on) markSeen(Ops.state()); };
   $('vo-voice').onchange = function () { V.voice = this.value; saveV(); };
   $('vo-lvl').onchange = function () { V.lvl = +this.value; saveV(); };
   $('vo-terr').onchange = function () { V.terr = this.checked; saveV(); };

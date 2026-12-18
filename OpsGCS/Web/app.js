@@ -161,8 +161,17 @@
     }
     if (!pts.length) return false;
     if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 15));
-    else map.fitBounds(pts, { padding: [60, 60], maxZoom: 17 });
+    else map.fitBounds(pts, fitPad());
     return true;
+  }
+  /** B14 (18 Dec): FIT keeps the route clear of the mode bar and the open bottom tabs, not only the map edges. */
+  function fitPad() {
+    var bottom = 60, mb = $('modebar');
+    if (mb && !mb.hidden && mb.offsetParent) {
+      var mr = mb.getBoundingClientRect(), cr = map.getContainer().getBoundingClientRect();
+      if (mr.height) bottom = Math.max(bottom, Math.round(cr.bottom - mr.top) + 16);
+    }
+    return { paddingTopLeft: [60, 60], paddingBottomRight: [60, bottom], maxZoom: 17 };
   }
 
   // ---------------------------------------------------------------- collapsible map panels
@@ -305,7 +314,29 @@
     screenHooks.forEach(function (f) { f(name); });
     setTimeout(function () { map.invalidateSize(); if (S.st) renderTimeline(active(S.st), S.st.mission); }, 0);
   }
-  $('connect').onclick = function () { send({ type: 'connect', port: $('port').value, baud: $('baud').value }); };
+  $('connect').onclick = function () {
+    var l = (S.st && S.st.link) || {};
+    if (!l.connected) { send({ type: 'connect', port: $('port').value, baud: $('baud').value }); return; }
+    var sel = ((S.st && S.st.links) || []).filter(function (x) { return x.active; })[0];
+    linkDropConfirm(sel || { name: l.port || 'selected link', vehicles: [] }, 'DISCONNECT', function () { send({ type: 'connect', port: $('port').value, baud: $('baud').value }); });
+  };
+  /** O1 (18 Dec): closing a link or DISCONNECT is held like any command and names every vehicle the link carries,
+   *  airborne ones first and in red: their telemetry and commands stop with it (the vehicles' own GCS failsafe takes over). */
+  function linkVehicles(l) {
+    var names = l.vehicles || [];
+    return ((S.st && S.st.vehicles) || []).filter(function (v) { return (l.name && v.link === l.name) || names.indexOf(v.name) >= 0; });
+  }
+  function linkDropConfirm(l, verb, go) {
+    var vs = linkVehicles(l), air = vs.filter(function (v) { return v.inAir; }), grd = vs.filter(function (v) { return !v.inAir; });
+    var facts = [['Link', l.name || '--']];
+    if (air.length) facts.push(['Airborne', air.map(function (v) { return v.name; }).join(', ') + ': no telemetry or commands from here until a link is back; each vehicle\'s GCS failsafe decides what it does', 'warning']);
+    if (grd.length) facts.push(['On the ground', grd.map(function (v) { return v.name; }).join(', ')]);
+    if (!vs.length) facts.push(['Vehicles', 'none heard on this link']);
+    confirmHold({
+      kicker: air.length ? 'LINK · AIRBORNE VEHICLES' : 'LINK', title: verb + ' ' + (l.name || 'link') + '?', veh: vs.map(function (v) { return v.name; }).join(' · '),
+      facts: facts, hold: 'Hold to ' + verb.toLowerCase(), onConfirm: go
+    });
+  }
   $('port').onchange = $('baud').onchange = function () { S.userPicked = true; };
   // the role is a sign only: padlocked buttons ask for the PIN (pin dialog below)
   var PIN = { mode: 'enter', timer: null };
@@ -376,7 +407,9 @@
   $('lp-list').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-id]');
     if (!b) return;
-    send({ type: b.dataset.act === 'cancel' ? 'linkCancel' : 'linkClose', id: b.dataset.id });
+    if (b.dataset.act === 'cancel') { send({ type: 'linkCancel', id: b.dataset.id }); return; }
+    var l = ((S.st && S.st.links) || []).filter(function (x) { return String(x.id) === b.dataset.id; })[0] || { name: b.dataset.id };
+    linkDropConfirm(l, b.textContent.trim() === 'Disconnect' ? 'DISCONNECT' : 'CLOSE', function () { send({ type: 'linkClose', id: b.dataset.id }); });
   });
 
   function renderLinks(st) {
@@ -672,7 +705,7 @@
       var rtl = /^(RTL|QRTL|SMART_RTL|SMARTRTL|AUTO_RTL)$/i.test(v.mode || '');
       var flash = rtl ? ' style="animation-delay:-' + (Date.now() % 1000) + 'ms"' : '';
       var many = setKeys().length > 1, chosen = many ? !!inSet[v.key] : !!v.active;
-      return '<button class="veh' + (v.active ? ' active' : '') + (rtl ? ' rtl' : '') + (chosen ? ' chosen' : '') + (many && !chosen ? ' dim' : '') + '" data-key="' + esc(v.key) + '" style="border-left-color:var(--' + (rtl ? 'warning' : worst === 'unknown' ? 'unknown' : worst) + ')">' +
+      return '<button class="veh' + (v.active ? ' active' : '') + (rtl ? ' rtl' : '') + (chosen ? ' chosen' : '') + '' + '" data-key="' + esc(v.key) + '" style="border-left-color:var(--' + (rtl ? 'warning' : worst === 'unknown' ? 'unknown' : worst) + ')">' +
         '<span class="vsel' + (chosen ? ' on' : '') + '" role="checkbox" aria-checked="' + chosen + '" title="' + (chosen ? 'Selected: commands go to it. Tick off to leave it out' : 'Tick to add it to the selection (commands go to every ticked vehicle)') + '"></span>' +
         (rtl ? '<div class="rtlbar"' + flash + '>RETURNING HOME' + (v.distHome > 0 ? ' · ' + fmtDist(v.distHome) : '') + '</div>' : '') +
         (v.paused ? '<div class="pausebar">PAUSED · ' + fmtDur(v.paused.min * 60) + '</div>' : '') +
@@ -765,7 +798,7 @@
     var col = chosen ? '#E0A832' : (v.worst >= 3 ? '#E5484D' : v.worst === 2 ? '#E8B32E' : '#D8DEE6');
     return L.divIcon({
       className: '', iconSize: [28, 28], iconAnchor: [14, 14],
-      html: '<svg width="28" height="28" viewBox="-14 -14 28 28" style="transform:rotate(' + ((v.hdg || 0) + bearing()) + 'deg)">' + (chosen ? '<circle r="13" fill="#E0A8322E" stroke="#E0A832" stroke-width="1.5" stroke-dasharray="3 2"/>' : '') + enduRing(v) + '<path d="M0 -12 L8 10 L0 5 L-8 10Z" fill="' + col + '" stroke="#05080C" stroke-width="1.5"/></svg>'
+      html: '<svg width="28" height="28" viewBox="-14 -14 28 28" style="transform:rotate(' + ((v.hdg || 0) + bearing()) + 'deg)">' + (v.active ? '<circle r="13" fill="#E0A83233" stroke="#E0A832" stroke-width="2.2"/>' : chosen ? '<circle r="13" fill="#E0A8322E" stroke="#E0A832" stroke-width="1.5" stroke-dasharray="3 2"/>' : '') + enduRing(v) + '<path d="M0 -12 L8 10 L0 5 L-8 10Z" fill="' + col + '" stroke="#05080C" stroke-width="1.5"/></svg>'
     });
   }
   /** A vehicle that commands go to: in the selection (two or more ticked), else the focused one. */
@@ -1838,6 +1871,8 @@
     m.querySelectorAll('button').forEach(function (b) { b.onclick = function () { m.hidden = true; confirmCommand('Mode ' + b.textContent, b.textContent); }; });
   }
   document.addEventListener('mousedown', function (e) { if (!e.target.closest('#modemenu') && !e.target.closest('#cmds')) $('modemenu').hidden = true; });
+  // B7 (18 Dec): Esc closes "Change mode…" too
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('modemenu').hidden) { e.stopPropagation(); $('modemenu').hidden = true; } }, true);
 
   (listeners.verbResult = listeners.verbResult || []).push(function (m) { if (m.skipped || m.sent !== 1) toast(m.text, m.skipped ? 8000 : 4000); });
   (listeners.holdExpired = listeners.holdExpired || []).push(function (m) {

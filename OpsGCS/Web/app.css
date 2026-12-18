@@ -36,7 +36,8 @@ button,select{font:inherit;color:inherit}
 .link select{height:30px;background:var(--raised);border:1px solid var(--border);border-radius:4px;padding:0 6px;color:var(--text)}
 #port{width:120px}#baud{width:96px}
 .btn-connect{height:30px;padding:0 14px;border:1px solid var(--accent);border-radius:4px;background:#2A2312;color:var(--accent);font-weight:700;letter-spacing:.04em;cursor:pointer}
-.btn-connect.on{border-color:var(--ok);color:var(--ok);background:var(--raised)}
+.btn-connect.on{border-color:var(--border);color:var(--soft);background:var(--raised)}
+.btn-connect.on:hover{border-color:var(--warning, #E5484D);color:var(--warning, #E5484D)}
 .role{padding:4px 10px;border:1px solid var(--border);border-radius:4px;background:none;font-weight:600;letter-spacing:.06em;cursor:default;user-select:none}
 .role.eng{border-color:var(--caution);color:var(--caution)}
 .clock{color:var(--text)}
@@ -284,6 +285,7 @@ button,select{font:inherit;color:inherit}
 .chk{display:grid;grid-template-columns:16px 1fr;gap:6px;align-items:start}
 .chk .ic{font-weight:700;text-align:center}
 .chk.ok .ic{color:var(--ok)}
+.chk.info .ic{color:var(--muted);font-style:italic;font-weight:700}
 .chk.pending .ic{color:var(--muted)}
 .chk.caution .ic{color:var(--caution)}
 .chk.fail{padding:7px 8px;background:#2A2312;border-left:4px solid var(--caution);grid-template-columns:12px 1fr}
@@ -1119,8 +1121,6 @@ circle.blink{animation:actpulse 1s steps(2,start) infinite}
 .vsel.on{background:var(--accent);border-color:var(--accent)}
 .vsel.on::after{content:'';position:absolute;left:3px;top:0;width:4px;height:8px;border:solid #0B1017;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .veh.chosen{outline:2px solid var(--accent);outline-offset:-2px;background:#E0A83214}
-.veh.dim{opacity:.5}
-.veh.dim:hover{opacity:.8}
 .selbar{flex-basis:100%;display:flex;gap:8px;align-items:center;padding:6px 8px;margin-bottom:4px;background:#E0A8321F;border:1px solid var(--accent);border-radius:3px;font-size:12px}
 .selbar b{color:var(--accent);letter-spacing:.06em;white-space:nowrap}
 .selbar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1259,3 +1259,7 @@ circle.blink{animation:actpulse 1s steps(2,start) infinite}
 .map-tools{flex-wrap:wrap;align-content:flex-start;max-height:calc(100% - 24px)}   /* a low window: a second column, never cut off */
 .modebar .who.set{max-width:170px}
 @media (max-width:1500px){.modebar button{min-width:60px;padding:0 8px;font-size:12px}.modebar .who{padding:0 8px}.modebar .vbg+.vbg{margin-left:2px;padding-left:2px}}
+.la-keep{display:flex;gap:6px;align-items:center;margin-top:8px;color:var(--soft)}
+/* B12 (18 Dec): the layers button's hover label no longer shows behind the open panel; the open panel sits over the mode bar */
+#lyr[aria-pressed="true"]::after,#lyr.on::after{display:none!important}
+.layers:not(.collapsed){z-index:530}
