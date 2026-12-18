@@ -40,6 +40,9 @@ git checkout -b opsgcs/<feature>      # one branch per feature, stacked on opsgc
   `msbuild -restore -p:Configuration=Release MissionPlanner.sln`. Output in `bin\Release\net461\`.
   There is no Linux or macOS build of the WinForms app.
 - **Tests:** `MissionPlannerTests/OpsGCS/*` (MSTest). CI runs them; locally run `vstest.console.exe` on `MissionPlannerTests.dll`.
+- **Tests on Linux or macOS (no Visual Studio, no NuGet):** `OpsGCS/tools/localtest/run.sh` builds `OpsGCS/Core` and most of its tests
+  against small stubs (a tiny MSTest shim, Newtonsoft.Json from the .NET 8 SDK) and runs them; `run.sh FleetPatrol` runs one class.
+  Left out: tests that need WebUI or Mission Planner's own types (grid, rally, zones, roles). Known: one path test is Windows-only.
 - **With Claude Code:** the root `CLAUDE.md` points here. Read this file and `docs/architecture.md` before changing code.
 
 ## Where everything lives

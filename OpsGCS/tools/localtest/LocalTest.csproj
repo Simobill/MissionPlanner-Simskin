@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Linux/macOS check of OpsGCS/Core and its tests without Visual Studio or NuGet: run ./run.sh. CI stays the real build. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS0618;CS0168;CS0219;CS0414;CS0649;CS0169;CS8632;CS0162;CS1998</NoWarn>
+    <Root>$(MSBuildThisFileDirectory)../../../</Root>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- OpsRoles needs Mission Planner's DisplayView; the excluded tests need WebUI or Mission Planner's own types -->
+    <Compile Include="$(Root)OpsGCS/Core/*.cs" Exclude="$(Root)OpsGCS/Core/OpsRoles.cs" />
+    <Compile Include="$(Root)MissionPlannerTests/OpsGCS/*.cs" Exclude="$(Root)MissionPlannerTests/OpsGCS/RallyCodecTests.cs;$(Root)MissionPlannerTests/OpsGCS/TaskStateTests.cs;$(Root)MissionPlannerTests/OpsGCS/WebUiTests.cs;$(Root)MissionPlannerTests/OpsGCS/ZonesTests.cs;$(Root)MissionPlannerTests/OpsGCS/OpsRolesTests.cs;$(Root)MissionPlannerTests/OpsGCS/SurveyGridTests.cs" />
+    <Compile Include="Shim/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Newtonsoft.Json"><HintPath>$(NewtonsoftPath)</HintPath></Reference>
+  </ItemGroup>
+</Project>
