@@ -463,6 +463,7 @@ namespace MissionPlanner.OpsGCS
 
             _planBusy = true;
             var port = row.Port;
+            var mavS = row.Mav;
             var sysid = row.Mav.sysid;
             var compid = row.Mav.compid;
             var name = row.Name;
@@ -471,17 +472,17 @@ namespace MissionPlanner.OpsGCS
             {
                 try
                 {
-                    await mav_mission.upload(port, sysid, compid, MAVLink.MAV_MISSION_TYPE.MISSION, list,
+                    var how = await UploadList(port, mavS, MAVLink.MAV_MISSION_TYPE.MISSION, list,
                         (pct, text) => PostPlan(new JObject { ["type"] = "planProgress", ["op"] = "write", ["pct"] = pct, ["text"] = text }))
                         .ConfigureAwait(false);
                     MainV2.instance.BeginInvokeIfRequired(() =>
-                        _alerts.Add(name, HealthLevel.Ok, "Mission written: " + (list.Count - 1) + " items"));
+                        _alerts.Add(name, HealthLevel.Ok, "Mission written: " + (list.Count - 1) + " items (" + how + ")"));
                     var fenceNote = "";
                     if (fenceList != null)
                     {
                         try
                         {
-                            await mav_mission.upload(port, sysid, compid, MAVLink.MAV_MISSION_TYPE.FENCE, fenceList,
+                            await UploadList(port, mavS, MAVLink.MAV_MISSION_TYPE.FENCE, fenceList,
                                 (pct, text) => PostPlan(new JObject { ["type"] = "planProgress", ["op"] = "write", ["pct"] = pct, ["text"] = "Fence: " + text }))
                                 .ConfigureAwait(false);
                             fenceNote = fenceList.Count == 0 ? "; fence removed" : "; fence written (" + fenceList.Count + " items)";
@@ -506,7 +507,7 @@ namespace MissionPlanner.OpsGCS
                     {
                         try
                         {
-                            await mav_mission.upload(port, sysid, compid, MAVLink.MAV_MISSION_TYPE.RALLY, rallyList,
+                            await UploadList(port, mavS, MAVLink.MAV_MISSION_TYPE.RALLY, rallyList,
                                 (pct, text) => PostPlan(new JObject { ["type"] = "planProgress", ["op"] = "write", ["pct"] = pct, ["text"] = "Rally: " + text }))
                                 .ConfigureAwait(false);
                             fenceNote += "; " + rallyList.Count + " rally point" + (rallyList.Count > 1 ? "s" : "") + " written";
@@ -521,7 +522,7 @@ namespace MissionPlanner.OpsGCS
                         }
                     }
 
-                    PlanResult("write", true, "Mission written to " + name + ": " + (list.Count - 1) + " items" + fenceNote);
+                    PlanResult("write", true, "Mission written to " + name + ": " + (list.Count - 1) + " items (" + how + ")" + fenceNote);
                 }
                 catch (Exception ex)
                 {

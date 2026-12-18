@@ -123,6 +123,12 @@ namespace MissionPlanner.OpsGCS.Core
         /// </summary>
         public string WebHosting { get; set; } = "visual";
 
+        /// <summary>
+        /// PLAN: mission, fence and rally writes go up as one file over MAVFTP when the vehicle offers it (not during an in-flight
+        /// edit); anything that goes wrong falls back to the item protocol. false: always item by item.
+        /// </summary>
+        public bool MissionFtp { get; set; } = true;
+
         /// <summary>PLAN: minimum terrain clearance (m) on every cruise leg; lower blocks Write. FLY shades below it.</summary>
         public double PlanMinClearanceM { get; set; } = 60;
 
