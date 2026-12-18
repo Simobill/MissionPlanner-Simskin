@@ -102,6 +102,25 @@ namespace MissionPlanner.OpsGCS
             {
                 var o = SurveyOptions.FromJson(m["options"] as JObject);
                 var fleet = ((m["vehicles"] as JArray) ?? new JArray()).OfType<JObject>().Select(v => FleetSurvey.VehicleFromJson(v, SurveyGround)).ToList();
+                if (m["patrol"] is JObject)
+                {
+                    // fleet patrol (18 Dec, Core/FleetPatrol): continuous revisits, Johnson resolution, cells, reliefs
+                    var po = PatrolOptions.FromJson((JObject)m["patrol"]);
+                    var prio = ((m["priority"] as JArray) ?? new JArray()).OfType<JObject>().Select(a => new PriorityArea
+                    {
+                        Level = a.Value<int?>("level") == 2 ? 2 : 1,
+                        Points = ((a["points"] as JArray) ?? new JArray()).OfType<JArray>().Where(q => q.Count >= 2).Select(q => new[] { q[0].Value<double>(), q[1].Value<double>() }).ToList()
+                    }).ToList();
+                    var pr = FleetPatrol.Build(SurveyArea(m["area"]), prio, o, po, Math.Max(0, m.Value<double?>("gapSec") ?? 60), fleet,
+                        _cfg.PlanMinClearanceM, _cfg.SepHorzM, _cfg.SepVertM, SurveyGround);
+                    reply = FleetPatrol.ToJson(pr, po);
+                    reply["terrainMissing"] = fleet.Any(v => !SurveyGround(v.HomeLat, v.HomeLon).HasValue) || SurveyArea(m["area"]).Any(p => !SurveyGround(p[0], p[1]).HasValue);
+                    reply["type"] = "planFleetSurvey";
+                    reply["id"] = m["id"];
+                    PostPlan(reply);
+                    return;
+                }
+
                 var r = FleetSurvey.Build(SurveyArea(m["area"]), o, m.Value<double?>("gsdCm") ?? 0, Math.Max(0, m.Value<double?>("gapSec") ?? 60), fleet,
                     _cfg.PlanMinClearanceM, _cfg.SepHorzM, _cfg.SepVertM, SurveyGround);
                 reply = FleetSurvey.ToJson(r);

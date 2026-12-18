@@ -495,8 +495,32 @@ window.OpsDemo = (function () {
       out[v.key] = { key: v.key, used: true, items: items, strip: strip, track: T.map(function (p) { return [p[0], p[1]]; }), home: { lat: h.lat, lon: h.lon, alt: h.alt != null ? h.alt : terrain(h.lat, h.lon) }, slot: i, altM: opt(v).alt, transitM: tr,
         laneM: r.stats.laneM, shotM: r.stats.shotM, lanes: r.stats.lanes, shots: r.stats.shots, skip: opt(v).minLaneSep, areaM2: r.stats.areaM2, lengthM: r.stats.lengthM, durSec: Math.round(dur), usableSec: v.enduranceMin * 60 * (1 - v.reservePct / 100), farKm: 8, sidelapMin: o.sidelap, aglMin: 60 };
     });
-    later(150, { type: 'planFleetSurvey', id: m.id, ok: true, angle: ang, areaM2: whole.stats.areaM2, leftM2: 0, left: [], endSec: Math.round(end), conflicts: [], arrivals: arr,
-      vehicles: m.vehicles.map(function (v) { return out[v.key] || { key: v.key, used: false, why: whyNot(v) }; }) });
+    var reply = { type: 'planFleetSurvey', id: m.id, ok: true, angle: ang, areaM2: whole.stats.areaM2, leftM2: 0, left: [], endSec: Math.round(end), conflicts: [], arrivals: arr,
+      vehicles: m.vehicles.map(function (v) { return out[v.key] || { key: v.key, used: false, why: whyNot(v) }; }) };
+    if (m.patrol) demoPatrol(m, reply, use);
+    later(150, reply);
+  }
+  // fleet patrol (18 Dec): the demo reuses the strips, makes each lane set a loop and adds Core/FleetPatrol's figures
+  function demoPatrol(m, reply, use) {
+    var P = m.patrol, N50 = { Detection: 1, Orientation: 1.4, Recognition: 4, Identification: 6.4 };
+    var fac = function (p) { var lo = .05, hi = 6; for (var i = 0; i < 50; i++) { var x = (lo + hi) / 2, e = Math.pow(x, 2.7 + .7 * x); if (e / (1 + e) < p) lo = x; else hi = x; } return (lo + hi) / 2; };
+    var px = P.levels.map(function (l) { return 2 * N50[l.task] * fac(l.prob); }), lc = Math.sqrt(P.targetL * P.targetW);
+    var cells = [], spare = m.vehicles.filter(function (v) { return !reply.vehicles.some(function (x) { return x.key === v.key && x.used; }); });
+    reply.vehicles.forEach(function (x, i) {
+      if (!x.used) return;
+      var v = use.filter(function (u) { return u.key === x.key; })[0], loop = Math.round(x.lengthM / (v.cruise * .85) * 1.15);
+      var first = -1, last = -1;
+      x.items.forEach(function (it, k) { if (it.sv && it.cmd === 16) { if (first < 0) first = k; last = k; } });
+      if (first >= 0) x.items.splice(last + 1, 0, { cmd: 177, frame: 3, lat: 0, lon: 0, alt: 0, p1: first + 1, p2: -1, p3: 0, p4: 0 }, { cmd: 189, frame: 3, lat: 0, lon: 0, alt: 0, p1: 0, p2: 0, p3: 0, p4: 0 });
+      var on = Math.round(v.enduranceMin * 60 * (1 - v.reservePct / 100) - 600), air = Math.ceil((on + 600 + P.swapMin * 60) / Math.max(60, on));
+      var rel = spare.splice(0, Math.max(0, air - 1)).map(function (s) { return { key: s.key, name: s.name, onStationSec: on }; });
+      cells.push({ key: x.key, level: i === 0 && (m.priority || []).length ? 1 : 3, levels: i === 0 && (m.priority || []).length ? [1, 3] : [3], loopSec: loop, onStationSec: on, airframes: air, gsdM: 0, altM: x.altM, reliefs: rel });
+      rel.forEach(function (r) { reply.vehicles.forEach(function (y) { if (y.key === r.key) { y.used = false; y.why = 'relief for ' + v.name; } }); });
+    });
+    var need = cells.reduce(function (a, c) { return a + c.airframes; }, 0), worst = function (lv) { var h = cells.filter(function (c) { return c.levels.indexOf(lv) >= 0; }); return h.length ? Math.max.apply(null, h.map(function (c) { return c.loopSec; })) : null; };
+    reply.patrol = { revisitSec: [worst(1), worst(2), worst(3)], targetSec: P.levels.map(function (l) { return l.revisitMin * 60; }), gsdM: px.map(function (n) { return Math.round(lc / n * 1000) / 1000; }), px: px.map(function (n) { return Math.round(n * 10) / 10; }),
+      airframes: need, fleet: m.vehicles.length, shortfall: need > m.vehicles.length, cells: cells,
+      notes: (need > m.vehicles.length ? ['The fleet cannot keep every cell covered through battery swaps: ' + need + ' aircraft needed, ' + m.vehicles.length + ' able'] : []).concat(['Every square is seen once per loop; a loop that visits P1 squares more often than the rest is the next step.']) };
   }
   function surveyCalc(m) {
     if (m.homeAmsl == null && m.home) m.homeAmsl = terrain(m.home.lat, m.home.lon);

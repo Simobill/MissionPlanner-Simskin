@@ -17,6 +17,9 @@
     corridorW: 100, laps: 0, clockwiseLaps: 0, matchPerimeter: false, minLaneSep: 0, optimise: false,
     delay: 0, hold: false, holdDeg: 0, spline: false,
     fleet: false, gsd: null, gTilt: null,
+    // fleet patrol (18 Dec, Core/FleetPatrol): continuous revisits; Johnson resolution per priority level
+    patrol: false, pTarL: 5, pTarW: 3, pGrid: 100, pSwap: 15, pMaxAlt: 1000, pPx: 2,
+    p1Task: 'Recognition', p1Prob: 80, p1Min: 10, p2Task: 'Detection', p2Prob: 90, p2Min: 20, p3Task: 'Detection', p3Prob: 90, p3Min: 40,
     trigger: 'dist', breakStarts: true, repServo: 5, repPwm: 1100, repCycle: 2, setServo: 5, setLow: 1100, setHigh: 1900
   };
   // what belongs to one survey only and is not carried into the next
@@ -166,6 +169,7 @@
     S.reqRev = S.rev;
     if (!vs.length) { S.res = { ok: false, fleet: 1, why: 'Tick the vehicles to fly with' }; S.resRev = S.rev; render(); draw(); return; }
     send({ type: 'planFleetSurvey', id: id, area: S.pts, gsdCm: o.gsd, gapSec: startGap(),
+      patrol: o.patrol ? patrolMsg() : undefined, priority: o.patrol && Ops.zones && Ops.zones.priorityAreas ? Ops.zones.priorityAreas() : undefined,
       options: { angle: o.angleMode === 'long' ? null : o.angle, frame: o.frame, camForward: o.camForward, overlap: o.overlap, sidelap: o.sidelap,
         overshoot1: o.overshoot1, overshoot2: o.overshoot2, leadIn1: o.leadIn1, leadIn2: o.leadIn2, delay: o.delay, headingHold: o.hold ? o.holdDeg : null, spline: o.spline,
         trigger: o.trigger, breakStarts: o.breakStarts, repServo: o.repServo, repPwm: o.repPwm, repCycle: o.repCycle, setServo: o.setServo, setLow: o.setLow, setHigh: o.setHigh },
@@ -187,7 +191,9 @@
     var ok = S.res && S.res.ok && S.res.fleet, names = S.cams.map(function (c) { return c.name; });
     return '<div class="sv-fl full">' + vehicles().map(function (v) {
       var f = fvOf(v), r = ok && f.on ? S.res.vehicles.filter(function (x) { return x.key === v.key; })[0] : null, p = v.perf || {}, no = frameOf(v) === 'rover' || !frameOf(v);
-      var say = no ? 'not an aircraft' : !f.on ? 'left out' : r ? r.used ? Math.round(r.areaM2 / S.res.areaM2 * 100) + ' % · ' + U.a(r.altM) + ' · ' + Ops.fmtDur(r.durSec) + ' of ' + Ops.fmtDur(r.usableSec) : r.why
+      var pc = r && r.used && S.res.patrol ? (S.res.patrol.cells || []).filter(function (c) { return c.key === v.key; })[0] : null;
+      var say = no ? 'not an aircraft' : !f.on ? 'left out' : pc ? 'P' + pc.level + ' cell · loop ' + Ops.fmtDur(pc.loopSec) + ' · ' + U.a(r.altM) + ' · ' + Ops.fmtDur(pc.onStationSec) + ' on station' + (pc.reliefs.length ? ' · relief ' + pc.reliefs.map(function (x) { return x.name; }).join(', ') : '')
+        : r ? r.used ? Math.round(r.areaM2 / S.res.areaM2 * 100) + ' % · ' + U.a(r.altM) + ' · ' + Ops.fmtDur(r.durSec) + ' of ' + Ops.fmtDur(r.usableSec) : r.why
         : !f.cam ? 'no survey camera chosen' : p.enduranceMin ? U.s(Ops.endu.cruiseOf(v), 0) + ' · ' + p.enduranceMin + ' min' : 'no endurance figure: give it a FLEET role';
       return '<div class="fv' + (r && !r.used ? ' out' : '') + '"><label class="chkrow"><input type="checkbox" data-fv="' + esc(v.key) + '" id="fv-' + esc(v.sysid) + '"' + (f.on && !no ? ' checked' : '') + (no ? ' disabled' : '') + '><i style="background:' + colorOf(v.key) + '"></i><b>' + esc(v.name) + '</b></label>' +
         '<select data-fc="' + esc(v.key) + '" id="fc-' + esc(v.sysid) + '"' + (no || !f.on ? ' disabled' : '') + '><option value="">Choose its camera…</option><option value="' + GIMBAL + '"' + (f.cam === GIMBAL ? ' selected' : '') + '>' + GIMBAL + ' · ' + camOf(v).fov + '° FOV</option>' + (f.cam && f.cam !== GIMBAL && names.indexOf(f.cam) < 0 ? '<option value="' + esc(f.cam) + '" selected>' + esc(f.cam) + ' (not in the list)</option>' : '') +
@@ -375,6 +381,29 @@
     (r.conflicts || []).forEach(function (c) { L.circleMarker([c.lat, c.lon], { pane: 'svPane', renderer: cv, radius: 10, color: '#E5484D', weight: 3, fill: false, interactive: false }).addTo(lyr); });
   }
 
+  // ---------------------------------------------------------------- fleet patrol (18 Dec)
+  var TASKS = [['Detection', 'Detect'], ['Orientation', 'Orientation'], ['Recognition', 'Recognise'], ['Identification', 'Identify']];
+  var CHANCES = [[50, '50 %'], [80, '80 %'], [90, '90 %'], [95, '95 %']];
+  function patrolFields() {
+    var l = [f('patrol', 'Continuous patrol: revisit the area for ever', { t: 'c', w: 1 }),
+      f('pTarL', 'TARGET LENGTH m', { min: .1, max: 500 }), f('pTarW', 'TARGET WIDTH m', { min: .1, max: 500 }),
+      f('pGrid', 'SQUARES', { t: 's', num: 1, o: [[100, '100 m'], [300, '300 m'], [500, '500 m']], tip: 'Revisit times are kept per square' }),
+      f('pSwap', 'BATTERY SWAP min', { min: 0, max: 240, tip: 'Landing, new battery, take-off: the time a relief needs on the ground' })];
+    [1, 2, 3].forEach(function (k) {
+      l.push({ html: '<div class="sv-sec full">P' + k + (k === 3 ? ' · REST OF THE AREA' : ' · ZONES · PRIORITY AREAS') + '</div>' },
+        f('p' + k + 'Task', 'TASK', { t: 's', o: TASKS, tip: 'Johnson criteria: detect 1, orientation 1.4, recognise 4, identify 6.4 cycles across the target' }),
+        f('p' + k + 'Prob', 'CHANCE', { t: 's', num: 1, o: CHANCES }), f('p' + k + 'Min', 'REVISIT min', { min: 1, max: 1440 }));
+    });
+    l.push(f('frame', 'HEIGHTS', { t: 's', num: 1, o: [[10, 'Above terrain'], [3, 'Above home']] }), f('pMaxAlt', 'MAX HEIGHT m', { min: 20, max: 5000 }),
+      f('angleMode', 'LANE ANGLE', { t: 's', o: [['long', 'Longest side'], ['wind', 'Across the wind'], ['set', 'Set by hand']] }), angleRow(),
+      { html: '<div class="hint full">Each aircraft flies its own cell as a closed loop at the height its camera needs for the task. Draw P1 / P2 areas in ZONES · + Priority.</div>' });
+    return l;
+  }
+  function patrolMsg() {
+    var o = S.o;
+    return { targetL: o.pTarL, targetW: o.pTarW, gridM: o.pGrid, swapMin: o.pSwap, maxAltM: o.pMaxAlt, pxPerCycle: o.pPx, defaultLevel: 3, overlap: 10,
+      levels: [1, 2, 3].map(function (k) { return { task: o['p' + k + 'Task'], prob: o['p' + k + 'Prob'] / 100, revisitMin: o['p' + k + 'Min'] }; }) };
+  }
   // ---------------------------------------------------------------- fields
   // k: option · l: label · u: a (altitude and ground distances), s (speed) · t: n number, c tick, s list · w: full width
   function f(k, l, x) { return Object.assign({ k: k, l: l, t: 'n' }, x); }
@@ -382,7 +411,9 @@
   function cornerNames() { return corridor() ? [['home', 'End nearer home'], ['bl', 'First point'], ['point', 'Last point']] : [['home', 'Corner nearest home'], ['bl', 'Bottom left'], ['tl', 'Top left'], ['br', 'Bottom right'], ['tr', 'Top right'], ['point', 'Corner number…']]; }
   function fields() {
     var o = S.o, p = o.pattern, cls = vclass(), fw = cls === 'Plane' || !cls, cop = cls !== 'Plane' && cls !== 'Rover', lanes = p === 'grid' || p === 'cross', man = o.manual || !o.camera;
+    if (o.fleet && o.patrol && S.tab === 'simple') return patrolFields();
     if (o.fleet && S.tab === 'simple') return [
+      f('patrol', 'Continuous patrol: revisit the area for ever', { t: 'c', w: 1, tip: 'Each aircraft loops its own cell; spare aircraft relieve them for battery swaps' }),
       f('gsd', 'GROUND RES. cm/px', { min: .1, max: 200, tip: 'The same for every vehicle: each flies at the height its own camera needs' }), f('frame', 'HEIGHTS', { t: 's', num: 1, o: [[10, 'Above terrain'], [3, 'Above home']] }),
       f('overlap', 'OVERLAP %', { min: 0, max: 95 }), f('sidelap', 'SIDELAP %', { min: 0, max: 95 }),
       f('angleMode', 'LANE ANGLE', { t: 's', o: [['long', 'Longest side'], ['wind', 'Across the wind'], ['set', 'Set by hand']] }), f('camForward', 'Camera top forward', { t: 'c' }), angleRow(),
@@ -553,14 +584,24 @@
     return w;
   }
   function fleetFigures() {
+    if (S.res.patrol) return patrolFigures();
     var r = S.res, used = r.vehicles.filter(function (v) { return v.used; }), big = Math.pow(U.dIn(1), 2), sum = function (k) { return used.reduce(function (s, v) { return s + v[k]; }, 0); };
     return [['AREA', U.dL() === 'km' && r.areaM2 < 1e6 ? (r.areaM2 / 1e4).toFixed(1) + ' ha' : (r.areaM2 / big).toFixed(2) + ' ' + U.dL() + '²'], ['COVERED', Math.floor((1 - r.leftM2 / r.areaM2) * 100) + ' %'],
       ['VEHICLES', used.length + ' of ' + vehicles().length], ['PHOTOS', S.o.trigger === 'none' ? 'none' : sum('shots')], ['ALL DOWN', 'T+' + Ops.fmtDur(r.endSec), 'From the first START to the last landing'],
       ['START GAP', startGap() + ' s', 'PREFERENCES · SEVERAL VEHICLES'], ['LANES', sum('lanes')], ['RESOLUTION', S.o.gsd + ' cm']];
   }
+  function patrolFigures() {
+    var r = S.res, P = r.patrol, used = r.vehicles.filter(function (v) { return v.used; });
+    var rv = function (k) { var a = P.revisitSec[k], t = P.targetSec[k]; return a == null ? '--' : Math.round(a / 60) + '/' + Math.round(t / 60) + ' min'; };
+    return [['CELLS', used.length + ' of ' + vehicles().length, 'One aircraft per cell in the air; the rest relieve them'],
+      ['AIRCRAFT', P.airframes + (P.shortfall ? ' · short' : ''), 'Needed in the air and on the ground to keep every cell covered through battery swaps'],
+      ['P1 EVERY', rv(0), 'Seen every … / wanted every …'], ['P2 EVERY', rv(1), 'Seen every … / wanted every …'], ['P3 EVERY', rv(2), 'Seen every … / wanted every …'],
+      ['P1 RES.', P.gsdM[0] + ' m', 'Johnson: the coarsest ground resolution for the P1 task and chance (' + P.px[0] + ' px across the target)'], ['P3 RES.', P.gsdM[2] + ' m', P.px[2] + ' px across the target']];
+  }
   function fleetWarnings() {
     var r = S.res, w = [], used = r.vehicles.filter(function (v) { return v.used; }), add = function (t, fix, bad) { w.push({ t: t, fix: fix, bad: bad }); };
     var terrain = ['Follow the terrain', function () { S.o.frame = 10; }];
+    if (r.patrol) (r.patrol.notes || []).forEach(function (t) { add(t); });
     if (r.leftM2 > 0) add('One battery each covers ' + Math.floor((1 - r.leftM2 / r.areaM2) * 100) + ' %. The red part is left: ' + (r.leftM2 / 1e6).toFixed(2) + ' km².', ['Coarser: ' + (S.o.gsd * 1.25).toFixed(1) + ' cm', function () { S.o.gsd = Math.round(S.o.gsd * 12.5) / 10; }]);
     (r.conflicts || []).forEach(function (c) { add(nameOf(c.a) + ' and ' + nameOf(c.b) + ' may come within ' + U.d(c.h) + ' and ' + U.a(c.v) + ' of height at T+' + Ops.fmtDur(c.t) + '. ' + (r.gapOk ? 'A longer START interval clears it.' : 'Turn the lane angle or leave one out.'), r.gapOk ? ['START ' + r.gapOk + ' s apart', function () { Ops.setStartGap(r.gapOk); }] : null, 1); });
     if (anyGimbal() && (S.o.gTilt != null ? S.o.gTilt : -30) > -89.5) add('The gimbal cameras look ahead at ' + (S.o.gTilt != null ? S.o.gTilt : -30) + '°: oblique photos, not for a map.', ['Straight down (-90°)', function () { S.o.gTilt = -90; }]);
@@ -596,7 +637,7 @@
     var body = $('sv-body'), o = S.o, fs = fields();
     S.prevFrame = o.frame;
     var ar = areas(), fresh = S.res && S.resRev === S.rev;
-    var s = JSON.stringify([S.tab, o, S.draw ? S.draw.pts.length : -1, S.pts.length, S.cams.length, S.camName, ar.map(function (a) { return a.id + a.name; }), vclass(), U.units, vehicles().length > 1, o.fleet ? [S.fv, vehicles().map(function (v) { return [v.key, v.name, v.surveyCam, v.perf]; }), S.res && (S.res.ok ? S.res.vehicles.map(function (v) { return [v.used, v.areaM2, v.altM, v.durSec, v.why]; }) : S.res.why)] : fresh && S.tab === 'grid' && S.res.ok ? [S.res.stats.laneM, S.res.stats.shotM] : 0]);
+    var s = JSON.stringify([S.tab, o, S.draw ? S.draw.pts.length : -1, S.pts.length, S.cams.length, S.camName, ar.map(function (a) { return a.id + a.name; }), vclass(), U.units, vehicles().length > 1, o.fleet ? [S.fv, vehicles().map(function (v) { return [v.key, v.name, v.surveyCam, v.perf]; }), S.res && (S.res.ok ? S.res.vehicles.map(function (v) { return [v.used, v.areaM2, v.altM, v.durSec, v.why]; }).concat([S.res.patrol ? S.res.patrol.cells : 0]) : S.res.why)] : fresh && S.tab === 'grid' && S.res.ok ? [S.res.stats.laneM, S.res.stats.shotM] : 0]);
     // a field being typed in (or the angle slider being dragged) is left alone; otherwise the focus survives the rebuild
     var el = body.contains(document.activeElement) ? document.activeElement : null, typing = el && el.tagName === 'INPUT' && el.type !== 'checkbox' && el.value !== el.defaultValue;
     if (s !== sig && !typing) {

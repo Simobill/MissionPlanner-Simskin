@@ -55,7 +55,7 @@ namespace MissionPlanner.OpsGCS.Core
         private const double D2R = Math.PI / 180;
 
         /// <summary>The area in metres: u across the lanes, v along them.</summary>
-        private sealed class Plane
+        internal sealed class Plane
         {
             public double La0, Lo0, My, Mx, S, C, A, B;     // A, B: first and last u
             public List<double[]> P;
@@ -577,7 +577,7 @@ namespace MissionPlanner.OpsGCS.Core
         /// An altitude for each vehicle's way out and back: the vertical minimum away from every other vehicle's way and
         /// from every other survey height, clear of the ground, and as near its own survey height as that allows.
         /// </summary>
-        private static void Transits(List<FleetSurveyVehicle> on, SurveyOptions o, double minClearM, double sepV, Func<double, double, double?> ground)
+        internal static void Transits(List<FleetSurveyVehicle> on, SurveyOptions o, double minClearM, double sepV, Func<double, double, double?> ground)
         {
             var taken = new List<double>();
             foreach (var v in on)
@@ -617,7 +617,7 @@ namespace MissionPlanner.OpsGCS.Core
         }
 
         /// <summary>Take-off, out at the transit altitude, the lanes, back at the transit altitude, the airframe's own landing at home.</summary>
-        private static JArray Mission(FleetSurveyVehicle v, SurveyOptions o)
+        internal static JArray Mission(FleetSurveyVehicle v, SurveyOptions o)
         {
             var items = new JArray();
             var slope = v.Airframe == "copter" ? 0.3 : 0.08;

@@ -25,9 +25,12 @@ namespace MissionPlanner.OpsGCS.Core
         /// <summary>A rally point (mission scope, shape "point", alt above home), written with the mission.</summary>
         public const string Rally = "rally";
 
+        /// <summary>Fleet patrol: an area revisited more often (property "level" 1 = P1, 2 = P2). Shared; not a constraint on routes.</summary>
+        public const string Priority = "prio";
+
         public static bool IsShared(string kind)
         {
-            return kind == NoFly || kind == Threat || kind == Unit || kind == Roi;
+            return kind == NoFly || kind == Threat || kind == Unit || kind == Roi || kind == Priority;
         }
 
         /// <summary>

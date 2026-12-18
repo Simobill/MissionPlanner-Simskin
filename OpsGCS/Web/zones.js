@@ -8,11 +8,11 @@
   if (!Ops) return;
   var $ = Ops.$, esc = Ops.esc, map = Ops.map, send = Ops.send;
 
-  var COL = { 'fence-in': '#4FA3F7', 'fence-out': '#F0883E', 'fence-return': '#4FA3F7', nfz: '#E5484D', threat: '#E05BB5', unit: '#8A96A8', roi: '#2FD3C1', rally: '#6FCF97' };
+  var COL = { 'fence-in': '#4FA3F7', 'fence-out': '#F0883E', 'fence-return': '#4FA3F7', nfz: '#E5484D', threat: '#E05BB5', unit: '#8A96A8', roi: '#2FD3C1', rally: '#6FCF97', prio: '#5BC8F5' };
   // unit rings take the APP-6 identity colour (darker than the symbol fill, to read on imagery)
   var IDCOL = { friend: '#3FA9F5', hostile: '#FF4D4D', suspect: '#F5B342', neutral: '#3FD27A', unknown: '#F2D14B' };
   var IDENTS = [['hostile', 'Hostile'], ['suspect', 'Suspect'], ['unknown', 'Unknown'], ['neutral', 'Neutral'], ['friend', 'Friend']];
-  var KIND = { 'fence-in': 'Fence keep-in', 'fence-out': 'Fence keep-out', 'fence-return': 'Fence return point', nfz: 'No-fly zone', threat: 'Threat', unit: 'Unit', roi: 'ROI', rally: 'Rally point' };
+  var KIND = { 'fence-in': 'Fence keep-in', 'fence-out': 'Fence keep-out', 'fence-return': 'Fence return point', nfz: 'No-fly zone', threat: 'Threat', unit: 'Unit', roi: 'ROI', rally: 'Rally point' , prio: 'Priority area' };
   // Generic, notional defaults only: set real figures from the current intelligence picture.
   var PRESETS = [
     { id: 'gun', n: 'Gun / AAA', range: 3000, ceil: 1500 },
@@ -40,7 +40,7 @@
   function uid() { return 'z' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   function all() { return Z.fence.concat(Z.shared); }
   function byId(id) { return all().filter(function (z) { return z.id === id; })[0] || null; }
-  function isShared(z) { return z.kind === 'nfz' || z.kind === 'threat' || z.kind === 'unit' || z.kind === 'roi'; }
+  function isShared(z) { return z.kind === 'nfz' || z.kind === 'threat' || z.kind === 'unit' || z.kind === 'roi' || z.kind === 'prio'; }
   var A6 = function () { return Ops.app6; };
   /** Threats as the checks see them: threat zones, plus hostile/suspect units' air WEZ. */
   function airThreats() {
@@ -230,6 +230,7 @@
     else if (d.kind === 'fence-in') z.name = 'Keep-in ' + count;
     else if (d.kind === 'fence-out') z.name = 'Keep-out ' + count;
     else if (d.kind === 'roi') z.name = 'ROI ' + count;
+    else if (d.kind === 'prio') { z.level = +d.preset === 2 ? 2 : 1; z.name = 'P' + z.level + ' area ' + count; }
     else if (d.kind === 'rally') z.name = 'Rally ' + count;
     else z.name = 'Fence return';
     cancelDraw(true);
@@ -590,6 +591,7 @@
     fence: [['fence-in', 'polygon', 'Keep-in polygon'], ['fence-in', 'circle', 'Keep-in circle'], ['fence-out', 'polygon', 'Keep-out polygon'],
       ['fence-out', 'circle', 'Keep-out circle'], ['fence-return', 'point', 'Return point'], ['rally', 'point', 'Rally point']],
     nfz: [['nfz', 'polygon', 'Polygon'], ['nfz', 'circle', 'Circle']],
+    prio: [['prio', 'polygon', 'P1 polygon', 1], ['prio', 'circle', 'P1 circle', 1], ['prio', 'polygon', 'P2 polygon', 2], ['prio', 'circle', 'P2 circle', 2]],
     threat: PRESETS.map(function (p) { return ['threat', 'circle', p.n + ' · ' + Ops.fmtDist(p.range), p.id]; }),
     unit: (Ops.app6 ? Ops.app6.UNITS : []).map(function (u) { return ['unit', 'circle', u.n, u.id]; })
   };
@@ -669,7 +671,8 @@
       ['NO-FLY ZONES · SHARED', Z.shared.filter(function (z) { return z.kind === 'nfz'; }), 'Kept for every mission. Route crossings fail the checks.'],
       ['THREATS · SHARED', Z.shared.filter(function (z) { return z.kind === 'threat'; }), 'Kept for every mission. Exposed stretches are flagged.'],
       ['UNITS · SHARED', Z.shared.filter(function (z) { return z.kind === 'unit'; }), 'Ground units with APP-6 symbols and WEZ. Hostile and suspect units with an air WEZ count as threats.'],
-      ['ROI · SHARED', Z.shared.filter(function (z) { return z.kind === 'roi'; }), 'Points of interest. Every DO_SET_ROI / Target added to a mission lands here too. Open one to turn it into a threat.']
+      ['ROI · SHARED', Z.shared.filter(function (z) { return z.kind === 'roi'; }), 'Points of interest. Every DO_SET_ROI / Target added to a mission lands here too. Open one to turn it into a threat.'],
+      ['PRIORITY AREAS · SHARED', Z.shared.filter(function (z) { return z.kind === 'prio'; }), 'Fleet patrol: P1 and P2 areas get the shorter revisit times; the rest of the patrol area is P3.']
     ];
     var html = groups.map(function (g) {
       return '<div class="z-grp"><div class="z-gh">' + g[0] + ' <span class="muted">' + g[1].length + '</span></div>' +
@@ -762,6 +765,10 @@
           'Not an air threat (' + (z.ident === 'hostile' || z.ident === 'suspect' ? 'no air WEZ' : 'identity ' + esc(z.ident)) + '): drawn for the picture only.') + '</div>';
     }
     if (z.shape === 'polygon') h += '<div class="hint">' + z.points.length + ' corners · ' + size(z).split(' · ')[1] + '. Drag a corner to move it, drag a small dot between corners to add one, double-click a corner to delete it.</div>';
+    if (z.kind === 'prio') {
+      h += '<label class="full">PRIORITY<select id="ze-level"><option value="1"' + (z.level === 1 ? ' selected' : '') + '>P1 · shortest revisit</option><option value="2"' + (z.level === 2 ? ' selected' : '') + '>P2</option></select></label>' +
+        '<div class="hint">Used by PLAN · Survey · Whole fleet · Continuous patrol.</div>';
+    }
     if (z.kind === 'nfz') {
       h += fld('FLOOR ' + U.aL() + ' AMSL', 'ze-floor', hA(z.floor), '', 'ground') + fld('CEILING ' + U.aL() + ' AMSL', 'ze-ceil', hA(z.ceiling), '', 'unlimited') +
         '<label class="full chkrow"><input type="checkbox" id="ze-enf"' + (z.enforce ? ' checked' : '') + '> Enforce on the vehicle as a keep-out fence</label>' +
@@ -821,6 +828,7 @@
     set('ze-floor', function (v) { z.floor = v === '' ? null : Math.round(U.aIn(num(v, null)) * 10) / 10; });
     set('ze-ceil', function (v) { z.ceiling = v === '' ? null : Math.round(U.aIn(num(v, null)) * 10) / 10; });
     set('ze-enf', function (v) { z.enforce = !!v; });
+    set('ze-level', function (v) { z.level = +v === 2 ? 2 : 1; if (/^P[12] area/.test(z.name)) z.name = z.name.replace(/^P[12]/, 'P' + z.level); });
     set('ze-ec', function (v) { z.effCeil = v === '' ? 0 : Math.max(0, Math.round(U.aIn(num(v, 0)))); });
     set('ze-ef', function (v) { z.effFloor = Math.max(0, Math.round(U.aIn(num(v, 0)))); });
     set('ze-sh', function (v) { z.siteH = Math.max(0, Math.round(U.aIn(num(v, 2)) * 10) / 10); });
@@ -883,7 +891,7 @@
     // B15 (18 Dec): only what is there, singular or plural ("1 threat", no "0 units")
     var cnt = function (k) { return Z.shared.filter(function (z) { return z.kind === k; }).length; };
     var parts = [[Z.fence.length, 'fence', 'fences'], [cnt('nfz'), 'no-fly', 'no-fly'], [cnt('threat'), 'threat', 'threats'],
-      [cnt('unit'), 'unit', 'units'], [cnt('roi'), 'ROI', 'ROIs']].filter(function (x) { return x[0] > 0; })
+      [cnt('unit'), 'unit', 'units'], [cnt('roi'), 'ROI', 'ROIs'], [cnt('prio'), 'priority area', 'priority areas']].filter(function (x) { return x[0] > 0; })
       .map(function (x) { return x[0] + ' ' + (x[0] === 1 ? x[1] : x[2]); });
     $('zones-status').textContent = n && parts.length ? parts.join(' · ') : 'Fence · no-fly · threats · units · ROI';
     $('legend').classList.toggle('zn', visible());
@@ -1245,6 +1253,14 @@
     stopDrawing: function () { cancelDraw(true); },
     toItems: function () { if (Z.tab !== 'items') setTab('items'); },
     /** Zones a survey can take its area from, each as a ring of [lat, lon]. */
+    /** Fleet patrol (18 Dec): P1/P2 priority areas as rings of [lat, lon] with their level. */
+    priorityAreas: function () {
+      return Z.shared.filter(function (z) { return z.kind === 'prio' && (z.shape === 'circle' || (z.points && z.points.length >= 3)); }).map(function (z) {
+        var pts = z.shape === 'polygon' ? clone(z.points) : [];
+        if (z.shape === 'circle') for (var a = 0; a < 360; a += 15) pts.push(dest(z.lat, z.lon, a, z.radius));
+        return { name: z.name, level: z.level === 2 ? 2 : 1, points: pts };
+      });
+    },
     areas: function () {
       return all().filter(function (z) { return z.kind !== 'threat' && z.kind !== 'unit' && (z.shape === 'circle' || (z.shape === 'polygon' && z.points.length >= 3)); }).map(function (z) {
         var pts = z.shape === 'polygon' ? clone(z.points) : [];
