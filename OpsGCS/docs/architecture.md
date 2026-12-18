@@ -79,7 +79,7 @@ the user-facing feature reference is `../README.md`.
   planProfile, planWrite, zones*, link* (linkAdd/linkClose/linkCancel), fleet*, mission library, params*, prefs*,
   sim*, `liveData {on}`, `pageAlert {veh, level, text}`, `terrEscapeCancel {key}`.
 - PLAN: `planGet {key, fromVehicle}` → `planData {home, items, defaults}`; `planProfile {id, home, items}` → SRTM legs
-  (`minClear`, `checked`) and `terrainMissing`; `planWrite {key, home, items, override}` → PlanCodec, then upload;
+  (`minClear`, `checked`) and `terrainMissing`; `planWrite {key, home, items, override}` → PlanCodec, then upload (armed in AUTO: in-flight edit, see `Core/MissionEdit`; `planDiff` previews it);
   `planSurvey {id, area, home, homeAmsl, options}` → `planSurvey {id, ok, why, items, track, shots, others, stats}` (Core/SurveyGrid;
   `pending` while SRTM loads); `planFleetSurvey {id, area, gsdCm, gapSec, options, vehicles[]}` → per vehicle `items, strip, track, altM, durSec, usableSec` or `why`, plus
   `left`, `conflicts`, `arrivals` (Core/FleetSurvey); `planFleetCheck {id, gapSec, routes[]}` → `conflicts`, `arrivals` (Core/FleetSeparation);

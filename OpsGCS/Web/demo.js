@@ -571,6 +571,7 @@ window.OpsDemo = (function () {
         shots: o.trigger === 'none' ? 0 : shots.length || rnd(length / Math.max(1, shot)), heightM: H, groundMin: rnd(gLo), groundMax: rnd(gHi), aglMin: hi == null ? null : rnd(hi), aglMax: low == null ? null : rnd(low),
         sidelapMin: hi == null || !c ? null : rnd((1 - lane * H / (acr * Math.max(.1, hi))) * 100), overlapMin: hi == null || !c ? null : rnd((1 - shot * H / (alo * Math.max(.1, hi))) * 100), gsdMaxCm: low == null || !c ? null : fh / c.imgh * 100 * low / H, terrainMissing: false } };
   }
+  var demoHeld = {};
   function plan(m) {
     if (/^planSurvey/.test(m.type)) return survey(m);
     if (m.type === 'planFleetSurvey') return fleetSurvey(m);
@@ -589,7 +590,24 @@ window.OpsDemo = (function () {
         pr.profile.forEach(function (p) { if (p.lat != null && seen(z, g0, p.lat, p.lon, p.amsl)) (p.thr = p.thr || []).push(z.id); });
       });
       later(120, pr);
+    } else if (m.type === 'planDiff') {
+      // 18 Dec in-flight edits: what the vehicle holds (the demo mission on FW-1 until something is written)
+      var dv = state().vehicles.filter(function (x) { return x.key === m.key; })[0], held = demoHeld[m.key] || (m.key === '1:1' ? demoMission() : []);
+      var same = function (a, b) { return a && b && a.cmd === b.cmd && Math.abs(a.lat - b.lat) < 2e-7 && Math.abs(a.lon - b.lon) < 2e-7 && Math.abs(a.alt - b.alt) < 0.01 && (a.p1 || 0) === (b.p1 || 0); };
+      var cur = dv ? dv.wp : 1, d = { type: 'planDiff', id: m.id, key: m.key, ok: true, current: cur, newCurrent: cur, known: !!held.length };
+      if (held.length === m.items.length) {
+        var ch = []; m.items.forEach(function (it, i) { if (!same(it, held[i])) ch.push(i + 1); });
+        var rg = []; ch.forEach(function (i) { var l = rg[rg.length - 1]; if (l && i - l[1] <= 3) l[1] = i; else rg.push([i, i]); });
+        d.method = ch.length ? 'Partial' : 'None'; d.ranges = rg; d.sent = rg.reduce(function (a, r) { return a + r[1] - r[0] + 1; }, 0); d.resend = ch.indexOf(cur) >= 0;
+        d.why = ch.length + ' items changed, the count is the same';
+      } else {
+        var f = 0; while (f < m.items.length && same(m.items[f], held[f])) f++;
+        d.method = 'HoldAndRewrite'; d.sent = m.items.length + 1; d.ranges = []; d.resend = true; d.newCurrent = Math.max(1, Math.min(cur, m.items.length));
+        d.why = (m.items.length > held.length ? 'items inserted' : 'items deleted') + ' from item ' + (f + 1) + ': everything after it is renumbered';
+      }
+      later(150, d);
     } else if (m.type === 'planWrite') {
+      demoHeld[m.key] = JSON.parse(JSON.stringify(m.items));
       var n = m.items.length;
       wrote[m.key] = [[m.home.lat, m.home.lon]].concat(m.items.filter(function (x) { return x.cmd !== 189 && Math.abs(x.lat) > 1e-6 && [16, 17, 18, 19, 21, 22, 31, 82, 84, 85].indexOf(x.cmd) >= 0; }).map(function (x) { return [x.lat, x.lon]; })); routesVer++;
       if (m.fence && m.fence.clear) window.__demoFence = false;

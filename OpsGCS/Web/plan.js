@@ -386,17 +386,45 @@
     if (c.overridden) facts.push(['Checks', 'Failed checks overridden', 'caution']);
     var key = v.key, items = JSON.parse(JSON.stringify(P.items)), home = JSON.parse(JSON.stringify(P.home)), override = c.overridden;
     if (home.alt == null) home.alt = homeAmsl();
-    Ops.confirmHold({
-      kicker: 'CONFIRM MISSION WRITE', title: 'Write "' + P.name + '"', veh: v.name, facts: facts, hold: 'Hold to write mission',
-      vdet: esc(v.firmware) + ' · sysid ' + esc(v.sysid) + '<br><span class="muted">Replaces the mission on this vehicle only.</span>',
-      onConfirm: function () {
-        P.lastWriteSig = sig(); P.lastWriteVeh = v.name; P.lastWriteText = toWaypoints(); P.lastWriteItems = P.items.length;
-        P.busy = { op: 'write', pct: 0, text: 'Starting' };
-        send({ type: 'planWrite', key: key, home: home, items: items, override: override, fence: fence ? fence.msg : null });
-        render();
+    var go = function (d) {
+      var kicker = 'CONFIRM MISSION WRITE', note = 'Replaces the mission on this vehicle only.', hold = 'Hold to write mission';
+      if (d) {
+        kicker = 'CONFIRM IN-FLIGHT EDIT'; hold = 'Hold to update in flight';
+        if (d.method === 'Partial') {
+          facts.unshift(['In flight', 'only the changes go up: ' + d.sent + ' item' + (d.sent === 1 ? '' : 's') + ' (' + d.ranges.map(function (r) { return r[0] === r[1] ? r[0] : r[0] + '–' + r[1]; }).join(', ') + '), read back; it keeps flying AUTO']);
+          if (d.resend) facts.splice(1, 0, ['Active item', 'item ' + d.newCurrent + ' itself changed: its leg starts again from where the vehicle is', 'caution']);
+          note = 'The rest of the mission is not touched.';
+        } else if (d.method === 'HoldAndRewrite') {
+          facts.unshift(['In flight', d.why + '. It HOLDS where it is, the whole mission (' + items.length + ' items) is rewritten and read back, then it resumes AUTO at item ' + d.newCurrent, 'caution']);
+          note = 'If the check fails it stays holding and you decide.';
+        } else if (d.method === 'None') {
+          if (!fence) { Ops.toast(v.name + ' already flies this mission: nothing to send'); return; }
+          facts.unshift(['In flight', 'the mission is unchanged; only the fence goes up']);
+        }
+        else facts.unshift(['In flight', 'only the changed items go up; inserting or deleting items holds it while the mission is rewritten', 'caution']);
+        if (d.known === false) facts.push(['First', 'its mission is read from the vehicle (not held here yet)']);
       }
-    });
+      Ops.confirmHold({
+        kicker: kicker, title: (d ? 'Update "' : 'Write "') + P.name + '"', veh: v.name, facts: facts, hold: hold,
+        vdet: esc(v.firmware) + ' · sysid ' + esc(v.sysid) + '<br><span class="muted">' + note + '</span>',
+        onConfirm: function () {
+          P.lastWriteSig = sig(); P.lastWriteVeh = v.name; P.lastWriteText = toWaypoints(); P.lastWriteItems = P.items.length;
+          P.busy = { op: 'write', pct: 0, text: 'Starting' };
+          send({ type: 'planWrite', key: key, home: home, items: items, override: override, fence: fence ? fence.msg : null });
+          render();
+        }
+      });
+    };
+    if (!inFlight(v)) return go(null);
+    // the host says how it will go (it holds what the vehicle flies); without an answer in 3 s the host still decides at write time
+    var id = ++DIFF.id, t = setTimeout(function () { if (DIFF.cb && DIFF.id === id) { DIFF.cb = null; go({ method: '?', known: false }); } }, 3000);
+    DIFF.cb = function (d) { clearTimeout(t); go(d.ok ? d : { method: '?', known: false }); };
+    send({ type: 'planDiff', id: id, key: key, home: home, items: items });
   }
+  // ---------------------------------------------------------------- in-flight edits (18 Dec, host OpsGcsPlugin.MissionEdit)
+  var DIFF = { id: 0, cb: null };
+  Ops.on('planDiff', function (m) { if (DIFF.cb && m.id === DIFF.id) { var f = DIFF.cb; DIFF.cb = null; f(m); } });
+  function inFlight(v) { return !!(v && v.armed && /^auto$/i.test(String(v.mode || '').trim())); }
 
   /** The same mission to every connected vehicle of a fleet group, one after another. */
   function writeToGroup(vs, c) {
@@ -608,7 +636,8 @@
     else if (P.fp && v.key !== P.slot) { add('fail', 'The draft on screen belongs to another vehicle of the fleet plan: switching to ' + v.name, { hard: 1 }); hardFail++; }
     else add('ok', 'Target ' + v.name + ' · ' + v.firmware);
     humsChecks(v, add);
-    if (v && v.armed && /auto/i.test(v.mode || '')) add('caution', v.name + ' is flying AUTO: the new mission replaces the current one in flight');
+    // 18 Dec: an in-flight write sends only the changes; an insert or delete holds the vehicle while the mission is rewritten
+    if (inFlight(v)) add('caution', v.name + ' is flying AUTO: Write sends only the changed items; inserting or deleting items holds it where it is while the mission is rewritten');
 
     // a home height that disagrees with the ground under it makes every "above home" altitude wrong
     var ht = P.prof && P.profRev === P.rev ? P.prof.homeTerrain : null;

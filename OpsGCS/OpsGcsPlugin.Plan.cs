@@ -35,6 +35,9 @@ namespace MissionPlanner.OpsGCS
                 case "planWrite":
                     PlanWrite(m);
                     return true;
+                case "planDiff":
+                    PlanDiff(m);
+                    return true;
                 case "planNative":
                     if (_role == OpsRole.Engineer)
                     {
@@ -450,6 +453,13 @@ namespace MissionPlanner.OpsGCS
 
             if (m.Value<bool?>("override") == true)
                 _alerts.Add(row.Name, HealthLevel.Caution, "Mission written with failed checks overridden (" + _role + ")");
+
+            // 18 Dec: flying a mission → only the changes go up, or a held rewrite (OpsGcsPlugin.MissionEdit)
+            if (MissionEdit.InFlightAuto(row.Snapshot.Armed, row.Snapshot.Mode))
+            {
+                EditInFlight(row, list, fenceList, rallyList, fenceOn, fenceAlt);
+                return;
+            }
 
             _planBusy = true;
             var port = row.Port;
