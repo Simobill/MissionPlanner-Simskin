@@ -380,6 +380,14 @@ namespace MissionPlanner.OpsGCS
 
         private void ApplyRole(OpsRole role)
         {
+            // Rebuilds Mission Planner's own tabs and menus. Off the UI thread that leaves an empty slot in the
+            // Flight Data TabControl, which then throws on every resize (23 Dec: the idle lock ran on the plugin thread).
+            if (MainV2.instance.InvokeRequired)
+            {
+                MainV2.instance.BeginInvoke((Action)(() => ApplyRole(role)));
+                return;
+            }
+
             _role = role;
             log.Info("OpsGCS role " + role);
 
@@ -912,7 +920,6 @@ namespace MissionPlanner.OpsGCS
                 }
                 ZonesObserve(rows);
                 TerrainObserve(rows);
-                RelockObserve();
                 CameraObserve(rows);
                 RoutesObserve(rows);
                 var activeRow = rows.FirstOrDefault(r => r.Active);
@@ -945,6 +952,8 @@ namespace MissionPlanner.OpsGCS
             {
                 try
                 {
+                    RelockObserve();   // changes the role, which rebuilds Mission Planner's tabs: UI thread only
+
                     // upstream re-themes a screen when it is shown: skin again after a switch
                     var screen = OpsSkin.CurrentScreen();
                     if (screen != _skinnedScreen)

@@ -29,6 +29,7 @@ Record failures as issues with the build sha.
 - [ ] ENGINEER OVERRIDE: asks for the PIN; FORCE ARM / FORCE DISARM; the tick clears after one command and on a new selection.
 - [ ] SET rows: NOW follows the vehicle; after SET, ORBIT R and RTL ALT show the new value.
 - [ ] Fleet strip: hover opens the full data on any card, moving off closes it; more vehicles than fit scroll sideways.
+- [ ] Engineer idle lock: unlock, leave the PC untouched past `EngineerRelockMin` (set 1 in opsgcs.json), then resize the window: OPERATOR shows, no error box.
 - [ ] No right-click menu on the FLY map.
 
 ## 4. Terrain escape

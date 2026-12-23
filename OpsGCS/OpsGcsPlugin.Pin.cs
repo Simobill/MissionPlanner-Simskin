@@ -168,7 +168,7 @@ namespace MissionPlanner.OpsGCS
             }
         }
 
-        /// <summary>Called on every state tick; checks every 15 s.</summary>
+        /// <summary>Called on every state tick, on the UI thread; checks every 15 s.</summary>
         private void RelockObserve()
         {
             if (_role != OpsRole.Engineer || _cfg.EngineerRelockMin <= 0 || DateTime.UtcNow < _relockNext)
