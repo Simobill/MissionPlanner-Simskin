@@ -1,8 +1,7 @@
 // HCDI GCS · FLY: orbit a point and point the camera.
-// - No right-click menu: map points are picked only by the mode-bar hold (terrain-masked).
-// - Mode bar TARGET: zone objects (threats, units, no-fly centres) within sensor range, with terrain line of
+// - No right-click menu: map points are picked only by the command-panel hold (terrain-masked).
+// - ORBIT AT / LOOK AT: zone objects (threats, units, no-fly centres) within sensor range, with terrain line of
 //   sight from the vehicle; ORBIT or CAMERA on each. Orbiting inside a threat's reach is flagged.
-// - Mode bar ORBIT (LOITER / CIRCLE): the camera goes to the orbit's centre on the ground.
 // The host does the MAVLink (OpsGcsPlugin.Actions.cs: orbit, roi, roiNone, targets).
 (function () {
   'use strict';
@@ -86,7 +85,7 @@
     });
   }
 
-  // No right-click menu on the FLY map (decision 14 Dec): GO TO, ORBIT and LOOK AT go only through the mode bar
+  // No right-click menu on the FLY map (decision 14 Dec): GO TO, ORBIT and LOOK AT go only through the command panel
   // and a 1.5 s hold on the map point, which carries the terrain mask. Camera free is in LOOK AT.
   map.on('contextmenu', function (e) { if (e.originalEvent) e.originalEvent.preventDefault(); });
   menu.addEventListener('click', function (e) {
@@ -103,21 +102,17 @@
     if (a === 'free') cameraFree(v);
     if (a === 'gim' && Ops.actionConfirm) Ops.actionConfirm(v.gimLock ? 'gimbalFollow' : 'gimbalLock');
   });
-  // ---------------------------------------------------------------- TARGET list (mode bar)
+  // ---------------------------------------------------------------- TARGET list
   var tgAt = null;
   function showTargets(b, only) {
     var v = veh();
     if (!v) return;
     var r = b.getBoundingClientRect();
-    tgAt = { x: r.left, y: r.top, key: v.key, only: only || null };
-    show(r.left, r.top - 60, '<div class="hd">TARGETS · ' + esc(v.name) + '</div><div class="empty">Checking zones in sensor range…</div>');
+    tgAt = { x: b.closest('.rail-cmd').getBoundingClientRect().right + 8, y: r.top, key: v.key, only: only || null };   // beside the command panel, over the map
+    show(tgAt.x, tgAt.y, '<div class="hd">TARGETS · ' + esc(v.name) + '</div><div class="empty">Checking zones in sensor range…</div>');
     Ops.send({ type: 'targets', key: v.key });
   }
-  Ops.showTargets = showTargets;   // ORBIT / LOOK AT on the verb bar list the targets beside the map pick
-  $('modebar').addEventListener('click', function (e) {
-    var b = e.target.closest('#mb-target');
-    if (b) showTargets(b, null);
-  });
+  Ops.showTargets = showTargets;   // ORBIT / LOOK AT on the command pad list the targets beside the map pick
   Ops.on('targetsData', function (m) {
     if (!tgAt || m.key !== tgAt.key || menu.hidden) return;
     var v = veh();
@@ -139,24 +134,6 @@
         (t.reachM > 0 ? ' · reach ' + U.a(t.reachM) : '') + '</small></span>' +
         (air(v) && tgAt.only !== 'cam' ? '<button data-a="orbit"' + d + '>ORBIT AT</button>' : '<span></span>') + (tgAt.only !== 'orbit' ? '<button data-a="cam"' + d + '>LOOK AT</button>' : '<span></span>') + '</div>';
     });
-    // keep the menu above the mode bar
-    menu.innerHTML = html;
-    menu.style.left = Math.min(tgAt.x, innerWidth - menu.offsetWidth - 8) + 'px';
-    menu.style.top = Math.max(8, tgAt.y - menu.offsetHeight - 8) + 'px';
+    show(tgAt.x, tgAt.y, html);
   });
-
-  // ---------------------------------------------------------------- circling modes from the mode bar: camera on the centre
-  // Plane LOITER (the hold) and Copter CIRCLE circle a point, so the camera is put on it. Hover holds leave it alone.
-  Ops.onModeSent = function (label, mode, key) {
-    var v = veh();
-    if (!v || v.key !== key) return;
-    if (!(label === 'CIRCLE' || (label === 'LOITER' && v.vclass === 'Plane' && /^loiter$/i.test(mode)))) return;
-    var c = L.latLng(v.lat, v.lon);
-    if (/circle/i.test(mode)) {
-      // Copter CIRCLE centres CIRCLE_RADIUS ahead of the nose
-      var r = (v.settings && v.settings.orbitRadius) || 0, h = (v.hdg || 0) * Math.PI / 180;
-      c = L.latLng(v.lat + r * Math.cos(h) / 111195, v.lon + r * Math.sin(h) / (111195 * Math.cos(v.lat * Math.PI / 180)));
-    }
-    setTimeout(function () { Ops.send({ type: 'action', key: key, act: 'roi', lat: c.lat, lon: c.lng }); }, 800);
-  };
 })();

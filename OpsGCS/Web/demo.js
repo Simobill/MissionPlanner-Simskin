@@ -73,6 +73,9 @@ window.OpsDemo = (function () {
         escape: { in: Math.max(0, 6 - ph), cancelled: !!window.__demoEscCancel, done: ph >= 6 && !window.__demoEscCancel } };
     }
     vs.forEach(function (v) {   // task state as the host's TaskState gives it
+      v.vclass = ({ ArduPlane: 'Plane', ArduCopter2: 'Copter', ArduRover: 'Rover' })[v.firmware] || 'Other';   // the verbs below depend on it
+      if ((ovr[v.key] || {}).mode) v.mode = ovr[v.key].mode;
+      if ((ovr[v.key] || {}).armed != null) v.armed = ovr[v.key].armed;
       var m = String(v.mode || '').toUpperCase(), items = Math.max(0, (v.wpCount || 0) - 1);
       v.task = paused[v.key] ? { group: 'Mission', text: 'PAUSED at WP ' + v.wp, basis: 'pause sent from this GCS' }
         : /RTL/.test(m) ? { group: 'Recovery', text: 'RETURNING', basis: 'mode ' + m }
@@ -130,7 +133,10 @@ window.OpsDemo = (function () {
       link: { connected: true, port: 'COM6', baud: '57600', ports: ['COM6', 'UDP', 'TCP', 'AUTO'], bauds: ['57600', '115200'] },
       vehicles: vs,
       commands: [{ label: 'Loiter here', mode: 'Loiter' }, { label: 'Return (RTL)', mode: 'RTL', caution: true }, { label: 'Resume mission', mode: 'Auto' }],
-      modes: ['Manual', 'Circle', 'Stabilize', 'FBWA', 'FBWB', 'Cruise', 'Auto', 'RTL', 'Loiter', 'Guided', 'QHover', 'QLoiter', 'QLand', 'QRTL'],
+      // the mode list of the active vehicle, as the host sends it
+      modes: ({ '2:1': ['Stabilize', 'Acro', 'AltHold', 'Auto', 'Guided', 'Loiter', 'RTL', 'Circle', 'Land', 'Drift', 'Sport', 'Flip', 'AutoTune', 'PosHold', 'Brake', 'Throw', 'Avoid_ADSB', 'Guided_NoGPS', 'Smart_RTL', 'FlowHold', 'Follow', 'ZigZag'],
+        '3:1': ['Manual', 'Acro', 'Steering', 'Hold', 'Loiter', 'Follow', 'Simple', 'Dock', 'Circle', 'Auto', 'RTL', 'Smart_RTL', 'Guided'] })[active] ||
+        ['Manual', 'Circle', 'Stabilize', 'Training', 'Acro', 'FBWA', 'FBWB', 'Cruise', 'Autotune', 'Auto', 'RTL', 'Loiter', 'Takeoff', 'Avoid_ADSB', 'Guided', 'Initialising', 'QStabilize', 'QHover', 'QLoiter', 'QLand', 'QRTL', 'QAutotune', 'QAcro', 'Thermal', 'Autoland'],
       live: liveOn ? { key: active, name: (vs.filter(function (x) { return x.key === active; })[0] || vs[0]).name, items: liveItems(vs.filter(function (x) { return x.key === active; })[0] || vs[0]) } : undefined,
       alerts: pageAlerts.concat([
         { t: '14:31:02Z', veh: 'UGV-3', level: 3, text: 'BATT 18% - 21.2 V, 6.0 A' },
@@ -668,6 +674,7 @@ window.OpsDemo = (function () {
       if (m.type === 'terrEscapeCancel') window.__demoEscCancel = true;
       // demo PIN: 1234
       if (m.type === 'engineer') { if (role !== 'ENGINEER') { pinFor = m.for || null; later(30, { type: 'pinAsk', mode: 'enter', for: pinFor, lockSec: 0 }); } return; }
+      if (m.type === 'setMode') { (ovr[m.key] = ovr[m.key] || {}).mode = m.mode; return; }
       if (m.type === 'pinTry') {
         if (m.pin !== '1234') return later(80, { type: 'pinResult', ok: false, text: 'Wrong PIN (demo PIN is 1234)' });
         role = 'ENGINEER';

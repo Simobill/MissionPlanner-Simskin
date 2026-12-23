@@ -23,9 +23,12 @@ Record failures as issues with the build sha.
 
 ## 3. FLY actions and verbs
 - [ ] ARM/DISARM (disarm refused airborne), TAKEOFF (copter), SPEED, ALT, WP SET, ORBIT R, RTL ALT.
-- [ ] Mode bar: CONTINUE, PAUSE/RESUME, GO TO (map hold with mask), ORBIT AT, LOOK AT, RETURN, LAND AT,
-      HOLD, LOITER, LAND (two-stage) on one vehicle and on a selection. Disabled verbs on a grounded, disarmed vehicle (bug B4).
-- [ ] "Change mode…" lists the selected vehicle's own modes (bug B3).
+- [ ] Command panel: START / CONTINUE, LOITER, RETURN, LAND (two-stage), HOLD, ORBIT AT, LOOK AT, LAND AT, RESTART on one vehicle and on a selection. Disabled verbs on a grounded, disarmed vehicle (bug B4).
+- [ ] MODES lists the selected vehicle's own modes (bug B3), each once; hold 1.5 s sends it, a short press does nothing.
+- [ ] From RTL: AUTO rejoins the mission and LOITER stops the return (plain modes, the verbs are not valid there).
+- [ ] ENGINEER OVERRIDE: asks for the PIN; FORCE ARM / FORCE DISARM; the tick clears after one command and on a new selection.
+- [ ] SET rows: NOW follows the vehicle; after SET, ORBIT R and RTL ALT show the new value.
+- [ ] Fleet strip: hover opens the full data on any card, moving off closes it; more vehicles than fit scroll sideways.
 - [ ] No right-click menu on the FLY map.
 
 ## 4. Terrain escape

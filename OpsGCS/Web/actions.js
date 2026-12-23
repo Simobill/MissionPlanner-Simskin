@@ -1,7 +1,6 @@
-// HCDI GCS · FLY → ACTIONS panel: arm/disarm, takeoff, mission start, set WP, speed, altitude,
-// and (engineer) force arm/disarm, reboot, baro calibration. Replaces Mission Planner's Actions,
-// Actions Simple and quick-action buttons. Every action goes through the hold-to-confirm dialog and
-// names its vehicle; the host re-checks the same rules (Core/FlightActions.cs) and decides.
+// HCDI GCS · FLY command panel: arm / disarm with the engineer override, and the SET rows (waypoint, takeoff, speed,
+// altitude, orbit radius, return altitude) with the present value beside each box. Every action goes through the
+// hold-to-confirm dialog and names its vehicle; the host re-checks the same rules (Core/FlightActions.cs) and decides.
 (function () {
   'use strict';
   var Ops = window.Ops, $ = Ops.$, esc = Ops.esc, U = Ops.u;
@@ -11,10 +10,12 @@
   // ---------------------------------------------------------------- static markup (built once: inputs keep focus)
   $('armrow').innerHTML =
     '<div class="armstate" id="a-state"><span class="lbl">STATE</span><b id="a-statetxt">NO VEHICLE</b></div>' +
-    '<button class="armbtn" id="a-arm" disabled>ARM</button>';
+    '<button class="armbtn" id="a-arm" data-act="arm" disabled>ARM</button><button class="armbtn disarm" id="a-disarm" data-act="disarm" disabled>DISARM</button>' +
+    '<label class="ovr" id="ovr-row"><input type="checkbox" id="a-override"> ENGINEER OVERRIDE <span id="ovr-note"></span></label>' +
+    '<div class="engacts" id="engacts" hidden><button id="a-reboot" data-act="reboot">REBOOT</button><button id="a-calBaro" data-act="calBaro">CAL BARO</button></div>';
 
   function row(id, label, input, btn) {
-    return '<div class="actrow" id="r-' + id + '"><span class="k">' + label + '</span><span class="in">' + input + '</span>' +
+    return '<div class="actrow" id="r-' + id + '"><label class="k" for="i-' + id + '">' + label + '</label><span class="now mono" id="n-' + id + '">--</span><span class="in">' + input + '</span>' +
       '<button id="a-' + id + '" data-act="' + id + '">' + btn + '</button></div>';
   }
   // inputs show the chosen display unit; the value is kept in SI (opsgcs.act.<id>.si)
@@ -27,21 +28,52 @@
       '<span class="u" id="au-' + id + '">' + unitOf(id) + '</span>';
   }
   $('acts').innerHTML =
+    '<div class="cp-h actrow"><span class="k">SET</span><span class="now">NOW</span><span class="in">NEW</span><span></span></div>' +
     row('setWp', 'WP', '<select id="i-setWp"></select>', 'SET') +
     row('takeoff', 'TAKEOFF', num('takeoff'), 'GO') +
-    row('speed', 'SPEED', num('speed'), 'SET') +
     row('alt', 'ALT', num('alt'), 'SET') +
-    '<div class="actsub">IN FLIGHT · any mode, mission included</div>' +
+    row('speed', 'SPEED', num('speed'), 'SET') +
     row('orbitRadius', 'ORBIT R', num('orbitRadius'), 'SET') +
-    row('rtlAlt', 'RTL ALT', num('rtlAlt'), 'SET') +
-    // gimbal heading lock lives in LOOK AT (verb bar) with the other camera controls; this hidden button keeps its state
-    '<div class="actrow" id="r-gimbal" hidden><span class="k">GIMBAL</span><span class="in">' +
-    '<button id="a-gimbal" class="gimtog" data-act="gimbalLock" aria-pressed="false">HEADING LOCK · OFF</button></span><span></span></div>' +
-    '<div class="engacts" id="engacts" hidden><span class="lbl">ENGINEER</span>' +
-    '<button id="a-forceArm" data-act="arm" data-force="1" class="danger">FORCE ARM</button>' +
-    '<button id="a-forceDisarm" data-act="disarm" data-force="1" class="danger">FORCE DISARM</button>' +
-    '<button id="a-reboot" data-act="reboot">REBOOT</button>' +
-    '<button id="a-calBaro" data-act="calBaro">CAL BARO</button></div>';
+    row('rtlAlt', 'RTL ALT', num('rtlAlt'), 'SET');
+
+  // ---------------------------------------------------------------- engineer override: one tick turns ARM / DISARM into their
+  // forced versions. It lasts for one command: sent, another selection or the engineer lock takes the tick off.
+  var OV = { on: false, sel: '', ask: 0 };
+  function setOverride(on) { OV.on = on; $('a-override').checked = on; }
+  $('a-override').addEventListener('change', function () {
+    var on = this.checked;
+    if (on && (Ops.state() || {}).role !== 'ENGINEER') { setOverride(false); OV.ask = Date.now(); Ops.send({ type: 'engineer' }); return; }   // the PIN prompt; right PIN: ticked
+    setOverride(on);
+    render();
+  });
+  function overrideTick(s) {
+    var eng = !!(s && s.role === 'ENGINEER'), sel = tgts().map(function (v) { return v.key; }).join(',');
+    if (OV.ask) {
+      if (eng) { OV.ask = 0; setOverride(true); }
+      else if (Date.now() - OV.ask > 2000 && $('pinmodal').hidden) OV.ask = 0;   // PIN prompt closed without it
+    } else if (OV.on && (!eng || sel !== OV.sel)) setOverride(false);
+    OV.sel = sel;
+    $('ovr-row').classList.toggle('on', OV.on);
+    $('ovr-note').textContent = OV.on ? 'next command is forced' : eng ? '' : 'PIN';
+    $('engacts').hidden = !OV.on;
+  }
+  /** What is on the vehicle(s) now, beside the box: one figure, or lowest–highest for a selection. */
+  function nowOf(id, v) {
+    var set = v.settings || {};
+    switch (id) {
+      case 'setWp': return v.wpCount > 1 ? v.wp : null;
+      case 'speed': return Math.round(U.sN((v.vclass === 'Plane' ? +v.as : +v.gs) || 0) * 10) / 10;
+      case 'alt': case 'takeoff': return Math.round(U.aN(+v.alt || 0));
+      default: return set[id] != null ? Math.round(U.aN(+set[id])) : null;
+    }
+  }
+  function renderNow(id, tg) {
+    var a = tg.map(function (v) { return nowOf(id, v); }).filter(function (x) { return x != null && isFinite(x); });
+    var lo = Math.min.apply(null, a), hi = Math.max.apply(null, a), el = $('n-' + id), v = tg[0], set = v && v.settings || {};
+    el.textContent = !a.length ? '--' : id === 'setWp' && tg.length > 1 ? 'mixed' : lo === hi ? String(lo) : lo + '–' + hi;
+    el.title = !a.length ? (id === 'setWp' ? 'no mission on the vehicle' : 'not known yet') : tg.length > 1 ? tg.map(function (x) { var n = nowOf(id, x); return x.name + ' ' + (n == null ? '--' : n); }).join(' · ')
+      : id === 'speed' ? (v.vclass === 'Plane' ? 'airspeed now' : 'ground speed now') : id === 'alt' || id === 'takeoff' ? 'height above home now' : id === 'setWp' ? 'waypoint it is flying to' : (set[id + 'Param'] || '') + ' on the vehicle';
+  }
 
   ['takeoff', 'speed', 'alt', 'orbitRadius', 'rtlAlt'].forEach(function (k) {
     $('i-' + k).addEventListener('change', function () { var v = valueOf(k); if (isFinite(v)) Ops.store('opsgcs.act.' + k + '.si', String(v)); });
@@ -112,32 +144,23 @@
     var c = ctx(), now = Date.now();
     Object.keys(pending).forEach(function (k) { if (now - pending[k] > 8000) delete pending[k]; });
 
-    var st = $('a-state'), arm = $('a-arm');
-    st.classList.toggle('armed', !!(c && c.armed));
-    st.classList.toggle('disarmed', !!(c && !c.armed));
-    $('a-statetxt').textContent = !c ? 'NO VEHICLE' : c.armed ? (c.inAir ? 'ARMED · AIR' : 'ARMED') : 'DISARMED';
-    var set = tgts();
-    if (set.length > 1) {
-      // command set (ctrl-click or a fleet group): ARM / DISARM all of them, each checked on its own
-      var dis = set.filter(function (v) { return !v.armed; }).length;
-      var sAct = dis ? 'arm' : 'disarm';
-      arm.dataset.act = sAct;
-      arm.dataset.set = '1';
-      arm.textContent = sAct === 'arm' ? 'ARM' : 'DISARM';   // who gets it: the ACTIONS banner and the confirm list (15 Dec: no k/n counts)
-      arm.classList.toggle('disarm', sAct === 'disarm');
-      arm.disabled = false;
-      arm.title = 'Selected: ' + set.map(function (v) { return v.name + (v.armed ? ' armed' : ' disarmed'); }).join(', ');
-    } else {
-      delete arm.dataset.set;
-      var armAct = c && c.armed ? 'disarm' : 'arm';
-      arm.dataset.act = armAct;
-      arm.textContent = armAct === 'arm' ? 'ARM' : 'DISARM';
-      arm.classList.toggle('disarm', armAct === 'disarm');
-      setBtn(arm, armAct, false, c);
-    }
+    var s = Ops.state(), tg = tgts();
+    overrideTick(s);
+    var nArm = tg.filter(function (v) { return v.armed; }).length, mixed = nArm > 0 && nArm < tg.length;
+    var st = $('a-state');
+    st.classList.toggle('armed', nArm > 0);
+    st.classList.toggle('disarmed', tg.length > 0 && !nArm);
+    $('a-statetxt').textContent = !tg.length ? 'NO VEHICLE' : mixed ? 'MIXED' : nArm ? (tg.every(function (v) { return v.inAir; }) ? 'IN AIR' : 'ARMED') : 'DISARMED';
+    ['arm', 'disarm'].forEach(function (k) {
+      var b = $('a-' + k);
+      b.dataset.force = OV.on ? '1' : '';
+      b.dataset.base = (OV.on ? 'FORCE ' : '') + k.toUpperCase();
+      b.classList.toggle('force', OV.on);
+      setBtn(b, k, OV.on, c);
+    });
 
     // WP list follows the vehicle's mission (home is item 0 and is not offered)
-    var s = Ops.state(), m = s && s.mission, n = c ? c.count : 0;
+    var m = s && s.mission, n = c ? c.count : 0;
     var sig = (c ? c.v.key : '') + '#' + n + '#' + (m ? m.ver : '') + '#' + U.aL();
     if (sig !== wpSig) {
       wpSig = sig;
@@ -151,42 +174,16 @@
     }
     $('i-setWp').disabled = !c || n < 2;
 
-    $('r-takeoff').hidden = !!(c && c.cls !== 'Copter');
-    $('r-alt').hidden = !!(c && c.cls === 'Rover');
-    $('r-rtlAlt').hidden = !!(c && c.cls === 'Rover');
-
-    ['setWp', 'takeoff', 'speed', 'alt', 'orbitRadius', 'rtlAlt'].forEach(function (k) { setBtn($('a-' + k), k, false, c); });
-    // one toggle: heading lock ON holds the camera's compass heading while the vehicle turns; OFF turns it with the nose.
-    // Pressing it releases a camera point (ROI) first, which otherwise keeps the gimbal on that location.
-    var gb = $('a-gimbal'), gl = !!(c && c.v.gimLock);
-    gb.dataset.act = gl ? 'gimbalFollow' : 'gimbalLock';
-    gb.textContent = 'HEADING LOCK · ' + (gl ? 'ON' : 'OFF');
-    gb.classList.toggle('on', gl);
-    gb.setAttribute('aria-pressed', gl ? 'true' : 'false');
-    setBtn(gb, gb.dataset.act, false, c);
-    if (!gb.disabled) gb.title = gl ? 'Camera holds its compass heading. Press to let it turn with the vehicle.'
-      : 'Camera turns with the vehicle. Press to hold its present compass heading (releases a camera point first).';
-    // present values from the vehicle's parameters, beside the inputs
-    var set = c && c.v.settings || {};
-    [['orbitRadius', 'orbitRadius'], ['rtlAlt', 'rtlAlt']].forEach(function (x) {
-      var now = set[x[1]], u = $('au-' + x[0]);
-      u.textContent = unitOf(x[0]) + (now != null ? ' · now ' + U.aR(now) : '');
-      u.title = now != null ? set[x[1] + 'Param'] + ' on the vehicle' : 'parameters not loaded yet';
-    });
-
-    var eng = !!(c && c.eng) || !!(s && s.role === 'ENGINEER');
-    $('engacts').hidden = !eng;
-    if (eng) {
-      setBtn($('a-forceArm'), 'arm', true, c);
-      setBtn($('a-forceDisarm'), 'disarm', true, c);
-      setBtn($('a-reboot'), 'reboot', false, c);
-      setBtn($('a-calBaro'), 'calBaro', false, c);
-    }
+    // TAKEOFF and ALT share a line: a copter on the ground takes off, everything else changes altitude
+    var ground = tg.some(function (v) { return v.vclass === 'Copter' && !v.inAir; }), rover = tg.length > 0 && tg.every(function (v) { return v.vclass === 'Rover'; });
+    $('r-takeoff').hidden = !ground;
+    $('r-alt').hidden = rover || (ground && !tg.some(function (v) { return v.inAir || v.vclass === 'Plane'; }));
+    $('r-orbitRadius').hidden = $('r-rtlAlt').hidden = rover;
+    ['setWp', 'takeoff', 'speed', 'alt', 'orbitRadius', 'rtlAlt'].forEach(function (k) { setBtn($('a-' + k), k, false, c); renderNow(k, tg); });
+    if (OV.on) { setBtn($('a-reboot'), 'reboot', false, c); setBtn($('a-calBaro'), 'calBaro', false, c); }
   }
   // Disabled only when the vehicle state rules it out; a bad number is reported on press instead.
-  var LABELLED = { 'a-setWp': 1, 'a-takeoff': 1, 'a-speed': 1, 'a-alt': 1, 'a-orbitRadius': 1, 'a-rtlAlt': 1, 'a-forceArm': 1, 'a-forceDisarm': 1, 'a-reboot': 1, 'a-calBaro': 1 };
   function setBtn(b, act, force, c) {
-    if (!LABELLED[b.id]) return setBtnOne(b, act, force, c);
     if (!b.dataset.base) b.dataset.base = b.textContent;
     var tg = tgts(), val = valueOf(act);
     if (tg.length > 1) {
@@ -207,27 +204,17 @@
     }
     b.classList.toggle('actpend', !!pending[act + (force ? '!' : '')]);
   }
-  function setBtnOne(b, act, force, c) {
-    var w = why(act, valueOf(act), force, c);
-    var blocking = w && !/ must be /.test(w);
-    b.disabled = !!blocking;
-    b.title = blocking ? w : '';
-    b.classList.toggle('actpend', !!pending[act + (force ? '!' : '')]);
-  }
-
   // ---------------------------------------------------------------- press → confirm → send
   document.getElementById('app').addEventListener('click', function (e) {
     var b = e.target.closest('#armrow button[data-act], #acts button[data-act]');
     if (!b || b.disabled) return;
     var act = b.dataset.act, force = b.dataset.force === '1', c = ctx(), val = valueOf(act);
-    if (b.dataset.set && (act === 'arm' || act === 'disarm')) { confirmSet(act); return; }
     if (tgts().length > 1) { confirmMulti(act, val, force); return; }
     var w = why(act, val, force, c);
     if (w) { Ops.toast(w, 4000); return; }
     confirmAction(act, val, force, c);
   });
 
-  function setVehicles() { var t = tgts(); return t.length > 1 ? t : []; }
   /** Any ACTIONS or engineer command for the selection: one row per vehicle (what it gets, or why it is skipped), one hold. */
   function confirmMulti(act, val, force) {
     var vs = tgts(), go = [], facts = [];
@@ -247,6 +234,7 @@
       facts: facts, hold: 'Hold to send to ' + go.length + ' vehicle' + (go.length > 1 ? 's' : ''),
       vdet: '<span class="muted">Each vehicle gets its own command on its own link. A vehicle that refuses is reported in ALERTS; the rest go ahead.</span>',
       onConfirm: function () {
+        if (force) setOverride(false);
         pending[act + (force ? '!' : '')] = Date.now();
         go.forEach(function (v, i) {
           setTimeout(function () {
@@ -275,25 +263,6 @@
     }
     return label(act, val, false);
   }
-  /** ARM / DISARM for the command set: who gets it, who is skipped and why, then one hold for all. */
-  function confirmSet(act) {
-    var vs = setVehicles();
-    var go = [], facts = [];
-    vs.forEach(function (v) {
-      var skip = act === 'arm' ? (v.armed ? 'already armed' : null)
-        : !v.armed ? 'already disarmed' : v.inAir ? 'looks airborne: land first' : null;
-      if (!skip) go.push(v);
-      facts.push([v.name, skip ? 'skipped: ' + skip : (act === 'arm' ? 'arm' : 'disarm') + ' · ' + (v.mode || '?').toUpperCase() + ' · batt ' + (v.battPct >= 0 ? v.battPct + '%' : '--'), skip ? 'caution' : null]);
-    });
-    if (!go.length) { Ops.toast('No vehicle in the set to ' + act + ': ' + facts.map(function (f) { return f[0] + ' ' + f[1]; }).join('; '), 5000); return; }
-    Ops.confirmHold({
-      kicker: 'CONFIRM ACTION · COMMAND SET', title: (act === 'arm' ? 'Arm ' : 'Disarm ') + go.length + ' of ' + vs.length, veh: go.map(function (v) { return v.name; }).join(', '),
-      facts: facts, hold: 'Hold to ' + act.toUpperCase() + ' ' + go.length,
-      vdet: '<span class="muted">Each vehicle runs its own pre-arm checks; one that refuses is reported and the rest go ahead.</span>',
-      onConfirm: function () { go.forEach(function (v, i) { setTimeout(function () { Ops.send({ type: 'action', key: v.key, act: act, force: false }); }, i * 150); }); }
-    });
-  }
-
   /** Run one ACTIONS command (with its checks and hold-to-confirm) from elsewhere, e.g. the LOOK AT menu. */
   Ops.actionConfirm = function (act) {
     var c = ctx();
@@ -350,6 +319,7 @@
       hold: 'Hold to send ' + label(act, val, force).toUpperCase(),
       vdet: esc(v.firmware) + ' · sysid ' + esc(v.sysid) + '<br><span class="muted">Only this vehicle receives the command.</span>',
       onConfirm: function () {
+        if (force) setOverride(false);
         pending[act + (force ? '!' : '')] = Date.now();
         var m = { type: 'action', key: key, act: act, force: force };
         if (KIND[act] || act === 'setWp') m.value = val;

@@ -134,9 +134,6 @@
   function toast(text, ms) {
     var t = $('maptoast');
     t.textContent = text;
-    // above the FLY bar, which may take two rows on a narrow window
-    var bar = $('modebar');
-    t.style.bottom = S.screen !== 'PLAN' && bar.offsetHeight > 0 && !XY.on && !document.body.classList.contains('ov-open') ? (bar.offsetHeight + 22) + 'px' : '';
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.hidden = true; }, ms || 2600);
@@ -164,15 +161,7 @@
     else map.fitBounds(pts, fitPad());
     return true;
   }
-  /** B14 (18 Dec): FIT keeps the route clear of the mode bar and the open bottom tabs, not only the map edges. */
-  function fitPad() {
-    var bottom = 60, mb = $('modebar');
-    if (mb && !mb.hidden && mb.offsetParent) {
-      var mr = mb.getBoundingClientRect(), cr = map.getContainer().getBoundingClientRect();
-      if (mr.height) bottom = Math.max(bottom, Math.round(cr.bottom - mr.top) + 16);
-    }
-    return { paddingTopLeft: [60, 60], paddingBottomRight: [60, bottom], maxZoom: 17 };
-  }
+  function fitPad() { return { paddingTopLeft: [60, 60], paddingBottomRight: [60, 60], maxZoom: 17 }; }
 
   // ---------------------------------------------------------------- collapsible map panels
   // collapsed state is kept per screen; on PLAN the panels start collapsed to leave the map to the route
@@ -187,7 +176,7 @@
   }
   // every titled section of the side panels folds away under its title; state kept per section
   function foldSections() {
-    document.querySelectorAll('.rail-left, .rail-right, .plan-left, .plan-right').forEach(function (aside) {
+    document.querySelectorAll('.plan-left, .plan-right').forEach(function (aside) {
       var titles = aside.querySelectorAll(':scope > .sec-title');
       titles.forEach(function (t, i) {
         var key = 'opsgcs.fold.' + aside.className.split(' ')[0] + '.' + i;
@@ -231,14 +220,16 @@
       b.className = 'railtab ' + side;
       b.setAttribute('aria-label', 'Show or hide the ' + side + ' panel');
       $('mapwrap').appendChild(b);
-      var key = 'opsgcs.rail.' + side;
+      // FLY keeps its own state for the command panel: a rail folded on PLAN must not hide the commands
+      function key() { return 'opsgcs.rail.' + (side === 'left' && S.screen !== 'PLAN' ? 'cmd' : side); }
       function apply() {
-        var hid = store(key) === '1';
+        var hid = store(key()) === '1';
         $('app').classList.toggle('hide-' + side, hid);
         b.textContent = (side === 'left') === hid ? '\u203a' : '\u2039';
         b.title = (hid ? 'Show' : 'Hide') + ' the ' + side + ' panel';
       }
-      b.onclick = function () { store(key, store(key) === '1' ? '0' : '1'); apply(); afterLayout(); };
+      b.onclick = function () { store(key(), store(key()) === '1' ? '0' : '1'); apply(); afterLayout(); };
+      screenHooks.push(apply);
       apply();
     });
   }
@@ -616,7 +607,6 @@
     // the focus stays inside the selection
     if (S.set.length && a && S.set.indexOf(a.key) < 0) { S.pendingSel = S.set[0]; send({ type: 'select', key: S.set[0] }); }
     if (S.set.length === 1) { var only = S.set[0]; S.set = []; if (!a || a.key !== only) { S.pendingSel = only; send({ type: 'select', key: only }); } }
-    if (S.set.length > 1) S.exp = null;   // the details are one vehicle's: a selection closes them
     setChanged();
   }
   function groupsOf(vs) {
@@ -652,22 +642,22 @@
     S.set = b.classList.contains('on') || g.keys.length < 2 ? [] : g.keys.slice();
     setChanged();
   });
-  $('fleet').addEventListener('click', function (e) {
+  // pointerdown: the list is redrawn while a countdown runs, and a click on a replaced button is lost
+  $('cmd-log').addEventListener('pointerdown', function (e) {
     var x = e.target.closest('[data-cancel]');
-    if (x) { e.stopPropagation(); send({ type: 'verbCancel', key: x.dataset.cancel }); }
+    if (x && e.button === 0) send({ type: 'verbCancel', key: x.dataset.cancel });
   });
   // Selection (15 Dec). A click on a card or a vehicle on the map selects that vehicle alone: it gets the focus (HUD,
-  // camera, follow, LIVE DATA) and every command (mode bar, ACTIONS, engineer buttons) goes to it. A click anywhere on
-  // the card that is already selected folds or opens its details. The tick box on a card (or Ctrl-click, on the map
+  // camera, follow, LIVE DATA) and every command goes to it. Resting the pointer on a card drops its full data down.
+  // The tick box on a card (or Ctrl-click, on the map
   // too) adds it to or takes it out of the selection; with two or more selected, every command goes to all of them
   // and the confirm lists each one.
   function pick(key, additive, fromMap) {
     if (additive) { setToggle(key); return; }
     var a = active(S.st);
     var only = !setKeys().length || (S.set.length === 1 && S.set[0] === key);
-    if (a && a.key === key && only) { if (!fromMap) { S.exp = S.exp === key ? null : key; fleetSig = ''; if (S.st) renderFleet(S.st); } return; }
+    if (a && a.key === key && only) return;
     S.set = [];
-    S.exp = fromMap ? null : key;
     document.querySelectorAll('#fleet .veh').forEach(function (x) { x.classList.toggle('active', x.dataset.key === key); });
     S.pendingSel = key;
     send({ type: 'select', key: key });
@@ -676,7 +666,6 @@
   }
   $('fleet').addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
-    if (e.target.closest('[data-cancel]')) return;
     var b = e.target.closest('.veh');
     if (!b) return;
     e.preventDefault();
@@ -687,66 +676,83 @@
     if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(b.dataset.key, e.ctrlKey || e.metaKey); }
   });
 
+  /** Fleet strip (23 Dec): one card per vehicle side by side; line 1 who and what it is doing, line 2 the basic figures. */
   function renderFleet(st) {
     var vs = st.vehicles || [];
-    var act = active(st);
-    if (S.exp && (!act || act.key !== S.exp) && S.pendingSel !== S.exp) S.exp = null;   // details follow the focus, or close
-    $('fleet-title').textContent = 'FLEET · ' + vs.length;
+    renderGroups(vs);
+    renderCmdLog(vs);
     if (!vs.length) { $('fleet').innerHTML = '<div class="empty">No vehicles. Connect a link to populate the fleet.</div>'; S.exp = null; renderVdetPop(st); return; }
     var multiLink = (st.links || []).filter(function (l) { return !l.connecting; }).length > 1;
-    renderGroups(vs);
-    var inSet = {};
+    var inSet = {}, many = setKeys().length > 1;
     setKeys().forEach(function (k) { inSet[k] = 1; });
     $('fleet').innerHTML = vs.map(function (v) {
-      var s = stateText(v);
-      var worst = LV[v.worst] || 'unknown';
-      var bl = lvOf(v, 'BATT'), ll = lvOf(v, 'LINK');
-      // returning home: a flashing RETURNING strip; the phase comes from the clock so the 4/s redraw does not restart it
-      var rtl = /^(RTL|QRTL|SMART_RTL|SMARTRTL|AUTO_RTL)$/i.test(v.mode || '');
-      var flash = rtl ? ' style="animation-delay:-' + (Date.now() % 1000) + 'ms"' : '';
-      var many = setKeys().length > 1, chosen = many ? !!inSet[v.key] : !!v.active;
-      return '<button class="veh' + (v.active ? ' active' : '') + (rtl ? ' rtl' : '') + (chosen ? ' chosen' : '') + '' + '" data-key="' + esc(v.key) + '" style="border-left-color:var(--' + (rtl ? 'warning' : worst === 'unknown' ? 'unknown' : worst) + ')">' +
-        '<span class="vsel' + (chosen ? ' on' : '') + '" role="checkbox" aria-checked="' + chosen + '" title="' + (chosen ? 'Selected: commands go to it. Tick off to leave it out' : 'Tick to add it to the selection (commands go to every ticked vehicle)') + '"></span>' +
-        (rtl ? '<div class="rtlbar"' + flash + '>RETURNING HOME' + (v.distHome > 0 ? ' · ' + fmtDist(v.distHome) : '') + '</div>' : '') +
-        (v.paused ? '<div class="pausebar">PAUSED · ' + fmtDur(v.paused.min * 60) + '</div>' : '') +
-        '<div class="top"><span class="name mono">' + esc(v.name) + (v.roleTag ? ' <i class="rtag" title="' + esc(v.roleName || '') + '">' + esc(v.roleTag) + '</i>' : '') + '</span>' + taskChip(v, s) + '</div>' +
+      var s = stateText(v), worst = LV[v.worst] || 'unknown', bl = lvOf(v, 'BATT'), ll = lvOf(v, 'LINK');
+      // returning home flashes; the phase comes from the clock so the 4/s redraw does not restart it
+      var rtl = /^(RTL|QRTL|SMART_RTL|SMARTRTL|AUTO_RTL)$/i.test(v.mode || ''), chosen = many ? !!inSet[v.key] : !!v.active;
+      var bad = v.cmd && (v.cmd.stage === 'failed' || v.cmd.stage === 'late');
+      return '<button class="veh' + (v.active ? ' active' : '') + (rtl ? ' rtl' : '') + (chosen ? ' chosen' : '') + (S.exp === v.key ? ' open' : '') + '" data-key="' + esc(v.key) + '" style="border-left-color:var(--' + (rtl ? 'warning' : worst) + ')">' +
+        '<div class="top"><span class="vsel' + (chosen ? ' on' : '') + '" role="checkbox" aria-checked="' + chosen + '" aria-label="Command ' + esc(v.name) + ' with the selection"></span>' +
+        '<span class="name mono">' + esc(v.name) + '</span>' + (v.roleTag ? '<i class="rtag">' + esc(v.roleTag) + '</i>' : '') +
+        '<span class="does"' + (rtl ? ' style="animation-delay:-' + (Date.now() % 1000) + 'ms"' : '') + '>' + taskChip(v, s) + '</span>' +
+        (v.paused ? '<span class="mono pmin">' + fmtDur(v.paused.min * 60) + '</span>' : '') + (bad ? '<b class="cbad" aria-label="Last command not in effect">!</b>' : '') + '</div>' +
         '<div class="nums mono"><span class="' + (bl >= 2 ? 'lv-' + LV[bl] : '') + '">BATT ' + (v.battPct >= 0 ? v.battPct + '%' : v.battV.toFixed(1) + 'V') + '</span>' +
         '<span class="' + (ll >= 2 ? 'lv-' + LV[ll] : '') + '">LINK ' + v.linkPct + '%</span>' +
-        '<span>' + U.a(v.alt) + '</span><span>' + (v.wpCount > 1 ? 'WP ' + v.wp + '/' + (v.wpCount - 1) : (v.mode || '').toUpperCase()) + '</span>' + enduSpan(v) + '</div>' +
-        cmdLine(v) +
-        (v.pending ? '<div class="pendl"><span>' + esc(v.pending.text) + '</span>' + (v.pending.cancel ? '<span class="x" data-cancel="' + esc(v.key) + '" title="Cancel">×</span>' : '') + '</div>' : '') +
-        (v.active ? '<span class="vexp side' + (S.exp === v.key ? ' open' : '') + '" aria-expanded="' + (S.exp === v.key) + '" title="' + (S.exp === v.key ? 'Click the card to close the details' : 'Click the card for full health and vehicle data') + '"><i></i></span>' : '') +
-        (multiLink && v.link ? '<div class="via mono">via ' + esc(v.link) + '</div>' : '') + '</button>';
+        '<span>' + U.a(v.alt) + '</span><span>' + (v.wpCount > 1 ? 'WP ' + v.wp + '/' + (v.wpCount - 1) : esc((v.mode || '').toUpperCase())) + '</span>' + enduSpan(v) + '</div></button>';
     }).join('');
     renderVdetPop(st, multiLink);
   }
-  // the details panel beside the fleet (15 Dec): level with the card, over the map's left edge
-  var vpSig = '';
+  // progress of the last command to each target, and commands still waiting to go (staggered START), with cancel
+  var clogSig = null;
+  function renderCmdLog(vs) {
+    var tg = targets().map(function (v) { return v.key; });
+    var html = vs.map(function (v) {
+      var bad = v.cmd && (v.cmd.stage === 'failed' || v.cmd.stage === 'late');
+      return (v.cmd && (bad || tg.indexOf(v.key) >= 0) ? '<div class="clog"><b class="mono">' + esc(v.name) + '</b>' + cmdLine(v) + '</div>' : '') +
+        (v.pending ? '<div class="clog pendl"><b class="mono">' + esc(v.name) + '</b><span>' + esc(v.pending.text) + '</span>' + (v.pending.cancel ? '<button class="x" data-cancel="' + esc(v.key) + '" title="Cancel" aria-label="Cancel for ' + esc(v.name) + '">×</button>' : '') + '</div>' : '');
+    }).join('');
+    if (html !== clogSig) { clogSig = html; $('cmd-log').innerHTML = html; }
+  }
+  // the full data under the card while the pointer is on the card or on the drop-down; gone when it moves off both
+  S.exp = null;
+  var vpSig = '', vpT = 0;
   function renderVdetPop(st, multiLink) {
     var pop = $('vdet-pop'), v = S.exp && (st.vehicles || []).filter(function (x) { return x.key === S.exp; })[0];
-    if (!v || S.screen === 'PLAN' || $('app').classList.contains('hide-left')) { if (!pop.hidden) { pop.hidden = true; vpSig = ''; } return; }
-    var card = document.querySelector('#fleet .veh[data-key="' + (window.CSS && CSS.escape ? CSS.escape(v.key) : v.key) + '"]');
-    var rail = document.querySelector('.rail-left').getBoundingClientRect();
-    var cr = card ? card.getBoundingClientRect() : rail;
+    var card = v && S.screen !== 'PLAN' && $('modal').hidden && [].filter.call(document.querySelectorAll('#fleet .veh'), function (x) { return x.dataset.key === v.key; })[0];
+    if (!card) { if (!pop.hidden) { pop.hidden = true; vpSig = ''; } return; }
     pop.hidden = false;
     $('vp-name').textContent = v.name;
-    $('vp-sub').textContent = (v.firmware || '') + ' · sysid ' + v.sysid;
+    $('vp-sub').textContent = (v.roleName ? v.roleName + ' · ' : '') + (v.firmware || '') + ' · sysid ' + v.sysid;
     var html = vehDetail(v, multiLink);
     if (html !== vpSig) { vpSig = html; $('vp-body').innerHTML = html; }
-    var tools = document.querySelector('.map-tools'), tr = tools && tools.getBoundingClientRect();
-    pop.style.left = ((tr && tr.width ? tr.right : rail.right) + 8) + 'px';   // clear of the map tools (CAM, zoom, …)
-    var maxTop = innerHeight - pop.offsetHeight - 12;
-    pop.style.top = Math.max(rail.top + 6, Math.min(cr.top, maxTop)) + 'px';
+    var cr = card.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(cr.left, innerWidth - pop.offsetWidth - 8)) + 'px';
+    pop.style.top = (cr.bottom - 1) + 'px';   // touching the card: no gap for the pointer to fall through
+    pop.style.maxHeight = (innerHeight - cr.bottom - 8) + 'px';
   }
-  $('vp-x').addEventListener('click', function () { S.exp = null; fleetSig = ''; if (S.st) renderFleet(S.st); });
-  addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.exp && !$('vdet-pop').hidden) { S.exp = null; if (S.st) renderFleet(S.st); } });
+  function vdetShow(key) {
+    clearTimeout(vpT); vpT = 0;
+    if (S.exp === key) return;
+    S.exp = key;
+    document.querySelectorAll('#fleet .veh').forEach(function (x) { x.classList.toggle('open', x.dataset.key === key); });
+    if (S.st) renderVdetPop(S.st, (S.st.links || []).filter(function (l) { return !l.connecting; }).length > 1);
+  }
+  function vdetLeave() { if (S.exp && !vpT) vpT = setTimeout(function () { vdetShow(null); }, 120); }
+  // by pointer position, not mouseenter/leave: the cards are redrawn under the pointer 4 times a second
+  document.addEventListener('pointermove', function (e) {
+    if (e.buttons || !e.target.closest) return;
+    var c = e.target.closest('#fleet .veh');
+    if (c) vdetShow(c.dataset.key);
+    else if (e.target.closest('#vdet-pop')) { clearTimeout(vpT); vpT = 0; }
+    else vdetLeave();
+  });
+  document.documentElement.addEventListener('pointerleave', vdetLeave);
+  addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.exp) vdetShow(null); });
   addEventListener('resize', function () { if (S.st && S.exp) renderVdetPop(S.st); });
   $('fleet').addEventListener('scroll', function () { if (S.st && S.exp) renderVdetPop(S.st); });
-  document.querySelector('.rail-left').addEventListener('scroll', function () { if (S.st && S.exp) renderVdetPop(S.st); });
+  // a fleet wider than the map scrolls with the wheel
+  $('fleet').addEventListener('wheel', function (e) { if (!e.deltaX && this.scrollWidth > this.clientWidth) { this.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 
-  // ---------------------------------------------------------------- fleet card drop-down (14 Dec): full health + vehicle data
-  // One card open at a time; selecting a vehicle opens its card (the chevron folds it, or opens another).
-  S.exp = null;
+  // ---------------------------------------------------------------- full health + vehicle data (the drop-down)
   function enduSpan(v) {
     var e = Ops.enduOf ? Ops.enduOf(v) : null;
     if (!e || !(e.sec >= 0)) return '';
@@ -1209,7 +1215,12 @@
   });
   function pad3(n) { n = Math.round(n || 0); return (n < 10 ? '00' : n < 100 ? '0' : '') + n; }
 
-  // ---------------------------------------------------------------- right column
+  // ---------------------------------------------------------------- horizon: a window on the map, top right
+  (function () {
+    function set(c) { $('mapwrap').classList.toggle('hud-min', c); $('hud-hd').setAttribute('aria-expanded', c ? 'false' : 'true'); }
+    set(store('opsgcs.hud.min') === '1');
+    $('hud-hd').onclick = function () { var c = !$('mapwrap').classList.contains('hud-min'); set(c); store('opsgcs.hud.min', c ? '1' : '0'); };
+  })();
   (function ladder() {
     var g = $('ladder'), h = '';
     for (var p = -30; p <= 30; p += 10) {
@@ -1245,77 +1256,30 @@
     $('h-hbox').textContent = pad3(h) + '°';
   }
 
-  var cmdSig = '';
   function renderCommands(s, v) {
     var tg = targets(s);
-    $('cmd-title').textContent = tg.length > 1 ? 'ACTIONS · SELECTED ' + tg.length : 'ACTIONS · ' + (v && v.connected ? v.name : 'NO VEHICLE');
+    $('cmd-title').textContent = tg.length > 1 ? 'COMMANDS · SELECTED ' + tg.length : 'COMMANDS · ' + (v && v.connected ? v.name : 'NO VEHICLE');
     $('cmd-title').classList.toggle('multi', tg.length > 1);
     var who = $('acts-who'), whoTxt = tg.length > 1 ? tg.map(function (x) { return x.name; }).join(' · ') : '';
     who.hidden = tg.length < 2;
-    if (who.dataset.t !== whoTxt) { who.dataset.t = whoTxt; who.innerHTML = 'Every action below goes to <b>' + esc(whoTxt) + '</b>. Each is checked on its own.'; }
-    var cmds = (v && v.connected && s.commands) || [];
-    var sig = JSON.stringify(cmds) + (v ? v.key : '') + '|' + setKeys().length;
-    if (sig === cmdSig) return;
-    cmdSig = sig;
-    // the main modes are on the map's mode bar; here only the full list
-    var nset = setKeys().length;
-    var list = [{ label: nset > 1 ? 'Change mode… · ' + nset + ' vehicles' : 'Change mode…', mode: '__menu' }];
-    $('cmds').innerHTML = list.map(function (c, i) {
-      return '<button data-i="' + i + '"' + (c.caution ? ' class="caution"' : '') + (v && v.connected ? '' : ' disabled') + '>' + esc(c.label) + '</button>';
-    }).join('');
-    $('cmds').querySelectorAll('button').forEach(function (b) {
-      b.onclick = function (e) {
-        var c = list[+b.dataset.i];
-        if (c.mode === '__menu') showModeMenu(e.clientX, e.clientY);
-        else confirmCommand(c.label, c.mode);
-      };
-    });
+    if (who.dataset.t !== whoTxt) { who.dataset.t = whoTxt; who.innerHTML = 'Every command goes to <b>' + esc(whoTxt) + '</b>. Each is checked on its own.'; }
   }
 
-  // ---------------------------------------------------------------- mode bar (FLY map, bottom right)
-  // Main modes by vehicle class, by operator name. Press and hold 1.5 s on the button itself; release early cancels.
-  // PAUSE stops the selected vehicle's mission (AUTO) or GO TO (GUIDED) where it is; RESUME carries on from there.
-  // The host sends DO_PAUSE_CONTINUE, or, if the autopilot refuses it, a hold mode (see HoldLogic). HOLD pauses
-  // every armed vehicle that is in a mission or a GO TO. Only modes the vehicle offers appear.
-  var MODEBAR = {
-    Plane: [['MISSION', 'AUTO'], ['RETURN', 'RTL', 1], ['LAND', 'QLAND', 1]],
-    Copter: [['MISSION', 'AUTO'], ['CIRCLE', 'CIRCLE'], ['RETURN', 'RTL', 1], ['LAND', 'LAND', 1]],
-    Rover: [['MISSION', 'AUTO'], ['RETURN', 'RTL', 1]]
-  };
-  // mode bar button → commands.json verb (when the host sends the verbs). MISSION means START on the ground and
-  // CONTINUE otherwise.
-  function verbFor(label, v) {
-    var V = v.verbs;
-    if (!V) return null;
-    if (label === 'MISSION') return V.start && V.start.ok ? 'start' : V['continue'] ? 'continue' : null;
-    var k = { RETURN: 'return', LAND: 'land', CIRCLE: 'circle' }[label];
-    return k && V[k] ? k : null;
-  }
-  function pauseBtn(v) {
-    if (v.verbs && v.verbs.hold && v.verbs['continue']) {
-      var c = v.verbs['continue'], h = v.verbs.hold;
-      if (v.paused) return '<button data-verb="continue" data-label="RESUME" class="pause on"' + (c.ok ? '' : ' disabled') + ' title="' + esc(c.ok ? 'Press and hold 1.5 s: CONTINUE → ' + v.name + '. Sends: ' + c.sends : 'CONTINUE ' + c.why) + '">RESUME<small>paused ' + fmtDur(v.paused.min * 60) + '</small><i></i></button>';
-      return '<button data-verb="hold" data-label="PAUSE" class="pause"' + (h.ok ? '' : ' disabled') + ' title="' + esc(h.ok ? 'Press and hold 1.5 s: HOLD → ' + v.name + '. Sends: ' + h.sends : 'HOLD ' + h.why) + '">PAUSE<small>' + (v.task && /^GOING/.test(v.task.text) ? 'go to' : 'mission') + '</small><i></i></button>';
-    }
-    var cur = String(v.mode || '').toUpperCase();
-    if (v.paused) return '<button data-cmd="resume" data-label="RESUME" class="pause on" title="Press and hold 1.5 s: ' + esc(v.name) + ' carries on with the ' + (v.paused.prev === 'AUTO' ? 'mission' : 'GO TO') + '. Held by ' + esc(v.paused.how) + '">RESUME<small>paused ' + fmtDur(v.paused.min * 60) + '</small><i></i></button>';
-    if (!v.armed || (cur !== 'AUTO' && cur !== 'GUIDED')) return '<button class="pause" disabled title="PAUSE works in MISSION (AUTO) or GO TO (GUIDED)">PAUSE<small>mission · go to</small><i></i></button>';
-    return '<button data-cmd="pause" data-label="PAUSE" class="pause" title="Press and hold 1.5 s: ' + esc(v.name) + ' stops its ' + (cur === 'AUTO' ? 'mission' : 'GO TO') + ' and holds here. RESUME carries on">PAUSE<small>' + (cur === 'AUTO' ? 'mission' : 'go to') + '</small><i></i></button>';
-  }
   var mbSig = '', mbHold = null;
-  // ---------------------------------------------------------------- VERB BAR (phase 3): operational verbs for the selected
-  // vehicle, from commands.json. Groups: mission · hold · reposition (map point) · recover · fleet. Verbs not valid
-  // from the present task state are greyed with the reason; verbs not offered for the vehicle type are left out.
+  // ---------------------------------------------------------------- COMMAND PAD (23 Dec): MODES, one button per mode, and
+  // ACTIONS that run beside a mode. Where an operational verb (commands.json) and a flight mode are the same thing only
+  // the verb is shown, with the mode under it: it carries the checks and the landing preview. A verb that is not valid
+  // from the present task state falls back to its plain mode, so nothing the old "Change mode…" list could do is lost.
   // Press and hold 1.5 s sends; GO TO / ORBIT AT / LOOK AT arm a map pick (press and hold the point) instead.
   var PICK = { 'goto': 'GO TO', orbit: 'ORBIT AT', lookAt: 'LOOK AT' };
   function vbBtn(v, verb, label, small, extra) {
-    var d = v.verbs[verb];
+    var d = (v.verbs || {})[verb];
     if (!d || (d.why && /^not offered/.test(d.why))) return '';
     var tip = d.ok ? 'Press and hold 1.5 s: ' + d.label + ' → ' + v.name + '. Sends: ' + d.sends : d.label + ' ' + d.why;
     return '<button data-verb="' + verb + '" data-label="' + esc(label) + '"' + (extra || '') + (d.ok ? '' : ' disabled') + ' title="' + esc(tip) + '">' + esc(label) + '<small>' + esc(small) + '</small><i></i></button>';
   }
   function vbPick(v, verb, small) {
-    var d = v.verbs[verb];
+    var d = (v.verbs || {})[verb];
     if (!d || (d.why && /^not offered/.test(d.why))) return '';
     var on = GO.on && GO.verb === verb;
     var tip = d.ok ? 'Click, then press and hold a map point 1.5 s' + (verb === 'lookAt' ? '' : ' (red: ground too high at the present altitude)') + (verb === 'goto' ? '' : ', or pick a target') + '. Sends: ' + d.sends : d.label + ' ' + d.why;
@@ -1341,52 +1305,61 @@
     // ORBIT on a selection: one centre, each vehicle on its own ring (orbitMulti), so they are not on one circle
     return o;
   }
-  function renderVerbBar(s, v) {
-    var set = setKeys(), many = set.length > 1;
-    if (many) {
-      var vs = (s.vehicles || []).filter(function (x) { return set.indexOf(x.key) >= 0; });
-      v = { key: v.key, name: vs.length + ' vehicles', connected: true, verbs: setVerbs(vs), set: vs, vclass: 'Set', task: null, wpCount: 0 };
-    }
-    var bar = $('modebar'), V = v.verbs;
-    var vsig = Object.keys(V).map(function (k) { return k + (V[k].ok ? 1 : 0); }).join('');
-    var sig = 'vb|' + v.key + '|' + vsig + '|' + (v.task ? v.task.text : '') + '|' + GO.on + GO.verb + '|' + (s.vehicles || []).length + '|' + (v.paused ? Math.floor(v.paused.min) : '-') + '|' + set.join(',');
-    bar.hidden = false;
-    if (sig === mbSig || mbHold) return;
-    mbSig = sig;
-    var primary = V.start && V.start.ok ? vbBtn(v, 'start', 'START', 'mission') : vbBtn(v, 'continue', 'CONTINUE', v.paused ? 'paused ' + fmtDur(v.paused.min * 60) : 'mission', v.paused ? ' class="pause on"' : '');
-    var more = !many && ((V.restart && !/^not offered/.test(V.restart.why || '')) || V.skip) ? '<button class="vbmore" id="vb-more" title="RESTART · SKIP TO WP">⋯</button>' : '';
-    if (many) primary = V.start && V.start.ok ? vbBtn(v, 'start', 'START', 'staggered') : vbBtn(v, 'continue', 'CONTINUE', 'mission');
-    // the mission is running (every one of them): say so, not a grey CONTINUE (15 Dec)
-    var runs = many ? v.set : [v];
-    if (!(V.start && V.start.ok) && !(V.continue && V.continue.ok) && runs.length && runs.every(function (x) { return missionAt(x); }))
-      primary = '<button class="running" disabled title="' + esc(runs.map(function (x) { return x.name + ' ' + missionAt(x); }).join(' · ') + '. ORBIT or PAUSE leaves it; CONTINUE then picks it up') + '">MISSION RUNNING<small>' + esc(many ? runs.length + ' vehicles' : missionAt(v)) + '</small></button>';
-    bar.innerHTML = (many ? '<div class="who set" title="' + esc(v.set.map(function (x) { return x.name; }).join(', ')) + '">SELECTED · ' + v.set.length + '<b>' + esc(v.set.map(function (x) { return x.name; }).join(' · ')) + '</b></div>'
-      : '<div class="who">' + esc(v.name) + '<b>' + (v.task ? '<span class="tchip g-' + esc(v.task.group) + '">' + esc(v.task.text) + '</span>' : esc((v.mode || '').toUpperCase())) + '</b></div>') +
-      '<div class="vbg">' + primary + more + '</div>' +
-      '<div class="vbg">' + vbPick(v, 'orbit', 'point · target') + vbPick(v, 'lookAt', 'camera') + vbBtn(v, 'circle', 'CIRCLE', 'here') + '</div>' +
-      '<div class="vbg">' + vbBtn(v, 'return', 'RETURN', 'home', ' class="caution"') + landAtBtn(v, many) + '</div>' +
-      // HOLD, LOITER and LAND go to the selection, like every other button (17 Dec; they were HOLD ALL and LAND ALL).
-      // The ALL chip in the fleet list makes them the whole fleet's.
-      '<div class="vbg">' + vbBtn(v, 'hold', 'HOLD', many ? v.set.length + ' selected' : 'pause here', ' class="holdall"') + vbBtn(v, 'loiter', 'LOITER', 'circle here', ' class="holdall"') +
-      vbBtn(v, 'land', 'LAND', many ? v.set.length + ' selected' : 'emergency', ' class="landall"') + '</div>';
+  /** The mode LOITER sends (mirror of Core/HoldLogic.HoldMode). */
+  function holdModeOf(v, avail) {
+    var q = /^Q/i.test(v.mode || '');
+    var order = v.vclass === 'Plane' ? (q ? ['QLOITER', 'QHOVER', 'LOITER'] : ['LOITER']) : v.vclass === 'Copter' ? ['BRAKE', 'LOITER', 'POSHOLD']
+      : v.vclass === 'Rover' ? (v.mavType === 11 ? ['LOITER', 'HOLD'] : ['HOLD', 'LOITER']) : ['LOITER', 'HOLD', 'BRAKE'];
+    return order.filter(function (m) { return avail[m]; })[0] || null;
   }
-  // ⋯ : RESTART and SKIP TO WP, each behind the same hold
-  $('modebar').addEventListener('click', function (e) {
-    if (!e.target.closest('#vb-more')) return;
-    var v = active(S.st);
-    if (!v || !v.verbs) return;
-    var pop = $('vb-pop'), r = e.target.closest('#vb-more').getBoundingClientRect();
-    if (!pop.hidden) { pop.hidden = true; return; }     // ⋯ again closes it
-    var R = v.verbs.restart, K = v.verbs.skip, items = Math.max(1, (v.wpCount || 2) - 1);
-    pop.innerHTML = '<div class="hd">MISSION · ' + esc(v.name) + '</div>' +
-      (R ? '<div class="vbrow"><span>Restart from WP 1</span><button class="vbh" data-verb="restart" data-label="RESTART"' + (R.ok ? '' : ' disabled') + ' title="' + esc(R.ok ? 'Sends: ' + R.sends : R.why) + '">RESTART<i></i></button></div>' : '') +
-      (K ? '<div class="vbrow"><span>Skip to WP <input id="vb-wp" class="mono" type="number" min="1" max="' + items + '" value="' + Math.min(items, (v.wp || 0) + 1) + '"> of ' + items + '</span><button class="vbh" data-verb="skip" data-arg="wp" data-label="SKIP"' + (K.ok ? '' : ' disabled') + ' title="' + esc(K.ok ? 'Sends: ' + K.sends : K.why) + '">SKIP<i></i></button></div>' : '') +
-      '<div class="muted small">Press and hold 1.5 s.</div>';
-    pop.hidden = false;
-    pop.style.left = Math.max(8, r.left - 40) + 'px';
-    pop.style.top = (r.top - pop.offsetHeight - 10) + 'px';
-  });
-  document.addEventListener('mousedown', function (e) { var p = $('vb-pop'); if (p && !p.hidden && !e.target.closest('#vb-pop,#vb-more')) p.hidden = true; });
+  // modes the autopilot enters by itself
+  var NOT_SET = { INITIALISING: 1, INITIALIZING: 1, AVOID_ADSB: 1 };
+  function renderModeBar(s, a) {
+    var bar = $('modebar');
+    if (!a || !a.connected) { if (mbSig !== 'none') { mbSig = 'none'; bar.innerHTML = ''; } return; }
+    var many = setKeys().length > 1, vs = targets(s), avail = {}, order = [];
+    (s.modes || []).forEach(function (n) { var u = String(n).toUpperCase(); if (!avail[u] && !NOT_SET[u]) { avail[u] = n; order.push(u); } });
+    var v = many ? { key: a.key, name: vs.length + ' vehicles', verbs: setVerbs(vs), vclass: 'Set' } : a, V = v.verbs || {};
+    var curs = {};
+    vs.forEach(function (x) { curs[String(x.mode || '').toUpperCase()] = 1; });
+    var cur = Object.keys(curs).length === 1 ? Object.keys(curs)[0] : null;   // several vehicles: lit only when all are in it
+    var running = vs.length && vs.every(function (x) { return missionAt(x); });
+    var sig = [a.key, setKeys().join(','), JSON.stringify(V), order.join(','), Object.keys(curs).join(','), running ? vs.map(missionAt).join(',') : '', GO.on, GO.verb, a.armed, a.inAir, a.paused ? Math.floor(a.paused.min) : '-'].join('|');
+    if (sig === mbSig || mbHold) return;     // never rebuilt under a finger
+    mbSig = sig;
+    var used = {};
+    function raw(u, label, small, cls) {
+      var on = cur === u;
+      return '<button data-mode="' + esc(avail[u]) + '" data-label="' + esc(label) + '" class="' + (on ? 'cur ' : '') + (cls || '') + '" title="' + esc(on ? 'Current mode' : 'Press and hold 1.5 s: mode ' + u + ' → ' + v.name) + '">' + esc(label) + (small ? '<small>' + esc(small) + '</small>' : '') + '<i></i></button>';
+    }
+    /** One button for a verb and its mode. back: when the verb is not valid now, offer the plain mode instead of a grey button. */
+    function modeVerb(verb, label, u, cls, back) {
+      var d = V[verb], offered = d && !(d.why && /^not offered/.test(d.why));
+      if (u && avail[u] && (offered || back)) used[u] = 1;
+      if (u && avail[u] && cur === u) return raw(u, label, u, cls);
+      // vehicles of different types each get their own mode or landing from the verb: no single mode name to show
+      var kinds = {}; vs.forEach(function (x) { kinds[x.vclass] = 1; });
+      if (offered && (d.ok || !back || !avail[u])) return vbBtn(v, verb, label, Object.keys(kinds).length > 1 && verb !== 'return' ? 'by type' : u || 'approach', ' class="' + (cls || '') + '"');
+      return back && avail[u] ? raw(u, label, u, cls) : '';
+    }
+    var mission;
+    if (avail.AUTO) used.AUTO = 1;
+    if (running) mission = '<button class="running" disabled title="' + esc(vs.map(function (x) { return x.name + ' ' + missionAt(x); }).join(' · ') + '. ORBIT AT or HOLD leaves it; CONTINUE then picks it up') + '">MISSION<small>' + esc(many ? 'all running' : missionAt(a)) + '</small></button>';
+    else if (V.start && V.start.ok) mission = vbBtn(v, 'start', 'START', many ? 'staggered' : 'mission', ' class="go"');
+    else if (V['continue'] && V['continue'].ok) mission = vbBtn(v, 'continue', 'CONTINUE', !many && a.paused ? 'paused ' + fmtDur(a.paused.min * 60) : 'mission', ' class="' + (a.paused ? 'pause on' : 'go') + '"');
+    else mission = avail.AUTO ? raw('AUTO', 'AUTO', 'mission') : vbBtn(v, 'start', 'START', 'mission');
+    var hold = holdModeOf(a, avail);
+    var landMode = a.vclass === 'Copter' ? 'LAND' : isVtol(a) ? 'QLAND' : null;
+    var main = mission + modeVerb('loiter', 'LOITER', hold, '', true) + modeVerb('circle', 'CIRCLE', a.vclass === 'Copter' || many ? 'CIRCLE' : null, '', a.vclass === 'Copter') +
+      modeVerb('return', 'RETURN', 'RTL', 'caution') + modeVerb('land', 'LAND', landMode, 'caution');
+    // LOITER above sends BRAKE on a copter (sticks ignored), HOLD on a rover, QLOITER on a hovering QuadPlane: the
+    // autopilot's own LOITER is then a different mode and keeps its own button
+    var rest = order.filter(function (u) { return !used[u]; }).map(function (u) { return raw(u, u === 'LOITER' ? 'MODE LOITER' : u); }).join('');
+    var acts = vbBtn(v, 'hold', 'HOLD', 'pause') + vbPick(v, 'orbit', 'map point') + vbPick(v, 'lookAt', 'camera') + landAtBtn(a, many) + (many ? '' : vbBtn(v, 'restart', 'RESTART', 'from WP 1'));
+    bar.innerHTML = '<div class="cp-h">MODES' + (many ? ' <span title="A vehicle whose firmware has no such mode refuses it; the rest change">of ' + esc(a.name) + ', sent to all selected</span>' : '') + '</div><div class="cp-g big">' + main + '</div>' +
+      (rest ? '<div class="cp-g rest">' + rest + '</div>' : '') +
+      (acts ? '<div class="cp-h">ACTIONS <span>beside the mode</span></div><div class="cp-g big">' + acts + '</div>' : '');
+  }
   // map-point verbs: arm the pick; ORBIT / LOOK AT also list the targets in sensor range
   $('modebar').addEventListener('click', function (e) {
     var b = e.target.closest('[data-pick]');
@@ -1398,56 +1371,12 @@
     gotoArm(on, verb);
   });
 
-  function renderModeBar(s, v) {
-    if (v && v.connected && v.verbs) { renderVerbBar(s, v); fitLegend(); return; }
-    var bar = $('modebar');
-    var list = v && v.connected && MODEBAR[v.vclass];
-    var avail = {};
-    ((s && s.modes) || []).forEach(function (n) { avail[String(n).toUpperCase()] = n; });
-    var items = (list || []).filter(function (m) { return avail[m[1]]; });
-    bar.hidden = !items.length;
-    if (!items.length) { mbSig = ''; return; }
-    var cur = String(v.mode || '').toUpperCase();
-    var vsig = v.verbs ? Object.keys(v.verbs).map(function (k) { return k + (v.verbs[k].ok ? 1 : 0); }).join('') : '';
-    var sig = v.key + '|' + items.map(function (m) { return m[1]; }).join(',') + '|' + cur + '|' + GO.on + '|' + v.armed + '|' + (v.paused ? Math.floor(v.paused.min) : '-') + '|' + (s.vehicles || []).length + '|' + vsig;
-    fitLegend();
-    if (sig === mbSig) return;
-    if (mbHold) return;                  // do not rebuild under a finger
-    mbSig = sig;
-    bar.innerHTML = '<div class="who">MODE<b>' + esc(v.name) + '</b></div>' + items.map(function (m) {
-      var on = cur === m[1] && !GO.on;   // one highlighted button: GO TO armed takes it over until the point is sent or Esc
-      var vb = verbFor(m[0], v);
-      if (vb) {                          // commands.json says what this sends (phase 2)
-        var d = v.verbs[vb];
-        // MISSION is current only while the mission runs: paused or complete in AUTO, CONTINUE / RESTART stay pressable
-        if (m[0] === 'MISSION') on = !!(v.task && /^EXECUTING/.test(v.task.text)) && !GO.on;
-        return '<button data-verb="' + vb + '" data-label="' + m[0] + '" class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' + (d.ok || on ? '' : ' disabled') +
-          ' title="' + esc(on ? 'Current: ' + (v.task ? v.task.text : cur) : d.ok ? 'Press and hold 1.5 s: ' + d.label + ' → ' + v.name + '. Sends: ' + d.sends : d.label + ' ' + d.why) + '">' +
-          m[0] + '<small>' + esc(m[0] === 'MISSION' ? vb : m[1]) + '</small><i></i></button>' + (m[0] === 'MISSION' ? pauseBtn(v) : '');
-      }
-      var tip = on ? 'Current mode' : 'Press and hold 1.5 s: ' + m[0] + ' (' + m[1] + ') on ' + esc(v.name);
-      return '<button data-mode="' + esc(avail[m[1]]) + '" data-label="' + m[0] + '" class="' + (on ? 'cur' : '') + (m[2] ? ' caution' : '') + '"' +
-        ' title="' + tip + '">' +
-        m[0] + '<small>' + m[1] + '</small><i></i></button>' + (m[0] === 'MISSION' ? pauseBtn(v) : '');
-    }).join('') + (v.vclass !== 'Rover' && avail.GUIDED ? '<button class="goto" id="mb-target" title="Orbit or point the camera at a zone object within sensor range">TARGET<small>orbit · camera</small></button>' : '');
-    fitLegend();
-  }
-  // the legend wraps instead of running under the mode bar
-  function fitLegend() {
-    var bar = $('modebar'), lg = $('legend'), mw = $('map').clientWidth;
-    if (lg.closest('.layers')) return;   // the legend sits in MAP LAYERS now
-    lg.style.maxWidth = bar.hidden || $('app').classList.contains('plan') ? '' : Math.max(160, mw - 62 - bar.offsetWidth - 36) + 'px';
-  }
-  addEventListener('resize', fitLegend);
-
   // ---------------------------------------------------------------- GO TO (GUIDED): click the button, then the map
   var GO = { on: false };
   function gotoArm(on, verb) {
     GO.on = on;
     GO.verb = on ? (verb || 'goto') : null;
     $('map').classList.toggle('gotopick', on);
-    var b = $('mb-goto');
-    if (b) b.classList.toggle('on', on);
     mbSig = '';                          // redraw the bar: GO TO armed is the one highlighted button
     if (S.st) renderModeBar(S.st, active(S.st));
     if (on) {
@@ -1461,9 +1390,6 @@
       gpCancel(); gmClear(); $('gm-note').hidden = true;
     }
   }
-  $('modebar').addEventListener('click', function (e) {
-    if (e.target.closest('#mb-goto')) gotoArm(!GO.on, 'goto');
-  });
   addEventListener('keydown', function (e) { if (e.key === 'Escape' && GO.on) gotoArm(false); });
   // GO TO: press and hold 1.5 s on the map (a click or a drag does nothing). A ring fills while holding.
   var gp = null;
@@ -1816,7 +1742,7 @@
   }
 
   function mbPress(e) {
-    var b = e.target.closest('button[data-mode],button[data-cmd],button[data-verb]');
+    var b = e.target.closest('button[data-mode],button[data-verb]');
     var v = active(S.st);
     if (!b || b.disabled || b.classList.contains('cur')) return;
     if (!v || !v.connected) return;
@@ -1829,7 +1755,7 @@
       b.querySelector('i').style.width = (p * 100) + '%';
       if (p < 1) return;
       mbStop(false);
-      var cmd = b.dataset.cmd, verb = b.dataset.verb;
+      var verb = b.dataset.verb;
       var now = active(S.st);
       if (!now || now.key !== key) { toast('Selected vehicle changed: ' + label + ' not sent', 4000); return; }
       // LAND and RETURN show how each vehicle comes down before anything is sent
@@ -1838,41 +1764,20 @@
       if (verb && setKeys().length > 1) { setPreview(verb, b.dataset.label); return; }
       if (verb) {
         var d = now.verbs && now.verbs[verb];
-        var args = {};
-        if (b.dataset.arg === 'wp') { args.wp = +($('vb-wp') || {}).value || 1; $('vb-pop').hidden = true; }
-        if (b.dataset.verb === 'restart') $('vb-pop').hidden = true;
-        send({ type: 'verb', verb: verb, keys: [key], args: args });
+        send({ type: 'verb', verb: verb, keys: [key], args: {} });
         toast((d ? d.label : label) + ' → ' + name + (d && d.sends ? ': ' + d.sends : ''), 4000);
         return;
       }
-      if (cmd) { send({ type: cmd, key: key }); toast(label + ' sent to ' + name, 3000); return; }
+      // several vehicles: the confirm lists each one before the mode goes out
+      if (setKeys().length > 1) { confirmCommand('Mode ' + mode.toUpperCase(), mode); return; }
       send({ type: 'setMode', key: key, mode: mode });
-      // MISSION on the ground (armed, mission loaded): AUTO alone waits for throttle on a copter, so start it too
-      if (label === 'MISSION' && now.armed && !now.inAir && now.wpCount > 1) setTimeout(function () { send({ type: 'action', key: key, act: 'missionStart' }); }, 700);
-      toast(label + ' (' + mode + ') sent to ' + name + (label === 'MISSION' && now.armed && !now.inAir && now.wpCount > 1 ? ' with mission start, from WP 1' : ''), 3000);
-      if (Ops.onModeSent) Ops.onModeSent(label, mode, key);
+      toast('Mode ' + mode.toUpperCase() + ' sent to ' + name, 3000);
     }, 30) };
   }
-  // the bar and its ⋯ popover (RESTART, SKIP) share the press-and-hold
-  ['modebar', 'vb-pop'].forEach(function (id) {
-    $(id).addEventListener('pointerdown', mbPress);
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
-      $(id).addEventListener(ev, function () { if (mbHold) mbStop(true); });
-    });
+  $('modebar').addEventListener('pointerdown', mbPress);
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+    $('modebar').addEventListener(ev, function () { if (mbHold) mbStop(true); });
   });
-
-  function showModeMenu(x, y) {
-    var m = $('modemenu'), modes = (S.st && S.st.modes) || [];
-    if (!modes.length) return;
-    m.innerHTML = modes.map(function (n) { return '<button>' + esc(n) + '</button>'; }).join('');
-    m.hidden = false;
-    m.style.left = Math.min(x, innerWidth - 200) + 'px';
-    m.style.top = Math.min(y, innerHeight - m.offsetHeight - 8) + 'px';
-    m.querySelectorAll('button').forEach(function (b) { b.onclick = function () { m.hidden = true; confirmCommand('Mode ' + b.textContent, b.textContent); }; });
-  }
-  document.addEventListener('mousedown', function (e) { if (!e.target.closest('#modemenu') && !e.target.closest('#cmds')) $('modemenu').hidden = true; });
-  // B7 (18 Dec): Esc closes "Change mode…" too
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('modemenu').hidden) { e.stopPropagation(); $('modemenu').hidden = true; } }, true);
 
   (listeners.verbResult = listeners.verbResult || []).push(function (m) { if (m.skipped || m.sent !== 1) toast(m.text, m.skipped ? 8000 : 4000); });
   (listeners.holdExpired = listeners.holdExpired || []).push(function (m) {

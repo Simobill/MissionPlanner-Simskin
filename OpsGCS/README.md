@@ -74,9 +74,9 @@ The FLY screen is a web page, for operators and engineers alike, (`opsgcs-web/`)
 ### Engineers on FLY
 - Engineers get the same web FLY, plus engineer-only controls. The top bar adds **SETUP**, **CONFIG** and **SIM** (Mission Planner's own screens) and **NATIVE**, which opens Mission Planner's own Flight Data for any panel not yet ported. **HCDI FLY** on its OPS tab returns to the web FLY. Dropping back to Operator always returns to the web FLY.
 
-### ACTIONS panel (right rail; replaces Actions, Actions Simple and the quick-action buttons)
+### Command panel (left rail; replaces Actions, Actions Simple and the quick-action buttons)
 - **ARM / DISARM** with a state badge. Disarm is refused while the vehicle looks airborne (armed and above 3 m or faster than 3 m/s); an engineer can **FORCE DISARM**.
-- Mode buttons and **Change mode…** as before.
+- MODES has one button per flight mode; HOLD, ORBIT AT, LOOK AT, LAND AT and RESTART sit under it (23 Dec, replaces the map's mode bar and **Change mode…**).
 - **START MISSION** (`MISSION_START`), **WP · SET** (`MISSION_SET_CURRENT`, items 1…n), **TAKEOFF** (Copter only: GUIDED, then `NAV_TAKEOFF`, 2–300 m), **SPEED** (`DO_CHANGE_SPEED`: airspeed on Plane, ground speed otherwise, 1–60 m/s), **ALT** (Plane: alt-only MISSION_ITEM, current=3; Copter: GUIDED target at the present position, in GUIDED only; 5–3000 m; not on Rover).
 - Engineer only: **FORCE ARM**, **FORCE DISARM**, **REBOOT** and **CAL BARO** (disarmed only).
 - Each action goes through the hold-to-confirm and names its vehicle. The host re-checks the same rules (`Core/FlightActions.cs`, unit-tested), sends only to that vehicle, and reports `Sent` / `accepted` / `failed` in ALERTS. A refusal comes back as a toast. Message: `action {key, act, value?, force?}`, answered with `actionResult {key, act, ok, why}`.
